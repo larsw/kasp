@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.2.0-SNAPSHOT\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.2.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -149,9 +149,9 @@ unfounded sets, and checks disjunctive programs for minimality. Every operation 
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
 implementation of the semantics on 1,200 random programs, and 191 tests cover 97.9\% of the
 lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 18. On the
-large closure, queens, and coloring instances that all three systems solved, it took 1.2 to 7.5
+large closure, queens, and coloring instances that all three systems solved, it took 1.1 to 7.7
 times as long. On optimization, for which kasp uses branch and bound and DLV2 a core-guided
-algorithm, the gap reached five orders of magnitude.
+algorithm, the gap reached almost five orders of magnitude.
 \end{abstract}
 \clearpage
 
@@ -197,10 +197,10 @@ obstacles for Kotlin. For an organization, this has the following effects.
   programs, and against further properties on larger random programs.
 \end{description}
 
-kasp 0.1.0 is the first release, and its API may still change. It covers the core of the
+kasp 0.2.0 is the second release, and its API may still change. It covers the core of the
 ASP-Core-2 standard, with stratified aggregates only. The mature ASP systems clingo and DLV2
 were both faster than kasp on 18 of 22 benchmark instances. On large instances without
-optimization, they were mostly 1.2 to 7.5 times as fast; on optimization, DLV2 was up to five
+optimization, they were mostly 1.1 to 7.7 times as fast; on optimization, DLV2 was almost five
 orders of magnitude faster.
 Database tables and query results are read into memory. Section~\ref{sec:discussion} discusses these limits.
 \clearpage
@@ -1275,7 +1275,7 @@ DLV2 supports neither \code{\#minimize} nor \code{\#const}. \file{cover.lp} ther
 constraint, and the script gives DLV2 a copy of each program with the constants written in.
 
 Table~\ref{tab:perf} shows the median of five runs on a desktop computer with an Intel Core
-Ultra~7 265. The systems were kasp 0.1.0 on OpenJDK 25.0.5.1, clingo 5.6.2 from Debian's
+Ultra~7 265. The systems were kasp 0.2.0 on OpenJDK 25.0.5.1, clingo 5.6.2 from Debian's
 \code{gringo} package, and the static binary of DLV2 2.1.2 from the DLV website. All ran with
 default settings. Each solver searches on one thread; kasp's JVM adds threads for compilation
 and garbage collection. Each run started a new process, so kasp's times include the start of the
@@ -1300,69 +1300,69 @@ the command lines, including the start of each process. A run was stopped after 
 \cmidrule(lr){4-6}\cmidrule(l){7-9}
 Benchmark & Answer sets & Result & kasp & clingo & DLV2 & kasp & clingo & DLV2 \\
 \midrule
-start-up (a single fact) & 1 & satisfiable & 115 & 1 & 1 & 68 & 16 & 16 \\
-closure, $n = 300$ & 1 & satisfiable & 299 & 37 & 46 & 216 & 17 & 27 \\
-closure, $n = 1000$ & 1 & satisfiable & 2,608 & 666 & 507 & 865 & 145 & 252 \\
-closure, $n = 2000$ & 1 & satisfiable & 15,090 & 3,868 & 2,006 & 2,310 & 518 & 996 \\
-queens, $n = 8$, all & 92 & satisfiable & 174 & 4 & 6 & 96 & 17 & 17 \\
-queens, $n = 12$, all & 14,200 & satisfiable & 12,857 & 7,125 & 11,136 & 407 & 28 & 27 \\
-queens, $n = 40$, first & 1 & satisfiable & 790 & 221 & 301 & 540 & 24 & 24 \\
-queens, $n = 80$, first & 1 & satisfiable & 6,688 & 3,378 & 4,291 & 1,853 & 78 & 74 \\
-coloring, $n = 1000$ & 1 & satisfiable & 312 & 44 & 74 & 229 & 24 & 24 \\
-coloring, $n = 5000$ & 1 & satisfiable & 1,628 & 803 & 1,153 & 752 & 24 & 47 \\
-coloring, $n = 20000$ & 1 & satisfiable & 20,361 & timeout & timeout & 874 & -- & -- \\
-hamilton, $6 \times 6$ & 1 & satisfiable & 152 & 3 & 2 & 88 & 24 & 24 \\
-hamilton, $10 \times 10$ & 1 & satisfiable & 258 & 816 & 7 & 171 & 24 & 24 \\
-hamilton, $12 \times 12$ & 1 & satisfiable & 274 & 12,174 & 84 & 187 & 24 & 24 \\
-hamilton, $14 \times 14$ & 1 & satisfiable & 471 & timeout & 272 & 344 & -- & 24 \\
-hamilton, $20 \times 20$ & 1 & satisfiable & 60,272 & 6,499 & 734 & 2,052 & 24 & 24 \\
-cover, $n = 30$, optimal & 1 & cost 12 & 149 & 2 & 1 & 92 & 24 & 24 \\
-cover, $n = 40$, optimal & 1 & cost 20 & 606 & 32 & 1 & 282 & 24 & 24 \\
-cover, $n = 45$, optimal & 1 & cost 22 & 1,009 & 40 & 1 & 417 & 24 & 24 \\
-cover, $n = 50$, optimal & 1 & cost 26 & 16,298 & 343 & 1 & 699 & 24 & 24 \\
-cover, $n = 55$, optimal & 1 & cost 29 & 150,727 & 1,104 & 1 & 840 & 25 & 25 \\
-saturation, wheel with 8 spokes & 0 & unsatisfiable & 134 & 2 & 1 & 81 & 25 & 25 \\
-saturation, wheel with 201 spokes & 1 & satisfiable & 188 & 5 & 6 & 140 & 25 & 25 \\
+start-up (a single fact) & 1 & satisfiable & 109 & 1 & 1 & 75 & 16 & 16 \\
+closure, $n = 300$ & 1 & satisfiable & 277 & 37 & 45 & 226 & 18 & 27 \\
+closure, $n = 1000$ & 1 & satisfiable & 2,546 & 663 & 497 & 865 & 146 & 252 \\
+closure, $n = 2000$ & 1 & satisfiable & 15,403 & 3,856 & 1,995 & 2,015 & 519 & 997 \\
+queens, $n = 8$, all & 92 & satisfiable & 170 & 4 & 6 & 104 & 16 & 16 \\
+queens, $n = 12$, all & 14,200 & satisfiable & 11,896 & 7,279 & 11,275 & 413 & 28 & 27 \\
+queens, $n = 40$, first & 1 & satisfiable & 784 & 223 & 302 & 551 & 24 & 24 \\
+queens, $n = 80$, first & 1 & satisfiable & 6,706 & 3,451 & 4,335 & 1,631 & 79 & 77 \\
+coloring, $n = 1000$ & 1 & satisfiable & 313 & 45 & 75 & 234 & 24 & 24 \\
+coloring, $n = 5000$ & 1 & satisfiable & 1,628 & 810 & 1,170 & 753 & 24 & 47 \\
+coloring, $n = 20000$ & 1 & satisfiable & 20,230 & timeout & timeout & 1,010 & -- & -- \\
+hamilton, $6 \times 6$ & 1 & satisfiable & 151 & 3 & 2 & 85 & 24 & 24 \\
+hamilton, $10 \times 10$ & 1 & satisfiable & 264 & 819 & 6 & 178 & 24 & 24 \\
+hamilton, $12 \times 12$ & 1 & satisfiable & 288 & 12,179 & 87 & 184 & 24 & 24 \\
+hamilton, $14 \times 14$ & 1 & satisfiable & 534 & timeout & 275 & 305 & -- & 24 \\
+hamilton, $20 \times 20$ & 1 & satisfiable & 66,896 & 6,539 & 748 & 1,735 & 24 & 24 \\
+cover, $n = 30$, optimal & 1 & cost 12 & 149 & 2 & 1 & 90 & 24 & 24 \\
+cover, $n = 40$, optimal & 1 & cost 20 & 609 & 31 & 1 & 286 & 24 & 24 \\
+cover, $n = 45$, optimal & 1 & cost 22 & 1,051 & 40 & 1 & 400 & 24 & 24 \\
+cover, $n = 50$, optimal & 1 & cost 26 & 17,037 & 347 & 1 & 697 & 24 & 24 \\
+cover, $n = 55$, optimal & 1 & cost 29 & 155,592 & 1,103 & 2 & 836 & 24 & 24 \\
+saturation, wheel with 8 spokes & 0 & unsatisfiable & 134 & 2 & 1 & 81 & 24 & 24 \\
+saturation, wheel with 201 spokes & 1 & satisfiable & 188 & 5 & 7 & 133 & 24 & 24 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-On small instances, the start of the JVM dominated: kasp took 0.12~s for a single fact, and
+On small instances, the start of the JVM dominated: kasp took 0.11~s for a single fact, and
 clingo and DLV2 about 1~ms. An application that embeds kasp pays
 this cost once, when it starts. Five closure, queens, and coloring instances took kasp more than
-a second and were solved by all three systems. On these, kasp took 1.2 to 7.5 times as long as
+a second and were solved by all three systems. On these, kasp took 1.1 to 7.7 times as long as
 clingo and DLV2. The factors were largest on the closure, which the grounder evaluates alone:
-for $n = 2000$, kasp took 15.1~s, clingo 3.9~s, and DLV2 2.0~s. They were smaller for search: enumerating
-all 14,200 solutions of 12 queens took 12.9~s, against 7.1~s and 11.1~s.
+for $n = 2000$, kasp took 15.4~s, clingo 3.9~s, and DLV2 2.0~s. They were smaller for search: enumerating
+all 14,200 solutions of 12 queens took 11.9~s, against 7.3~s and 11.3~s.
 
-Optimization showed the largest gap. kasp's branch and bound took 1.0~s for the vertex cover with
-45 nodes, 16.3~s for 50, and 151~s for 55. clingo's default strategy is also branch and bound,
+Optimization showed the largest gap. kasp's branch and bound took 1.1~s for the vertex cover with
+45 nodes, 17.0~s for 50, and 156~s for 55. clingo's default strategy is also branch and bound,
 and its times grew too, from 40~ms for 45 nodes to 1.1~s for 55. DLV2 found every optimal cover
-in about 1~ms. Its default algorithm is core-guided: it derives lower bounds from unsatisfiable
+in at most 2~ms. Its default algorithm is core-guided: it derives lower bounds from unsatisfiable
 cores instead of improving one model after another. With its core-guided strategy
 (\code{--opt-strategy=usc}), clingo took 3 to 4~ms in single runs for covers of 45 to 60 nodes.
 Most of the gap to DLV2 is therefore one of algorithm. In addition, kasp's branch and bound took
-25 to 137 times as long as clingo's on the three largest covers.
+26 to 141 times as long as clingo's on the three largest covers.
 
 The Hamiltonian cycles show how much the search configuration matters. kasp found a cycle on the grids
-up to $14 \times 14$ in less than 0.5~s, and DLV2 in less than 0.3~s. clingo's default
+up to $14 \times 14$ in less than 0.6~s, and DLV2 in less than 0.3~s. clingo's default
 configuration took 0.8~s for $10 \times 10$ and 12.2~s for $12 \times 12$, and did not finish
 $14 \times 14$ within 300~s. clingo 5.8.3 from PyPI showed the same growth in single runs, with 7.0~s for
 $12 \times 12$ and no cycle on $14 \times 14$ within 60~s. With \code{--configuration=handy},
 clingo 5.6.2 solved $14 \times 14$ in 0.4~s. On the $20 \times 20$ grid, kasp was the slowest:
-it took 60.3~s, clingo 6.5~s, and DLV2 0.7~s.
+it took 66.9~s, clingo 6.5~s, and DLV2 0.7~s.
 
-kasp was the only system to finish the coloring with 20,000 nodes, in 20.4~s. The program builds
+kasp was the only system to finish the coloring with 20,000 nodes, in 20.2~s. The program builds
 its graph by testing all 200 million pairs of nodes against an arithmetic condition. gringo,
 clingo's grounder, did not finish grounding the program within 200~s when run alone. DLV2 did not finish
 within 300~s, although its grounder alone took 23~s in a single run. A real instance would list
 its edges as facts, so this row measures an unusual program, not a typical one. The saturation
 programs were easy for all three systems; hard disjunctive programs have not been measured.
 
-kasp used more memory on every instance, from 68~MiB for a single fact up to 2.3~GiB for the
-closure with $n = 2000$. clingo used at most 518~MiB, and DLV2 at most 996~MiB. Much of this
+kasp used more memory on every instance, from 75~MiB for a single fact up to 2.0~GiB for the
+closure with $n = 2000$. clingo used at most 519~MiB, and DLV2 at most 997~MiB. Much of this
 reflects the JVM's default heap limit of a quarter of the physical memory: the heap can grow far
-before the garbage collector has to reclaim space. Queens with $n = 80$ peaked at 1.8~GiB, but ran as fast in a
+before the garbage collector has to reclaim space. Queens with $n = 80$ peaked at 1.6~GiB, but ran as fast in a
 single run with the heap limited to 512~MiB. With 256~MiB, it ran out of memory.
 
 The comparison has limits. The six programs are small, written for this report, and generate
@@ -1410,7 +1410,7 @@ The following limitations apply to the current version.
   the preprocessing, heuristics, and engineering of mature systems. clingo and DLV2 were both
   faster on 18 of the 22 benchmark instances (Section~\ref{sec:perf}). Optimization is plain
   branch and bound. Its run time grows steeply with the instance size, and on the largest vertex
-  cover kasp took five orders of magnitude longer than DLV2 with its core-guided algorithm.
+  cover kasp took almost five orders of magnitude longer than DLV2 with its core-guided algorithm.
   Applications with large or hard instances,
   in particular optimization problems, may need a mature solver.
 \item \emph{Language.} Aggregates must be stratified. Pools (\code{p(1;2)}), absolute values
@@ -1430,17 +1430,19 @@ The following limitations apply to the current version.
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp 0.1.0 is the first release. Its API may still change.
+\item \emph{Maturity.} kasp 0.2.0 is the second release. Its API may still change, as it did
+  in this release: results that may be absent are now \code{Option} values instead of
+  \code{null}.
 \end{itemize}
 
 \subsection{Future Work}
 \label{sec:future}
 
 The comparison in Section~\ref{sec:perf} shows where to start. Core-guided optimization
-addresses the largest gap: DLV2 found every optimal vertex cover in about 1~ms, while kasp's
-branch and bound took up to 151~s. The grounder comes next: on the transitive closure, kasp took
-3.9 to 7.5 times as long as clingo and DLV2. Then comes the search on large Hamiltonian cycles;
-on the $20 \times 20$ grid, kasp took 9 times as long as clingo and 82 times as long as DLV2. A comparison on the instance sets of the ASP
+addresses the largest gap: DLV2 found every optimal vertex cover in at most 2~ms, while kasp's
+branch and bound took up to 156~s. The grounder comes next: on the transitive closure, kasp took
+3.8 to 7.7 times as long as clingo and DLV2. Then comes the search on large Hamiltonian cycles;
+on the $20 \times 20$ grid, kasp took 10 times as long as clingo and 89 times as long as DLV2. A comparison on the instance sets of the ASP
 Competitions~\cite{aspcomp7} would test kasp on harder and more varied problems than the six
 programs of this report. Recursive aggregates, pools, and the remaining
 ASP-Core-2 directives would complete the language. Module increments suggest multi-shot solving
@@ -1472,7 +1474,7 @@ semantics on 1,200 random programs. Twelve of the 22 benchmark instances took ka
 
 These answers hold within the limits of Section~\ref{sec:risks}. kasp validates rules at run
 time instead of at compile time, and it supports aggregates only without recursion. clingo and
-DLV2 were faster on most benchmark instances: by a factor of 1.2 to 7.5 on the large closure,
+DLV2 were faster on most benchmark instances: by a factor of 1.1 to 7.7 on the large closure,
 queens, and coloring instances that all three systems solved, and by orders of magnitude on
 optimization. For applications in which ASP solves a well-delimited part of the business logic, such as
 allocation or configuration, kasp removes the glue code and the external solver that made ASP
