@@ -13,6 +13,16 @@ public sealed interface Term {
 
     /** Integer constant. */
     public data class Num(val value: Long) : Term {
+        // Long.hashCode is the identity on small values, which makes List.hashCode of integer
+        // tuples collide heavily (961 + 31x + y); mix the bits (murmur3 fmix64) instead.
+        override fun hashCode(): Int {
+            var h = value
+            h = (h xor (h ushr 33)) * -0xae502812aa7333L
+            h = (h xor (h ushr 33)) * -0x3b314601e57a13adL
+            h = h xor (h ushr 33)
+            return h.toInt()
+        }
+
         override fun toString(): String = value.toString()
     }
 
