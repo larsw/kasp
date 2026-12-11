@@ -1,5 +1,6 @@
 package io.kasp
 
+import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
@@ -54,6 +55,15 @@ internal class OracleSpec : FunSpec({
             val constraint = if (present) ":- not $atom." else ":- $atom."
             val expected = answers(p.text).filter { (atom in it.split(" ")) == present }.toSet()
             withClue(p.text + "\n" + constraint) { answers(p.text + "\n" + constraint) shouldBe expected }
+        }
+    }
+
+    test("the simplified ground program has the same answer sets as the program") {
+        // Auxiliary atoms (`__...`) introduced by rewriting are hidden in the original, not in the re-parsed text.
+        fun visible(answers: Set<String>) = answers.map { a -> a.split(" ").filterNot { it.startsWith("__") }.joinToString(" ") }.toSet()
+        checkAll(150, larger) { p ->
+            val ground = Kasp.ground(p.text).shouldBeRight()
+            withClue(p.text + "\n---\n" + ground) { visible(answers(ground)) shouldBe answers(p.text) }
         }
     }
 })

@@ -21,6 +21,10 @@ import java.sql.SQLException
 import java.sql.SQLFeatureNotSupportedException
 import java.sql.Time
 import java.sql.Timestamp
+import java.sql.Types
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.logging.Logger
 import javax.sql.DataSource
 
@@ -161,9 +165,25 @@ private fun bind(st: PreparedStatement, params: List<Any?>) {
 
 private fun readAll(rs: ResultSet, predicate: String, mapper: Mapper): List<Atom> {
     val n = rs.metaData.columnCount
+    val types = IntArray(n) { rs.metaData.getColumnType(it + 1) }
     val out = ArrayList<Atom>()
-    while (rs.next()) out += Atom(predicate, (1..n).map { termOf(rs.getObject(it), mapper) })
+    while (rs.next()) out += Atom(predicate, (1..n).map { termOf(rs.value(it, types[it - 1]), mapper) })
     return out
+}
+
+/**
+ * Dates and times are read as java.time values directly: going through java.sql.Timestamp converts
+ * via the JVM's time zone, which moves local times that fall into a daylight saving gap.
+ */
+private fun ResultSet.value(column: Int, type: Int): Any? = try {
+    when (type) {
+        Types.TIMESTAMP -> getObject(column, LocalDateTime::class.java)
+        Types.DATE -> getObject(column, LocalDate::class.java)
+        Types.TIME -> getObject(column, LocalTime::class.java)
+        else -> getObject(column)
+    }
+} catch (e: SQLFeatureNotSupportedException) {
+    getObject(column)
 }
 
 /** SQL value -> term, following the same conventions as the object mapping. */

@@ -260,10 +260,21 @@ internal class ObjectReader(
         }
     }
 
-    private fun generate(owner: KClass<*>, type: KClass<*>): Any {
+    /** A fresh identifier: one more than the largest id of the inputs or of those generated so far. */
+    private fun Raise<KaspError>.generate(owner: KClass<*>, type: KClass<*>): Any {
         if (type == String::class) return UUID.randomUUID().toString()
         val start = counters.getOrPut(owner) {
             identity.keys.filter { it.first == owner }.mapNotNull { (it.second.singleOrNull() as? Term.Num)?.value }.maxOrNull() ?: 0L
+        }
+        val max = when (type) {
+            Int::class -> Int.MAX_VALUE.toLong()
+            Short::class -> Short.MAX_VALUE.toLong()
+            Byte::class -> Byte.MAX_VALUE.toLong()
+            else -> Long.MAX_VALUE
+        }
+        // Wrapping around would reuse an identifier the inputs may already have.
+        if (start >= max) {
+            raise(KaspError.MappingError(owner.simpleName ?: "?", "no ${type.simpleName} identifier is left above $start to generate"))
         }
         val next = start + 1
         counters[owner] = next

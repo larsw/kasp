@@ -92,6 +92,7 @@ internal class GroundProgram(
             val key = if (w.key.isEmpty()) "" else "," + w.key.joinToString(",")
             appendLine(":~ ${body(w.body)}. [${w.weight}@${w.level}$key]")
         }
-        if (inconsistent) appendLine(":- .")
+        // A constraint that always fires, written so that the output parses again (`:- .` does not).
+        if (inconsistent) appendLine(":- 1 = 1.")
     }
 }
