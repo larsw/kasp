@@ -1,0 +1,1317 @@
+% Whitepaper: kasp
+% Build with scripts/build-whitepaper.sh (latexmk + pdflatex + biber).
+
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------- Fonts and layout
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{libertinus}
+\usepackage{libertinust1math}
+\usepackage[varqu,varl,scaled=0.95]{inconsolata}
+\usepackage[a4paper,left=28mm,right=28mm,top=26mm,bottom=30mm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[font=small,labelfont={bf,sf},labelsep=period]{caption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{needspace}
+\usepackage{placeins}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage[backend=biber,style=numeric,sorting=none,maxbibnames=4,giveninits=true,
+            doi=false,isbn=false,eprint=false,urldate=iso,seconds=true]{biblatex}
+\usepackage{csquotes}
+\usepackage{xurl}
+\usepackage{hyperref}
+
+\addbibresource{references.bib}
+% Keep ISO access dates (2026-12-11) on one line; biblatex's default plus \mbox.
+\DeclareFieldFormat{urldate}{\mkbibparens{\bibstring{urlseen}\space\mbox{#1}}}
+
+\definecolor{accent}{RGB}{0,84,147}
+\definecolor{codebg}{RGB}{246,246,244}
+\definecolor{kw}{RGB}{0,70,140}
+\definecolor{str}{RGB}{120,60,0}
+\definecolor{cmt}{RGB}{100,100,100}
+\definecolor{brk}{gray}{0.6}
+\definecolor{stageA}{HTML}{E8EEF6}
+\definecolor{stageB}{HTML}{FFF4D6}
+
+\hypersetup{
+  colorlinks=true, linkcolor=accent, citecolor=accent, urlcolor=accent, bookmarksdepth=2,
+  pdftitle={kasp: Answer Set Programming Embedded in Kotlin},
+  pdfauthor={Lars Wilhelmsen <lars@sral.org>},
+  pdfsubject={A JASP-style integration of answer set programs and Kotlin objects, with a grounder and solver on the JVM},
+  pdfkeywords={Answer Set Programming, ASP, Kotlin, JVM, JASP, grounding, CDCL, stable models, object mapping, Arrow},
+}
+\urlstyle{same}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\linespread{1.06}
+
+\titleformat{\section}{\sffamily\Large\bfseries\color{accent}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries}{\thesubsubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{black!60}kasp: Answer Set Programming Embedded in Kotlin}
+\fancyhead[R]{\sffamily\small\color{black!60}\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\sffamily\small\color{black!60}\thepage}}
+
+\setlist{itemsep=0.15em, topsep=0.3em}
+
+% Inline conventions (O'Reilly style): constant width for code, italic for files.
+\newcommand{\code}[1]{\texttt{#1}}
+% File names break only after a slash, never with a hyphen.
+\newcommand{\file}[1]{\textit{\urlstyle{same}\nolinkurl{#1}}}
+% Long identifiers that may break at any character, like URLs.
+\DeclareUrlCommand\longcode{\urlstyle{tt}}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\emergencystretch}{2em}
+
+% ---------------------------------------------------------------- Listings
+\renewcommand{\lstlistingname}{Example}
+\lstdefinestyle{base}{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible, keepspaces=true, upquote=true,
+  showstringspaces=false, breaklines=true,
+  postbreak=\mbox{\textcolor{brk}{$\hookrightarrow$}\space},
+  backgroundcolor=\color{codebg}, frame=single, rulecolor=\color{codebg},
+  framesep=5pt, xleftmargin=5pt, xrightmargin=5pt,
+  aboveskip=0.9em, belowskip=0.6em, captionpos=t,
+  keywordstyle=\color{kw}\bfseries, stringstyle=\color{str},
+  commentstyle=\color{cmt},
+}
+\lstdefinelanguage{ASP}{
+  sensitive=true,
+  alsoletter={\#},
+  morekeywords={not,\#show,\#const,\#count,\#sum,\#min,\#max,\#minimize,\#maximize,\#inf,\#sup},
+  morecomment=[l]{\%},
+  morestring=[b]",
+}
+\lstdefinelanguage{Kotlin}{
+  sensitive=true,
+  morekeywords={package,import,class,data,object,fun,val,var,if,else,when,return,in,is,null,true,
+    false,for,while,private,internal,public,override,enum,annotation,inline,reified,context,throw},
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+  morestring=[s]{"""}{"""},
+}
+\lstset{style=base}
+
+% ---------------------------------------------------------------- Title
+\title{\sffamily\bfseries\color{accent}kasp\\[0.4em]
+  \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
+  Object Mapping, Grounding, and Solving on the JVM}
+\author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
+\date{\normalsize Technical report, kasp 0.1.0-SNAPSHOT\\[0.2em]December 2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+\noindent
+Answer Set Programming (ASP) states search and optimization problems, such as staff allocation
+or product configuration, as a few declarative rules, and an ASP system computes their
+solutions. Using ASP inside an object-oriented application is laborious, though. Objects must
+be turned into facts, the program handed to an external solver, and the answer sets turned back
+into objects. JASP, presented at the 2012 conference on Principles of Knowledge Representation
+and Reasoning (KR), removed this work for Java with a language extension, a compiler, and the DLV system. This report
+describes kasp, which provides the same integration for Kotlin as an ordinary library. ASP
+modules are values built with a Kotlin domain-specific language (DSL). Objects are mapped to
+facts and back by reflection; the mapping follows JASP's rules and honors the annotations of the
+Java Persistence API (JPA). Named notation and navigation along associations are rewritten into
+plain ASP and checked against the mapped classes. Tables and queries of any data source with a
+Java Database Connectivity (JDBC) driver can be read as facts. Grounding and solving run in the
+application's Java virtual machine (JVM). A bottom-up grounder instantiates the program component
+by component with semi-naive evaluation. A conflict-driven solver for the Boolean satisfiability
+problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
+unfounded sets, and checks disjunctive programs for minimality. Every operation that can fail
+reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
+implementation of the semantics on 1,200 random programs, and 126 tests cover 91.6\% of the
+lines. On a desktop computer, a Hamiltonian cycle on a $14 \times 14$ grid, 3-coloring of a
+graph with 1,000 nodes, and the first solution of 40 queens each take less than a second. These
+times include the start of the JVM.
+\end{abstract}
+\clearpage
+
+\section*{Executive Summary}
+\label{sec:exec-summary}
+
+Many applications contain a piece of logic that is really a search problem: assign staff to
+shifts, pick a valid product configuration, schedule maintenance, route deliveries under
+constraints. Written by hand, such code mixes the rules with the search for a solution. It grows
+hard to change and rarely finds the best solution. Answer Set Programming lets developers state
+the rules and leave the search to a solver. Until now, though, using it from a Java application
+meant installing a separate solver and writing conversion code by hand. kasp removes both
+obstacles for Kotlin. For an organization, this has the following effects.
+
+\begin{description}[leftmargin=1.2em, labelindent=0pt, itemsep=0.35em]
+\item[Business rules that read like the requirements.] Rules such as \enquote{an employee
+  without the skill cannot be assigned} or \enquote{prefer the employee with fewer hours this
+  week} are one line each. When a rule changes, one line changes, and the solver still finds a
+  valid solution, or the best one if asked to. The team-building example from the JASP paper, with
+  skills, absences, working-time limits, exclusions, and fairness preferences, takes eleven
+  rules.
+\item[Nothing extra to install or operate.] kasp is a library like any other dependency. The
+  grounder and solver are written in Kotlin and run in the application's Java virtual machine
+  (JVM). There is no
+  native binary, solver process, or extra build step to install, patch, and keep in step with
+  the application.
+\item[Existing domain classes in, domain objects out.] Applications pass their own objects,
+  including entities of the Java Persistence API (JPA) with their identifiers and associations,
+  and receive objects of their
+  own classes. References in the results point to the objects that went in, so the results can
+  be used directly.
+\item[Mistakes are reported with an explanation.] Parse errors, unsafe rules, unknown columns,
+  and arity mismatches against the mapped classes are reported as typed values with positions
+  and names. All of them are reported at once, before the solver runs. Teams that prefer
+  exceptions get them with one wrapper.
+\item[Data from where it lives.] Tables and SQL queries of any data source with a Java Database
+  Connectivity (JDBC) driver become facts,
+  with column names usable in the rules, and results can be written back in one transaction.
+\item[Results checked against the definition.] Besides example-based tests, the solver is
+  checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
+  programs, and against further properties on larger random programs.
+\end{description}
+
+kasp is at an early, unreleased version (0.1.0-SNAPSHOT), and its API may still change. It covers the core of the
+ASP-Core-2 standard, with stratified aggregates only. It has not been compared with mature ASP
+systems such as clingo or DLV, which are likely to be much faster on large or hard instances.
+Database tables are read into memory. Section~\ref{sec:discussion} discusses these limits.
+\clearpage
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+\clearpage
+
+% ====================================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Answer Set Programming (ASP)~\cite{gelfond88,gelfond91,glance} is a declarative programming
+paradigm for hard search and optimization problems. A program states what a solution looks
+like, as rules and constraints, and an ASP system computes the \emph{answer sets} of the
+program; each answer set encodes a solution. Mature systems such as DLV~\cite{dlv} and
+clingo~\cite{clingo} solve industrial instances, and ASP has been used for workforce management,
+configuration, and planning.
+
+ASP is not a general-purpose language, though. An ASP program is always part of a larger
+application, which is usually written in an object-oriented language. The application has to
+turn its objects into facts, run the solver, and turn the answer sets back into objects. This
+glue code is repetitive and easy to get wrong. JASP~\cite{jasp} addressed the problem for
+Java. It extends the Java language with ASP blocks, \code{<\# ... \#>}, that declare which Java
+variables become input facts and which predicates become output objects. A compiler, Jdlvc,
+translates JASP into Java that calls DLV, and JASP's mapping between objects and facts follows
+the Java Persistence API (JPA)~\cite{jpa}.
+
+This report describes kasp, which brings JASP's ideas to Kotlin~\cite{kotlin}. The work started
+from two research questions (RQ):
+
+\begin{enumerate}[label=\textbf{RQ\arabic*}, leftmargin=3em]
+\item Can JASP's integration, which needs a language extension and a compiler, be offered as an
+  ordinary Kotlin library, with typed objects in and out and with errors reported as values?
+\item Can a grounder and a solver written in Kotlin, with no native dependencies, cover the
+  ASP-Core-2 constructs that such applications need, and agree with the answer set semantics?
+\end{enumerate}
+
+Section~\ref{sec:background} gives the background on ASP, on solving ASP with techniques for the Boolean
+satisfiability problem (SAT),
+on JASP, and on Kotlin and Arrow. For RQ1, Section~\ref{sec:embedding} describes the library's
+interface. It covers modules built with a Kotlin domain-specific language (DSL), the mapping between objects and facts,
+named notation and navigation, database access, and error handling with Arrow's \code{Raise}
+DSL~\cite{arrow}. For RQ2, Section~\ref{sec:grounding} describes the grounder and
+Section~\ref{sec:solving} the solver. Section~\ref{sec:eval} reports the tests and
+measurements, and Section~\ref{sec:discussion} compares kasp with JASP and lists its
+limitations.
+
+Figure~\ref{fig:architecture} shows the parts of kasp and the path of a module from rules and
+objects to answer sets and objects. The application adds rules as text and input objects to a
+module. When the module is solved, the mapper turns the objects into facts and supplies the
+column layouts (schemas) of their predicates. The rules are parsed and rewritten, the grounder
+instantiates them, and the solver enumerates answer sets lazily. The application reads typed
+objects from each answer set.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  >={Stealth[length=2mm]},
+  stage/.style={draw=black!55, fill=white, rounded corners=2pt, align=center,
+                minimum height=9mm, text width=40mm, inner sep=2.5pt},
+  mapper/.style={draw=black!55, fill=stageB, rounded corners=2pt, align=center,
+                 minimum height=18mm, text width=27mm, inner sep=2.5pt},
+  ext/.style={draw=black!55, fill=black!4, rounded corners=2pt, align=center,
+              text width=22mm, minimum height=10mm},
+  store/.style={cylinder, shape border rotate=90, aspect=0.16, draw=black!55,
+                fill=accent!7, align=center, text width=19mm, minimum height=16mm, inner sep=2pt},
+  lbl/.style={font=\sffamily\scriptsize, fill=white, inner sep=1.2pt, align=center},
+]
+\node[stage] (parse) at (0,0) {Parser\\text $\to$ syntax tree};
+\node[stage] (schema) at (0,-1.25) {Schema rewriter\\named notation, navigation};
+\node[stage] (core) at (0,-2.5) {Core rewriter\\choice bounds, projections};
+\node[stage] (ground) at (0,-3.75) {Grounder\\components, semi-naive};
+\node[stage] (solve) at (0,-5.0) {Solver\\completion, CDCL, loops};
+\node[stage, fill=stageA] (answers) at (0,-6.25) {Answer sets\\lazy \texttt{Sequence<AnswerSet>}};
+\node[mapper] (mapper) at (-4.05,-5.0) {Mapper\\objects $\leftrightarrow$ facts};
+\node[draw=accent, thick, rounded corners=4pt, fit=(parse)(answers)(mapper), inner sep=3.5mm] (kasp) {};
+\node[font=\sffamily\small\bfseries, text=accent, anchor=south] at (kasp.north) {kasp, in the application's JVM};
+
+\node[ext] (rules) at (-7.9,0) {Rules\\(Kotlin strings)};
+\node[ext, minimum height=8mm] (objects) at (-7.9,-4.5) {Input objects};
+\node[ext, minimum height=8mm] (outputs) at (-7.9,-5.5) {Output objects};
+\node[store] (db) at (4.45,-3.75) {JDBC\\data source};
+
+\draw[->] (rules.east) -- (parse.west);
+\draw[->] (objects.east) -- (objects.east -| mapper.west);
+\draw[<-] (outputs.east) -- (outputs.east -| mapper.west);
+\draw[->] (parse) -- (schema);
+\draw[->] (schema) -- (core);
+\draw[->] (core) -- (ground);
+\draw[->] (ground) -- (solve);
+\draw[->] (solve) -- (answers);
+\draw[->, dashed] ([xshift=-6mm]mapper.north) |- node[lbl, pos=0.78, above=1pt] {schemas} (schema.west);
+\draw[->] ([xshift=6mm]mapper.north) |- node[lbl, pos=0.75, above=1pt] {facts} (ground.west);
+\draw[->] (answers.west) -| node[lbl, pos=0.3, below=1pt] {atoms} (mapper.south);
+\draw[->] (db.west) -- node[lbl, above=1pt] {rows} (ground.east);
+\draw[->, dashed] (db.north) |- node[lbl, pos=0.75, above=1pt] {columns} (schema.east);
+\draw[<-] (db.south) |- node[lbl, pos=0.75, below=1pt] {\texttt{toTable}} (answers.east);
+\end{tikzpicture}
+\caption{Components of kasp and the path of a module. Rules arrive as text, inputs as objects
+or database rows. The mapper turns objects into facts and supplies the column layout of their
+predicates; database tables supply theirs from their column names. Answer sets are produced on
+demand, and the mapper reads typed objects from them.}
+\label{fig:architecture}
+\end{figure}
+
+kasp is written in Kotlin~2.5 (about 5,600 source lines, including documentation comments). It
+runs on a Java virtual machine (JVM) for Java~21 or later. The only libraries it needs at run time are the Kotlin standard library,
+\code{kotlin-reflect}, and Arrow. The Maven coordinates are \code{io.kasp:kasp}, and the
+packages are under \code{io.kasp}. A command-line front end reads ASP programs from files and
+prints answer sets in the familiar format of ASP systems.
+
+\paragraph{Conventions.} Constant width marks code, ASP syntax, and identifiers. Italic marks file names and terms at
+the point where they are defined. \emph{Answer set} and \emph{stable model} mean the same thing;
+\emph{model} alone means a model of a propositional formula. A \emph{module} is a kasp
+\code{AspModule}, the counterpart of a JASP module. The examples use the ASP-Core-2
+syntax~\cite{aspcore2}, in which \code{:-} reads \enquote{if}, a comma reads \enquote{and}, and
+\code{not} is default negation.
+
+% ====================================================================================
+\section{Background}
+\label{sec:background}
+
+\subsection{Answer Set Programming}
+\label{sec:asp}
+
+An ASP program is a set of rules of the form \code{h :- b$_1$, \ldots, b$_n$.} The body is a
+conjunction of literals: atoms, atoms under default negation (\code{not a}), comparisons, and
+aggregates. The head is an atom, a disjunction of atoms (\code{a | b}), a choice
+(\code{\{ a \}}), or empty. A rule with an empty head is a \emph{constraint}; it rules out every
+answer set in which its body holds. A rule with an empty body is a \emph{fact}. Variables start
+with an upper-case letter and range over terms: integers, symbolic constants, strings, and
+function terms.
+
+The meaning of a program with variables is that of its \emph{ground instantiation}, in which
+every variable is replaced by every term in every possible way. A set $M$ of ground atoms is an
+answer set of a ground program $P$ if $M$ is a minimal model of the \emph{reduct}
+$P^M$~\cite{gelfond88,gelfond91}. The reduct is obtained from $P$ by deleting every rule with a
+negative literal \code{not a} such that $a \in M$, and then deleting all negative literals from
+the remaining rules.
+Intuitively, every atom of an answer set must be derivable by the rules, given the guesses that
+the answer set itself makes about what is false. The program in Example~\ref{lst:asp-intro} has
+two answer sets, $\{a, c\}$ and $\{b\}$.
+
+\Needspace{6\baselineskip}
+\begin{lstlisting}[language=ASP, caption={A disjunctive program with two answer sets.}, label={lst:asp-intro}]
+a | b.          % a or b, minimally
+c :- a.         % c holds whenever a holds
+\end{lstlisting}
+
+The ASP-Core-2 standard~\cite{aspcore2} adds the constructs that make ASP practical. Choice
+rules such as \code{1 \{ q(R,C) : col(C) \} 1 :- row(R).} select a subset of atoms within
+bounds. Aggregates such as \code{\#count}, \code{\#sum}, \code{\#min}, and \code{\#max} compare
+a value computed over a set with a bound. \emph{Assignment aggregates} such as
+\code{N = \#count\{ X : p(X) \}} bind a variable to that value. Weak constraints,
+\code{:\textasciitilde\ body. [w@l, t$_1$, \ldots]}, assign a cost to answer sets; the
+\emph{optimal} answer sets minimize the cost, level by level from the highest priority.
+
+Deciding whether a normal program (without disjunction) has an answer set is NP-complete. For
+disjunctive programs, the problem is complete for the second level of the polynomial
+hierarchy~\cite{eitergottlob}. ASP systems therefore work in two phases~\cite{potasscobook}. A
+\emph{grounder} computes a ground program that has the same answer sets as the input and is as
+small as possible. A \emph{solver} then searches for the answer sets of the ground program.
+
+\subsection{Solving with SAT Techniques}
+\label{sec:sat}
+
+Every answer set of a normal program is a model of its \emph{Clark completion}~\cite{clark}.
+The completion states that an atom is true if and only if the body of one of its rules is true.
+The converse fails for programs with positive loops. For \code{a :- b. b :- a.}, the completion
+has the model $\{a, b\}$. The only answer set, however, is empty, because nothing supports the
+loop from outside. Lin and Zhao~\cite{assat} showed that adding a \emph{loop formula} for every loop
+makes the models of the completion exactly the answer sets. A program can have exponentially
+many loops, so modern solvers add the formulas lazily. During search, they compute
+\emph{unfounded sets}~\cite{wellfounded}, which are sets of atoms without support from outside
+the set. They add the corresponding loop formulas, as clauses called \emph{loop nogoods}, only
+when they are needed~\cite{clasp}.
+
+The search itself uses conflict-driven clause learning (CDCL), the technique behind modern SAT
+solvers such as MiniSat~\cite{minisat}. A CDCL solver decides values for variables and
+propagates them with two watched literals per clause~\cite{chaff}. It analyzes each conflict
+into a learnt clause at the first unique implication point (1-UIP)~\cite{uip} and minimizes the
+learnt clause~\cite{minimize}. Decisions follow the Variable State Independent Decaying Sum
+(VSIDS) heuristic~\cite{chaff} with phase saving~\cite{phasesaving}, and restarts follow the
+Luby sequence~\cite{luby}. Cardinality and weight constraints, which arise from choice rules and
+aggregates, can be propagated natively instead of being translated into clauses~\cite{smodels}.
+
+Disjunctive programs are harder. A disjunctive program is \emph{head-cycle-free} (HCF) if no
+two atoms of one head depend positively on each other. HCF programs can be shifted into
+equivalent normal programs~\cite{hcf}. For components that are not HCF, a candidate answer set
+must also be checked for minimality. This check is itself a co-NP problem. DLV performs this
+check with a second SAT solver~\cite{kochleone}.
+
+\subsection{JASP: ASP Embedded in Java}
+\label{sec:jasp}
+
+JASP~\cite{jasp} embeds ASP in Java through ASP blocks. The block
+\code{<\# in=arcs::arc, nodes::node out=res::col ... \#>} declares that the Java collections
+\code{arcs} and \code{nodes} become facts of \code{arc} and \code{node}. It also declares that
+the atoms of \code{col} in the answer set are stored as objects in the variable \code{res}. Blocks may iterate
+over answer sets (\code{for\_each\_answerset}), handle the case of no answer set
+(\code{if\_no\_answerset}), and include Java expressions in the rules (\code{\$\{expr\}}).
+Modules can be named, extended with further rules at run time (\code{<\#+ (m) ... \#>}), and
+executed later.
+
+The mapping between objects and facts is defined in two layers. In \emph{JASP-core}, each object
+becomes one fact whose arguments are the object's fields. Basic values become terms, nested
+objects are flattened, and recursive types are not allowed. A value that is not a symbolic
+constant or a number is quoted. The full language follows JPA. The annotations \code{@Entity},
+\code{@Table}, \code{@Id}, \code{@OneToMany}, \code{@JoinTable}, and related ones define
+predicate names, keys, and associations. Identifiers marked as generated are invented when
+objects are created from atoms. Rules may use \emph{named non-positional notation}, such as
+\code{person(name: X, height: H)}, and navigate along associations. Database tables can be read
+and written with \code{fromTable} and \code{toTable}; JASP evaluates such modules inside the
+database through DLV-DB.
+
+JASP is implemented by Jdlvc, a compiler from JASP to Java, packaged as a plug-in for Eclipse.
+Jdlvc analyzes the mappings by reflection and calls DLV through DLV's Java wrapper. Because
+JASP is a language extension, Jdlvc can check a module's arities against its mappings at compile
+time.
+
+\subsection{Kotlin and Arrow}
+\label{sec:kotlin}
+
+Kotlin~\cite{kotlin} is a statically typed language for the JVM. Three of its features make an
+embedded DSL possible without a language extension. Lambdas with receivers let a block such as
+\code{aspModule \{ input("arc", arcs) \}} run with the module as \code{this}. Reified type
+parameters of inline functions make the full static type of an argument, such as
+\code{List<Arc>}, available at run time through \code{typeOf}. The mapper needs this type to
+find the element class of a collection. String templates (\code{"a(\$\{i\})."}) take the place of
+JASP's \code{\$\{expr\}}.
+
+Arrow~\cite{arrow} is a functional companion library for Kotlin. Its \emph{Raise} DSL represents
+the ability to fail with an error of type \code{E} as a value of type \code{Raise<E>}. A function
+that can fail declares this ability, most conveniently as a \emph{context
+parameter}~\cite{contextparams}, a feature of recent Kotlin versions: \code{context(\_: Raise<E>) fun f(): A}. Such a function returns
+a plain \code{A} or raises an \code{E}, and calls between such functions compose without
+wrapping. At the boundary, the builder \code{either \{ \ldots \}} turns the computation into an
+\code{Either<E, A>}. Arrow also offers combinators that collect several errors instead of
+stopping at the first, such as \code{mapOrAccumulate}.
+
+\subsection{Related Approaches}
+\label{sec:related}
+
+Most ASP systems offer an interface for host languages. clingo~\cite{clingo} has C, Python, and
+Lua APIs that control grounding and solving step by step (\emph{multi-shot solving}). Data are
+passed as symbols, and conversion to application objects is left to the caller. DLV has a Java
+wrapper on which JASP builds. EmbASP~\cite{embasp} is a framework for Java, Python, and Android
+that abstracts over several solvers and maps annotated classes to facts. It runs the solver as
+an external process or library.
+
+On the solving side, kasp follows the SAT-based line of ASP solvers. ASSAT~\cite{assat} calls a
+SAT solver on the completion and adds loop formulas between calls. clasp~\cite{clasp} integrates
+unfounded-set checking into its CDCL search and propagates aggregates natively. kasp does both,
+in a far smaller implementation.
+
+kasp differs from these systems in two ways. Its grounder and solver are part of the library
+and run in the application's JVM. Its integration is a Kotlin DSL, not a language extension or
+a solver API.
+
+% ====================================================================================
+\section{Embedding ASP in Kotlin}
+\label{sec:embedding}
+
+This section describes kasp's interface as an application developer sees it. It follows the
+examples of the JASP paper, which kasp's test suite reproduces.
+
+\subsection{Building and Solving Modules}
+\label{sec:modules}
+
+An \code{AspModule} collects rules, inputs, outputs, and constants. The function
+\code{aspModule} creates one and runs a configuration block on it. Example~\ref{lst:coloring} is
+JASP's first example, 3-coloring of a graph, in kasp.
+
+\Needspace{14\baselineskip}
+\begin{lstlisting}[language=Kotlin, caption={3-colorability (Figure 1 of the JASP paper) in kasp.}, label={lst:coloring}]
+data class Arc(val start: String, val end: String)
+data class Colored(val node: String, val color: String)
+
+fun compute3Coloring(nodes: Set<String>, arcs: Set<Arc>): Set<Colored>? = kasp {
+    aspModule {
+        input("node", nodes)               // in=nodes::node
+        input("arc", arcs)                 // in=arcs::arc
+        +"""
+            col(X,red) | col(X,green) | col(X,blue) :- node(X).
+            :- col(X,C), col(Y,C), arc(X,Y).
+        """
+    }.first(relation<Colored>("col"))      // out=res::col; null if no answer set
+}
+\end{lstlisting}
+
+\code{input} maps every element of a collection to a fact. The unary plus adds rules to the
+module, and \code{m += "..."} does the same from outside the block; this corresponds to JASP's
+module increments. \code{relation<Colored>("col")} is a typed view of a predicate.
+\code{first} solves the module and reads the atoms of \code{col} in the first answer set as
+\code{Colored} objects; it returns \code{null} if there is none. The block passed to \code{kasp}
+turns errors into exceptions (Section~\ref{sec:errors}).
+
+Nothing is computed when a module is built. Inputs are mapped when the module is solved, so a
+module sees the current contents of the collections it was given, and the same module can be
+solved repeatedly. \code{solve} returns a lazy \code{Sequence<AnswerSet>}: the next answer set is
+searched for only when the sequence is advanced. \code{forEachAnswerSet(ifNone = \{ \ldots \})}
+mirrors JASP's \code{for\_each\_answerset} and \code{if\_no\_answerset}. Constants can be set per
+module with \code{constant("limit", 3)}, which overrides \code{\#const limit = 3.} They can
+also be set per call in the \code{SolveOptions}, which also select the number of answer sets and
+the treatment of weak constraints. Table~\ref{tab:jasp} lists the JASP constructs and their counterparts.
+
+\begin{table}[htbp]
+\centering
+\caption{JASP constructs and their kasp counterparts.}
+\label{tab:jasp}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{52mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+JASP & kasp \\
+\midrule
+\code{<\# in=arcs::arc out=res::col ... \#>} & \code{aspModule \{ input("arc", arcs); +"..." \}}, \code{answer[relation<Colored>("col")]} \\
+\code{in=V::@} (class name as predicate) & \code{input(values)}, \code{relation<T>()} \\
+\code{<\#+ (m) ... \#>} (module increment) & \code{m += "..."} or \code{m.rules("...")} \\
+\code{<\# (m) \#>} (run a module) & \code{m.solve()}, a lazy \code{Sequence<AnswerSet>} \\
+\code{for\_each\_answerset}, \code{if\_no\_answerset} & \code{answers.forEachAnswerSet(ifNone = \{ ... \}) \{ ... \}} \\
+\code{\$\{javaExpr\}} & Kotlin string templates; \code{term(value)} renders a value as a term \\
+JASP-core mapping & \code{Mapper}: classes to facts, nested values embedded \\
+JPA annotations & recognized by name, or kasp's own (Table~\ref{tab:annotations}) \\
+\code{generatedvalue}, ids left out in heads & the same; ids are generated when objects are read \\
+named notation \code{person(name: X)} & the same, checked against the mapped schemas \\
+navigation \code{[e.hasSkill](E, S)} & the same \\
+\code{fromTable=t@db::p}, \code{toTable} & \code{fromTable(ds, "t", "p")}, \code{fromQuery(...)}, \code{answer.toTable(...)} \\
+compile-time checks by Jdlvc & checks when a module is solved, returned as \code{KaspError} values \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Mapping Objects to Facts}
+\label{sec:mapping}
+
+The \code{Mapper} converts between Kotlin values and ASP terms and facts. It follows JASP's rules
+and works by reflection on primary constructors, so classes need no base class or registration.
+
+\begin{itemize}
+\item \emph{Basic values}, such as strings, numbers, booleans, enums, dates and times,
+  \code{UUID}, and \code{BigDecimal}, are one term each. Strings follow JASP's rule: they stay as
+  they are when they form a symbolic constant or an integer and are quoted otherwise. For
+  example, \code{"rome"} becomes \code{rome} and \code{"New York"} becomes \code{"New York"}. Enum
+  constants become lower-case symbols, and \code{null} becomes the symbol \code{null}.
+  Applications register codecs for further types with \code{Mapper \{ codec(Money::class,
+  MoneyCodec) \}}.
+\item Any other class maps to one fact per object, with one argument per property in the order
+  of the primary constructor. Nested value objects are embedded: their columns are inlined and
+  named with a path, such as \code{address.city}. Recursive value types are rejected, as in
+  JASP-core.
+\item Classes with an identifier are \emph{entities}. Other objects refer to an entity by its
+  key, and the entity is written to its own predicate (a cascade). Its collection- or
+  map-valued properties become associative predicates of the form
+  \code{p(ownerKey\ldots, element\ldots)}.
+\end{itemize}
+
+The mapping is controlled by kasp's own annotations or by the corresponding JPA annotations
+(Table~\ref{tab:annotations}). kasp recognizes the JPA annotations by name, so it does not
+depend on JPA. Existing JPA entity classes can therefore be passed to a module as they are.
+
+\begin{table}[htbp]
+\centering
+\caption{Mapping annotations. kasp detects the JPA annotations of both \code{jakarta.persistence}
+and \code{javax.persistence} by name.}
+\label{tab:annotations}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{33mm}>{\raggedright\arraybackslash}p{52mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+kasp & JPA & Effect \\
+\midrule
+\code{@AspPredicate("p")} & \code{@Table(name)}, \code{@Entity(name)} & predicate name of a class \\
+\code{@AspId} & \code{@Id}, \code{@EmbeddedId} & key of an entity \\
+\code{@AspColumn("c")} & \code{@Column(name)} & column name for named notation \\
+\code{@AspTransient} & \code{@Transient} & property not mapped \\
+\code{@AspAssociation("p")} & \code{@OneToMany}, \code{@ManyToMany}, \code{@ElementCollection} with \code{@JoinTable} or \code{@CollectionTable} & collection or map as an associative predicate \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+When an answer set is read, the mapper rebuilds objects from atoms. References to entities
+resolve through an identity map to the objects that were given as input. A result can therefore
+be compared with the inputs by identity. If an entity's key is left out in a rule head, the
+schema rewriter fills it with the symbol \code{generatedvalue}. The mapper then invents a fresh
+key when it creates the object. The fresh key is one more than the largest key among the inputs
+and the keys generated so far. If the key type has no value left, for example when the largest
+\code{Byte} key is already 127, the read fails with a \code{MappingError} instead of reusing a
+key.
+
+\subsection{Named Notation and Navigation}
+\label{sec:named}
+
+Positional arguments are fragile when a predicate has many columns. kasp therefore accepts
+JASP's named notation, in which arguments are given by column name and omitted columns are
+anonymous variables. A module knows the column layout, the \emph{schema}, of every predicate
+whose facts come from mapped objects, from a database table, or from an explicit
+\code{schema("edge", "from", "to")} declaration. The schema rewriter replaces named atoms by
+positional ones before grounding. For the class \code{Human(name, gender, height)},
+\code{module.program()} shows the rewriting:
+
+\Needspace{5\baselineskip}
+\begin{lstlisting}[language=ASP, caption={Named notation before and after rewriting.}, label={lst:named}]
+tall(X) :- person(name: X, height: H), H > 200.
+tall(X) :- person(X,_,H), H>200.
+\end{lstlisting}
+
+Navigation atoms follow associations and references from an input. A path starts at an input's
+alias or predicate. The atom denotes the root's key followed by the value at the end of the
+path. For example, \code{[b.flights.passengers.passport](Company, Number)} joins a company with
+the passport numbers of all passengers of its flights. The rewriter expands paths into joins over the
+association predicates, with an auxiliary rule for each path.
+
+The rewriter also validates the program against the schemas. Every use of a mapped predicate
+must have the predicate's arity, every column name must exist, and every path step must be an
+association or a reference. It reports all violations together, each with the predicate, the
+column, and the known columns, instead of stopping at the first. These are the checks Jdlvc made
+at compile time; kasp makes them when the module is solved.
+
+\subsection{An Application: Team Building}
+\label{sec:teambuilding}
+
+The largest example of the JASP paper allocates employees to the shifts of a workshop
+(Example~\ref{lst:team}). Entities carry JPA annotations, inputs have aliases for navigation, and
+the allocation's identifier is left out of the head so that it is generated.
+
+\Needspace{30\baselineskip}
+\begin{lstlisting}[language=Kotlin, basicstyle=\ttfamily\footnotesize, caption={Excerpt of the team-building module (Figure 6 of the JASP paper).}, label={lst:team}]
+@Entity data class Skill(@Id val name: String, val isCrucial: Boolean, val isHeavy: Boolean)
+@Entity data class Employee(@Id val id: Int, val name: String,
+                            @OneToMany @JoinTable(name = "hasSkill") val skills: Set<Skill>)
+@Entity data class Allocation(@Id @GeneratedValue val id: Int,
+                              @ManyToOne val employee: Employee,
+                              @ManyToOne val shift: Shift,
+                              @ManyToOne val skill: Skill)
+
+var teams: Set<Allocation> = emptySet()
+val teambuilding = aspModule("teambuilding") {
+    input("calendar", calendar)
+    input("shift", shift, alias = "s")
+    input("employee", employees, alias = "e")
+}
+val assign = teambuilding.output<Allocation>("assign")
+teambuilding += """
+    assign(employee: Em, shift: Sh, skill: Sk) | nAssign(Em,Sh,Sk) :- canBeAssigned(Em,Sh,Sk).
+    canBeAssigned(Em,Sh,Sk) :- [e.hasSkill](Em,Sk), [s.neededEmp](Sh,Sk,_),
+                               not absent(Em,Sh), not [s.excluded](Sh,Em).
+    :- prefByFairness(Em1,Em2,Sh,Sk), assign(_,Em2,Sh,Sk),
+       not assign(employee: Em1, shift: Sh, skill: Sk).
+"""
+kasp {
+    teambuilding.solve(SolveOptions(models = 1))
+        .forEachAnswerSet(ifNone = { throw NoAllocationFound() }) { answer ->
+            teams = answer[assign]
+        }
+}
+\end{lstlisting}
+
+The full module, with working-time limits, a preference for the employee who last used a skill
+longest ago, and the fairness constraint, is part of the test suite. The allocations it returns
+reference the input objects themselves: \code{allocation.employee} is the \code{Employee} object
+that went in, and the identifiers 1, 2, 3 are generated.
+
+\subsection{Reading and Writing Databases}
+\label{sec:databases}
+
+The function \code{fromTable(dataSource, "Connect", "arc")} reads the rows of a table as facts
+of \code{arc} each time the module is solved. The data source is any Java Database Connectivity
+(JDBC) data source. The function \code{fromQuery} does the same for an
+SQL query with bound parameters. The column names, or the column labels of the query, become the
+predicate's schema, so the rules can use named notation on database data. Values are converted
+with the same conventions as the object mapping. SQL \code{NULL} becomes \code{null}, dates and
+times become strings in ISO format, and \code{DECIMAL} values become integers where they are
+whole. Dates and times are read as \code{java.time} values directly, because a detour through
+\code{java.sql.Timestamp} would shift local times that fall into a daylight-saving gap.
+
+\code{answer.toTable(dataSource, "reaches", "Reached")} writes the atoms of a predicate as rows,
+optionally into named columns, in a single transaction: all rows are written or none. Table and
+column names are checked against an identifier pattern before any SQL is built. JASP evaluates
+database modules inside the database with DLV-DB. kasp reads the rows into memory instead. It
+therefore works with any JDBC driver, but not with tables that do not fit into memory.
+
+\subsection{Errors as Values}
+\label{sec:errors}
+
+Every operation that can fail declares a \code{Raise<KaspError>} context parameter and returns
+its result as a plain value. Such operations include parsing, solving a module, reading objects
+from an answer set, and writing to a table. The caller decides how errors arrive
+(Example~\ref{lst:errors}). Inside Arrow's \code{either \{ \}}, they arrive as an
+\code{Either<KaspError, A>}. Inside kasp's \code{kasp \{ \}}, they arrive as a
+\code{KaspException} that carries the error. Inside the caller's own functions with the same
+context parameter, they propagate without any wrapping.
+
+\Needspace{12\baselineskip}
+\begin{lstlisting}[language=Kotlin, caption={Three ways of receiving kasp's errors.}, label={lst:errors}]
+val result: Either<KaspError, Set<Colored>?> = either { module.first(col) }
+
+val coloring: Set<Colored>? = kasp { module.first(col) }  // throws KaspException
+
+context(_: Raise<KaspError>)
+fun allocate(): Set<Allocation> =                       // composes, no wrapping
+    teambuilding.first(assign).orEmpty()
+\end{lstlisting}
+
+\code{KaspError} is a sealed hierarchy (Table~\ref{tab:errors}), so a \code{when} over it is
+checked for completeness. Errors that are independent of each other, such as all unsafe rules of
+a program or all arity violations, are collected with Arrow's accumulating combinators and
+reported together as \code{KaspError.Many}. Two operations cannot take a context parameter:
+\code{term(value)}, which is used inside string templates, and \code{"p(a)" in answer}, an
+operator. They throw a \code{KaspException} with the error inside.
+
+\begin{table}[htbp]
+\centering
+\caption{The variants of \code{KaspError}.}
+\label{tab:errors}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{30mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Error & Raised when \\
+\midrule
+\code{ParseError} & the text is not valid ASP; carries the line and column \\
+\code{UnsafeRule} & a rule has variables that its positive body does not bind; names them \\
+\code{ArityMismatch} & a predicate is used with an arity other than its schema's \\
+\code{UnknownColumn} & named notation or a path refers to a column that does not exist \\
+\code{UnknownSchema} & named notation is used on a predicate without a schema \\
+\code{MappingError} & a class cannot be mapped, or no fresh identifier is left \\
+\code{ConversionError} & a term does not fit the requested type \\
+\code{GroundingError} & the program uses an unsupported construct, such as recursion through an aggregate \\
+\code{DatabaseError} & a JDBC operation fails; keeps the driver's exception \\
+\code{Many} & several independent errors occurred \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Command Line}
+\label{sec:cli}
+
+The command-line front end, \code{java -jar target/kasp-<version>-cli.jar [options] [file\ldots]},
+solves programs from files or standard input. \code{-n} sets the number of answer sets (0 for all), \code{-c}
+defines constants, \code{--opt-mode} selects optimal, improving, or no optimization, and
+\code{--ground} prints the simplified ground program instead of solving. The output uses the
+format of common ASP systems (\code{Answer: 1}, \code{SATISFIABLE}, \code{Optimization:},
+\code{OPTIMUM FOUND}). The exit status is 0 on success, whether or not the program has answer
+sets, 1 for errors in the program, and 2 for usage errors.
+
+% ====================================================================================
+\section{Grounding}
+\label{sec:grounding}
+
+After the schema rewriter has removed named notation and navigation, the grounder turns the
+program into a ground program for the solver. It is a bottom-up grounder in the style of
+deductive databases~\cite{foundations}. It evaluates as much of the program as it can, so
+stratified programs are solved entirely during grounding.
+
+\subsection{Parsing}
+\label{sec:parsing}
+
+A hand-written lexer and recursive-descent parser read ASP-Core-2 syntax, with DLV's \code{v} as
+an alternative disjunction symbol. They produce an immutable syntax tree of Kotlin data classes.
+Both carry a \code{Raise<KaspError>} and report the first syntax error with its line and column.
+Appendix~\ref{app:language} lists the supported language.
+
+\subsection{Core Rewriting}
+\label{sec:core}
+
+A rewriting step reduces the program to the fragment that the grounder handles directly.
+Choice rules with cardinality bounds become unbounded choices plus constraints with
+\code{\#count} aggregates. Anonymous variables under default negation are projected into
+auxiliary predicates, so that \code{not p(X,\_)} means that there is no \code{p(X,Y)} for any
+\code{Y}. Classical negation \code{-p} is treated as a separate predicate with the consistency
+constraint \code{:- p(X), -p(X).} Auxiliary predicates start with two underscores and are never
+shown.
+
+\subsection{Safety and Planning}
+\label{sec:planning}
+
+Before instantiating anything, the grounder compiles each rule into an evaluation plan, an
+order of body literals in which every variable is bound before it is needed. The planner is
+greedy. It schedules comparisons, negated atoms, and aggregates as soon as their variables are
+bound. It turns an equality with one unbound variable, such as \code{X = Y + 1}, or an
+assignment aggregate into a step that binds the variable. Otherwise it picks the positive atom
+with the most bound arguments that can be matched with the variables bound so far. A rule for
+which no complete order exists is unsafe. The planner then raises the variables that remain
+unbound, and the grounder reports an \code{UnsafeRule} with them. The
+planner works in a \code{Raise<Set<String>>} of its own, and the grounder maps that error to
+\code{UnsafeRule} with Arrow's \code{withError}. All rules are compiled before any is
+instantiated, and all unsafe rules are reported together.
+
+Rules in a recursive component get an additional plan for each recursive body literal, in which
+that literal is matched as early as possible. These are the plans for semi-naive evaluation
+(Section~\ref{sec:instantiation}).
+
+\subsection{Instantiation}
+\label{sec:instantiation}
+
+The grounder computes the strongly connected components of the predicate dependency graph with
+Tarjan's algorithm~\cite{tarjan} and processes them in topological order, dependencies first.
+Within a component, it instantiates rules semi-naively~\cite{foundations}. After the first
+round, each round considers only instances in which at least one recursive body literal matches
+an atom that was new in the previous round. Atoms are stored per predicate with hash indexes on their
+arguments.
+
+The grounder distinguishes two sets of atoms. \emph{Possible} atoms are those that some rule
+instance may derive. An atom that is not possible is false in every answer set, and literals over
+it are simplified. \emph{Certain} atoms are those derived by a rule instance whose body is
+certainly true; they are facts. When all predicates that a rule depends on are complete, its
+body is decided during grounding, and the rule contributes only facts. This is the case for
+every stratified part of a program. The solver therefore sees only the part of the program that is not
+deterministic.
+
+\subsection{Aggregates}
+\label{sec:aggregates}
+
+Aggregates are instantiated element by element. For each element, the grounder plans its
+condition with the rule's global variables bound and collects the ground tuples with their
+conditions. If the certain elements already decide the comparison, the aggregate is replaced
+by true or false. Otherwise it is kept as a ground aggregate for the solver. Assignment
+aggregates such as \code{N = \#sum\{\ldots\}} over non-deterministic atoms produce one rule
+instance per value that \code{N} can take. These values are computed from the certain and the
+uncertain tuples, up to a limit of 100,000 values. Aggregates must not take part in recursion;
+the program must be \emph{aggregate-stratified}. The grounder reports a \code{GroundingError} if
+a component's rules contain an aggregate over an atom of the same component.
+
+\subsection{The Ground Program}
+\label{sec:output}
+
+The ground program consists of the atom table, the certain atoms, ground rules with
+disjunctive, choice, or empty heads, ground aggregates, and weak constraints. It is rendered in
+ASP syntax, so it can be inspected and parsed again. One of the property tests checks that the
+rendered ground program has the same answer sets as the program. Example~\ref{lst:ground} shows
+a program and its ground program. The facts and the stratified rule for \code{q} are evaluated,
+and only the choices and the rules that depend on them remain.
+
+\Needspace{18\baselineskip}
+\begin{lstlisting}[language=ASP, caption={A program (top) and its ground program from \code{kasp --ground} (bottom).}, label={lst:ground}]
+p(1..3).
+q(X) :- p(X), X > 1.
+{ r(X) } :- q(X).
+s :- r(2), not r(3).
+:- s, r(3).
+% ----------------------------------------------------------------
+p(1).
+p(2).
+p(3).
+q(2).
+q(3).
+{r(2)}.
+{r(3)}.
+s :- r(2), not r(3).
+:- r(3), s.
+\end{lstlisting}
+
+% ====================================================================================
+\section{Solving}
+\label{sec:solving}
+
+The solver translates the ground program into clauses, weight constraints, and a theory that
+checks foundedness and optimality. It then searches with a CDCL SAT solver.
+Figure~\ref{fig:solving} shows the search loop.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  >={Stealth[length=2mm]},
+  phase/.style={draw=black!55, fill=white, rounded corners=2pt, align=center,
+               minimum height=14mm, text width=34mm, inner sep=2.5pt},
+  lbl/.style={font=\sffamily\scriptsize, fill=white, inner sep=1.2pt, align=center},
+]
+\node[phase] (decide) at (0,0) {\textbf{Decide}\\VSIDS, phase saving};
+\node[phase] (prop) at (4.5,0) {\textbf{Propagate}\\clauses (two watches),\\weight constraints};
+\node[phase, fill=stageB] (theory) at (9.0,0) {\textbf{Theory check}\\cost bound, unfounded\\sets, minimality};
+\node[phase] (analyse) at (4.5,-2.6) {\textbf{Analyze conflict}\\1-UIP, minimize,\\backjump, learn};
+\node[phase, fill=stageA] (model) at (9.0,-2.6) {\textbf{Answer set}\\yield it, then block it\\or tighten the bound};
+
+\draw[->] (decide) -- (prop);
+\draw[->] (prop) -- node[lbl, above=2pt] {fixpoint} (theory);
+\draw[->] (theory.north) to[bend right=25] node[lbl, above=1pt] {loop nogoods,\\bound violation} (prop.north);
+\draw[->] ([xshift=-5mm]prop.south) -- node[lbl, left=2pt] {conflict} ([xshift=-5mm]analyse.north);
+\draw[<-] ([xshift=5mm]prop.south) -- node[lbl, right=2pt] {learnt\\clause} ([xshift=5mm]analyse.north);
+\draw[->] (theory) -- node[lbl, right=2pt] {all atoms\\assigned,\\no nogoods} (model);
+\draw[->] (theory.north east) -- ++(0,1.25) -| node[lbl, pos=0.25, above=1pt] {atoms left unassigned, no nogoods} (decide.north);
+\draw[->] (model.south) -- ++(0,-0.6) -| node[lbl, pos=0.25, below=1pt] {next answer set} (decide.south);
+\end{tikzpicture}
+\caption{The search loop. The SAT core decides and propagates. At each propagation fixpoint,
+the ASP theory checks the cost bound and looks for unfounded sets. On a total assignment, it also
+checks the minimality of non-HCF components. Nogoods it returns go back into propagation, where
+they may cause a conflict.}
+\label{fig:solving}
+\end{figure}
+
+\subsection{The SAT Core}
+\label{sec:satcore}
+
+The SAT core is a conventional CDCL solver in the style of MiniSat~\cite{minisat}. Literals are
+integers, $2v$ and $2v+1$ for variable $v$. Clauses are watched by two literals~\cite{chaff}.
+Conflicts are analyzed to the first unique implication point~\cite{uip}, and learnt clauses are
+minimized~\cite{minimize}. Decisions follow VSIDS activities with phase
+saving~\cite{phasesaving}, and restarts follow the Luby sequence~\cite{luby} with a unit of 100
+conflicts. When the learnt clauses exceed a limit, the half with the lowest activity is deleted,
+except for binary clauses and clauses that are the reason for a current assignment.
+
+Two extension points connect the core to ASP. A \code{Propagator} is woken when one of its
+variables is assigned. It implies literals with explanations, which the core uses as reasons in
+conflict analysis. A \code{Theory} is called at every propagation fixpoint and may return clauses
+that are unit or conflicting under the current assignment. The solver can be called repeatedly.
+For enumeration, it can block the current model with a clause over the decisions that led to
+it.
+
+\subsection{Translation to Clauses and Weight Constraints}
+\label{sec:translation}
+
+Each atom of the ground program gets a variable, and certain atoms are fixed to true. Each rule body
+becomes a literal that is equivalent to the conjunction of its literals, through a cached
+Tseitin definition. A constraint forbids its body. A disjunctive rule becomes the clause
+$\mathit{body} \rightarrow h_1 \lor \ldots \lor h_k$ and gives each head atom $h_i$ the
+\emph{shifted support} $\mathit{body} \land \bigwedge_{j \neq i} \lnot h_j$. A choice rule gives
+its atom the support $\mathit{body}$ without forcing it. Finally, the completion~\cite{clark}
+requires each atom that is not certain to have one of its supports.
+
+Aggregates become constraints over the literals of their ground elements. Each distinct tuple
+is represented once, by the disjunction of its conditions, which gives the set semantics of
+ASP-Core-2. A guard such as $\#\mathrm{sum} \geq k$ becomes a literal that is equivalent to a
+weight constraint $\sum_i w_i \ell_i \geq k$. Before creating a propagator, the translation
+normalizes the constraint. Negative weights are moved to the complementary literal, and a
+literal and its complement are merged. Constraints that are trivially true or false, or that
+reduce to a clause or a conjunction, become just that~\cite{smodels}. Otherwise a \code{WeightConstraint}
+propagator watches all its literals and propagates in both directions, with explanations made of
+the literals that justify the implication.
+
+\subsection{Unfounded Sets}
+\label{sec:unfounded}
+
+The completion admits models with unsupported positive loops (Section~\ref{sec:sat}). The solver
+computes the strongly connected components of the positive atom dependency graph of the ground
+program. For each head-cycle-free component, the theory computes the greatest unfounded set at
+a propagation fixpoint. It starts from the atoms that are not false and marks as founded every
+atom that has a support whose body is not false and whose positive premises inside the
+component are already founded. The remaining atoms are unfounded. For each unfounded atom $a$,
+the theory returns the loop nogood $\lnot a \lor e_1 \lor \ldots \lor e_m$, where the $e_j$ are
+the external supports of the set. At a partial assignment, the check runs only for components
+that have changed since they were last found to be founded. At a total assignment, it runs for
+all of them. The nogoods enter propagation like learnt clauses. Hamiltonian cycle problems, in
+which reachability along the chosen edges forms a positive loop, exercise this check.
+
+\subsection{Minimality for Disjunctive Programs}
+\label{sec:minimality}
+
+Shifted supports are correct only for head-cycle-free components~\cite{hcf}. For a component
+that is not HCF, the theory checks that the true atoms of the component are a minimal model of
+the reduct, as DLV does~\cite{kochleone}. It runs this check once all variables are assigned.
+It builds a fresh SAT problem over the true atoms of the component, with one clause per rule
+whose body is true. This problem asks for a model that makes at least one of these atoms false.
+If there is none, the candidate is minimal. If there is one, the atoms it makes false form an
+unfounded set. The theory then returns a nogood that excludes the current assignment; the nogood
+is built from the unfounded atoms and the rules that could have supported them. Saturation encodings~\cite{eitergottlob}, which encode a
+co-NP check in a disjunctive program, exercise this check.
+
+\subsection{Optimization and Enumeration}
+\label{sec:optimization}
+
+Weak constraints become cost literals with weights per priority level. The theory compares the
+cost of the current partial assignment with a bound, lexicographically from the highest level.
+The default mode, \code{OPTIMAL}, works in two passes. The first pass searches with a strict
+bound. Each answer set it finds becomes the new bound, so the next one must be cheaper; the pass
+ends when no answer set is left. The second pass enumerates the answer sets whose cost equals the optimum found. Mode
+\code{IMPROVING} yields every answer set of the first pass, ending with an optimal one, and mode
+\code{IGNORE} enumerates all answer sets with their costs. This is branch and bound without
+core-guided techniques, and its run time grows steeply with the size of the instance
+(Section~\ref{sec:perf}).
+
+Enumeration is lazy. \code{answerSets} is a Kotlin \code{sequence}: each step resumes the
+search, yields one answer set, and adds a clause that blocks the decisions that led to it. Code
+that needs only the first answer set does not pay for the others.
+
+% ====================================================================================
+\Needspace{10\baselineskip}
+\section{Evaluation}
+\label{sec:eval}
+
+This section reports the test suite, the coverage it reaches, and measurements of the command
+line on benchmark programs.
+
+\subsection{Test Suite}
+\label{sec:tests}
+
+The build runs 126 tests in 12 Kotest~\cite{kotest} specifications, listed in
+Table~\ref{tab:tests}. They pass with OpenJDK 25 on the development machine. The JDBC tests use
+an in-memory H2~\cite{h2} database. The examples of the JASP paper (Figures~1, 4, and~6) are
+reproduced in \code{ModuleSpec}.
+
+\begin{table}[htbp]
+\centering
+\caption{Test specifications and what they cover.}
+\label{tab:tests}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm}r>{\raggedright\arraybackslash}X@{}}
+\toprule
+Specification & Tests & Coverage \\
+\midrule
+\code{SolverSpec} & 39 & Normal programs (even and odd negative loops, positive loops,
+stratified negation), disjunctive programs including a non-HCF case, choice rules and
+cardinality ($n$ queens for $n = 4, 5, 6, 8$), aggregates (negative weights, distinct tuples,
+assignments over guesses), optimization (levels, tuples counted once, \code{\#maximize},
+improving mode), and language features. \\
+\code{ModuleSpec} & 19 & The JASP paper's examples: 3-colorability, dynamic module composition,
+named notation, navigation, team building, and errors. \\
+\code{MappingSpec} & 13 & Basic values, embedded values, entities, associations, generated
+identifiers, codecs, conversion and arity errors, round trips. \\
+\code{KaspErrorSpec} & 12 & Messages and equality of every error, \code{KaspException}, and the
+errors the library raises with the messages users see. \\
+\code{TermPropertySpec} & 8 & Terms and integers print and parse back to themselves; the term
+order is a total order bounded by \code{\#inf} and \code{\#sup}; arithmetic agrees with exact
+integer arithmetic. \\
+\code{CliSpec} & 6 & Input from files and standard input, enumeration, optimization output,
+\code{--ground}, errors and usage. \\
+\code{OracleSpec} & 6 & Agreement with a brute-force oracle and metamorphic properties
+(Section~\ref{sec:oracle}). \\
+\code{MappingPropertySpec} & 6 & Codec round trips through ASP text, maps and arrays, entity
+graphs rebuilt from facts alone, fresh generated identifiers, cyclic references. \\
+\code{ErrorPropertySpec} & 5 & The parser never throws and locates errors inside the text;
+a rule is reported unsafe exactly when it is; all unsafe rules are reported; schema errors. \\
+\code{JdbcSpec} & 5 & \code{fromTable}, \code{fromQuery} with parameters, column schemas,
+\code{toTable}, database errors. \\
+\code{JdbcPropertySpec} & 5 & Rows survive the way from a table through a rule into another
+table; \code{toTable} writes all rows or none; identifier checks; arities. \\
+\code{SatSolverPropertySpec} & 2 & The SAT core against exhaustive search on random formulas;
+enumeration yields every model exactly once. \\
+\midrule
+Total & 126 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Agreement with the Semantics}
+\label{sec:oracle}
+
+\code{OracleSpec} checks the whole pipeline against a direct implementation of the definition
+of answer sets (Section~\ref{sec:asp}). It generates random ground programs over a few atoms,
+enumerates all subsets of the atoms, and keeps those that are minimal models of their reduct. The
+answer sets that kasp computes must be exactly these. The test runs 400 random normal programs,
+400 disjunctive programs, and 400 programs with choice rules, constraints, and \code{\#count}
+aggregates, with fixed seeds.
+
+Brute force works only for small programs. For larger random programs, with up to 12 atoms and
+20 rules, the test checks three metamorphic properties, which need no oracle. Shuffling the rules
+does not change the answer sets. Adding \code{:- a.} or \code{:- not a.} keeps exactly the
+answer sets without or with \code{a}, respectively. The rendered ground program has the same
+answer sets as the program. Each property is checked on 150 random programs.
+
+Property-based tests also cover terms, the mapping, errors, and the database access. They found
+five defects that the example-based tests had missed. All five are fixed:
+
+\begin{itemize}
+\item the parser rejected the integer $-2^{63}$;
+\item exponentiation truncated large exponents;
+\item a ground program with a constraint that always fires was printed as \code{:- .}, which
+  does not parse;
+\item local times in a daylight-saving gap were shifted when read from a database;
+\item generated identifiers could overflow into the range of existing keys.
+\end{itemize}
+
+\subsection{Code Coverage}
+\label{sec:coverage}
+
+The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
+version 0.8.14, and writes a coverage report to \file{target/site/jacoco}. The test suite covers 91.6\% of the
+executable lines (2,847 of 3,109) and 78.2\% of the branches (2,168 of 2,772) of the library.
+JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
+declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
+Among the larger packages, the solver has the highest branch coverage; the public API, the
+mapping, and the schema rewriter have the lowest.
+
+\begin{table}[htbp]
+\centering
+\caption{Line and branch coverage by package, measured by JaCoCo during \code{mvn verify}.}
+\label{tab:coverage}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Package & Lines & Covered & Branches & Covered \\
+\midrule
+\code{io.kasp} (public API) & 186 & 84.9\% & 90 & 70.0\% \\
+\code{syntax} (terms, parser) & 743 & 91.3\% & 791 & 79.3\% \\
+\code{module} (schema rewriter) & 118 & 92.4\% & 70 & 72.9\% \\
+\code{ground} (rewriting, grounder) & 649 & 92.8\% & 595 & 75.3\% \\
+\code{solve} (SAT core, ASP theory) & 784 & 93.8\% & 707 & 84.9\% \\
+\code{mapping} (mapper, codecs) & 421 & 92.2\% & 420 & 71.0\% \\
+\code{jdbc} & 128 & 86.7\% & 49 & 83.7\% \\
+\code{cli} & 62 & 80.6\% & 44 & 77.3\% \\
+\code{util} (integer lists) & 18 & 88.9\% & 6 & 100.0\% \\
+\midrule
+All & 3,109 & 91.6\% & 2,772 & 78.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Needspace{8\baselineskip}
+\subsection{Run Time on Benchmark Programs}
+\label{sec:perf}
+
+The script \file{scripts/benchmark.sh} times the command-line solver on the programs in
+\file{docs/whitepaper/bench}. The size of each program is set by a constant:
+
+\begin{itemize}
+\item \file{closure.lp}: the transitive closure of a chain of $n$ nodes, a stratified program
+  that the grounder evaluates completely ($n(n-1)/2$ path atoms);
+\item \file{queens.lp}: the $n$ queens problem with a bounded choice per row;
+\item \file{coloring.lp}: 3-coloring of a pseudo-random graph with $n$ nodes and about $2n$
+  edges, generated by an arithmetic hash in the program itself;
+\item \file{hamilton.lp}: a Hamiltonian cycle on a $k \times k$ grid, where reachability is a
+  positive loop that only unfounded-set propagation rules out;
+\item \file{cover.lp}: a minimum vertex cover of a pseudo-random graph, with \code{\#minimize};
+\item \file{saturation.lp}: non-3-colorability of a wheel with $k$ spokes in the saturation
+  encoding~\cite{eitergottlob}, a non-HCF program whose answer set exists exactly when the graph
+  has no 3-coloring (wheels with an odd number of spokes).
+\end{itemize}
+
+Table~\ref{tab:perf} shows the median of three runs of version 0.1.0-SNAPSHOT on a desktop with
+an Intel Core Ultra~7 265 and OpenJDK 25.0.5.1 with default settings. Each run starts a fresh
+JVM, so the times include start-up and class loading, which take about 0.11~s (first row). The
+solver runs on one thread.
+
+\begin{table}[htbp]
+\centering
+\caption{Wall-clock time of the command line, median of three runs, including JVM start-up.}
+\label{tab:perf}
+\small
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+Benchmark & Answer sets & Result & Time (s) \\
+\midrule
+start-up (a single fact) & 1 & satisfiable & 0.11 \\
+closure, $n = 300$ & 1 & satisfiable & 0.29 \\
+closure, $n = 1000$ & 1 & satisfiable & 2.54 \\
+queens, $n = 8$, all & 92 & satisfiable & 0.17 \\
+queens, $n = 12$, all & 14,200 & satisfiable & 12.76 \\
+queens, $n = 40$, first & 1 & satisfiable & 0.79 \\
+queens, $n = 80$, first & 1 & satisfiable & 6.62 \\
+coloring, $n = 1000$ & 1 & satisfiable & 0.32 \\
+coloring, $n = 5000$ & 1 & satisfiable & 1.63 \\
+hamilton, $6 \times 6$ & 1 & satisfiable & 0.16 \\
+hamilton, $10 \times 10$ & 1 & satisfiable & 0.26 \\
+hamilton, $14 \times 14$ & 1 & satisfiable & 0.51 \\
+cover, $n = 30$, optimal & 1 & cost 12 & 0.15 \\
+cover, $n = 40$, optimal & 1 & cost 20 & 0.69 \\
+cover, $n = 45$, optimal & 1 & cost 22 & 1.19 \\
+saturation, wheel with 8 spokes & 0 & unsatisfiable & 0.14 \\
+saturation, wheel with 201 spokes & 1 & satisfiable & 0.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Twelve of the 17 runs take less than 0.8~s, including the start of the JVM. The closure for
+$n = 1000$ derives 499,500 atoms in the grounder alone, at roughly 200,000 atoms per second.
+Enumerating all 14,200 solutions of 12 queens takes 12.8~s, about 1,100 answer sets per second.
+Each of these answer sets adds a blocking clause to the solver. Optimization time grows fastest
+with the instance size. A minimum vertex cover of the graph with 50 nodes took 18.5~s in a
+single run, against 1.2~s for 45 nodes. The reason is that branch and bound must prove that no
+cheaper cover exists. The saturation programs show that the minimality check for non-HCF components
+handles the co-NP part of a disjunctive program. Wheels are easy instances, however, and hard
+disjunctive programs have not been measured.
+
+kasp has not been compared with clingo or DLV, because neither was installed on the measurement
+machine. Such a comparison would mostly measure the maturity of these systems; it is left for
+future work (Section~\ref{sec:future}).
+
+% ====================================================================================
+\Needspace{10\baselineskip}
+\section{Discussion}
+\label{sec:discussion}
+
+This section compares kasp with JASP, lists its limitations, and outlines future work.
+
+\subsection{Differences from JASP}
+\label{sec:differences}
+
+JASP's concepts carry over to kasp: modules, increments, input and output mappings, JASP-core
+and JPA mapping rules, named notation, navigation, generated identifiers, and database access.
+The main difference is where they live. JASP is a language with its own compiler; kasp is a
+library. This has advantages. No compiler plug-in and no plug-in for the integrated development
+environment (IDE) are needed, and Kotlin tools work unchanged. Modules are values that can be
+built, passed around, and composed with ordinary code. It also has a cost. ASP rules are
+strings, so the IDE does not check them. Errors that Jdlvc found at compile time, such as arity
+mismatches against the mappings, appear only when a module is solved.
+kasp reports them as typed values with names and positions, and tests that solve each module
+once find them early.
+
+JASP's \code{\$\{expr\}} becomes Kotlin's string templates. A template inserts text, not a term,
+so a value with quotes, spaces, or a full stop can change the program. \code{term(value)} renders
+any value as a correctly quoted term and should be used for values that do not come from the
+program's author. Inputs passed with \code{input} are mapped, never inserted as text.
+
+kasp solves in-process with its own grounder and solver instead of calling DLV. It reads
+database tables into memory instead of evaluating modules inside the database with DLV-DB.
+
+\subsection{Risks and Limitations}
+\label{sec:risks}
+
+The following limitations apply to the current version.
+
+\begin{itemize}
+\item \emph{Performance.} The grounder and solver implement the standard techniques, but without
+  the preprocessing, heuristics, and engineering of mature systems. Optimization is plain branch
+  and bound, and its run time grows steeply with the instance size (Section~\ref{sec:perf}). No
+  comparison with clingo or DLV has been made. Applications with large or hard instances may need a mature solver.
+\item \emph{Language.} Aggregates must be stratified. Pools (\code{p(1;2)}), absolute values
+  (\code{|X|}), \code{\#include}, \code{\#external}, \code{\#program}, and theory atoms are not
+  supported. Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
+  Division by zero makes a rule instance inapplicable.
+\item \emph{Memory.} The ground program, the rows of database tables, and the blocking clauses
+  of an enumeration are held in memory.
+\item \emph{Validation at run time.} Rules are checked when a module is solved, not when the
+  application is compiled.
+\item \emph{SQL \textup{\code{NULL}}.} \code{NULL} becomes the symbol \code{null}. The term order
+  places all symbols after all integers, so \code{H > 20} holds for \code{H = null}. Rules have
+  to exclude \code{null} explicitly. The strings \code{"null"} and \code{"generatedvalue"} map to
+  the same symbols as \code{null} and a generated identifier.
+\item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
+  annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
+  effect.
+\item \emph{Maturity.} kasp is at version 0.1.0-SNAPSHOT and has not been released. Its API may change.
+\end{itemize}
+
+\subsection{Future Work}
+\label{sec:future}
+
+A comparison with clingo and DLV on standard benchmark sets would show where kasp stands and
+which parts of the solver need work first. Core-guided optimization and better decision
+heuristics are the most likely candidates. Recursive aggregates, pools, and the remaining
+ASP-Core-2 directives would complete the language. Module increments suggest multi-shot solving
+in the style of clingo~\cite{clingo}, which keeps the ground program and learnt clauses between
+calls instead of starting over.
+
+On the integration side, a Kotlin compiler plug-in or symbol processor could check the ASP text
+of modules at compile time against the mapped classes, as Jdlvc did. Database modules could push
+selections and joins into SQL instead of reading whole tables. A pluggable back end could hand
+very large instances to an external solver while keeping kasp's mapping and API.
+
+% ====================================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+Both research questions have a positive answer. For RQ1, the integration that JASP achieved
+with a language extension and a compiler works as an ordinary Kotlin library. Modules are values
+built with a DSL, and objects of the application's own classes, including JPA entities, go in
+and come out. Named notation and navigation are rewritten and checked against the mappings, and
+database tables become facts. Every failure is a typed value that callers receive as an
+\code{Either}, as an exception, or through their own \code{Raise} context. For RQ2, a grounder
+and solver written in Kotlin cover the core of ASP-Core-2, including disjunction, choice rules,
+stratified aggregates, and weak constraints. These constructs suffice for all examples of the
+JASP paper, including the team-building application, which \code{ModuleSpec} reproduces
+(Section~\ref{sec:tests}). The grounder and solver agree with a brute-force implementation of the
+semantics on 1,200 random programs. Twelve of the 17 benchmark runs take less than 0.8~s,
+including the start of the JVM.
+
+These answers hold within the limits of Section~\ref{sec:risks}. kasp validates rules at run
+time instead of at compile time, and it supports aggregates only without recursion. It has not
+been measured against mature ASP systems, which are likely to be much faster on hard instances.
+For applications in which ASP solves a well-delimited part of the business logic, such as
+allocation or configuration, kasp removes the glue code and the external solver that made ASP
+hard to use from the JVM.
+
+% ====================================================================================
+% Keep floats from drifting into the appendices or the bibliography.
+\FloatBarrier
+\appendix
+
+\clearpage
+\section{Reproducing the Results}
+\label{app:reproduce}
+
+The repository contains everything needed to repeat the measurements in this report. The
+coverage report is written to \file{target/site/jacoco/index.html}. The commands below assume Maven and Java~21 or later, and TeX Live with \code{latexmk} and
+\code{biber} for this report.
+
+\Needspace{8\baselineskip}
+\begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
+mvn verify                      # build, run the 126 tests, write the coverage report
+scripts/benchmark.sh            # the performance table: median of three runs
+scripts/build-whitepaper.sh     # this report
+java -jar target/kasp-*-cli.jar docs/whitepaper/bench/queens.lp -n 0 -c n=10
+\end{lstlisting}
+
+\section{Supported Language}
+\label{app:language}
+
+Table~\ref{tab:language} summarizes the input language. It is ASP-Core-2~\cite{aspcore2} with
+DLV's \code{v} as an alternative disjunction symbol, minus the restrictions listed in
+Section~\ref{sec:risks}.
+
+\begin{table}[ht]
+\centering
+\caption{The input language.}
+\label{tab:language}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{34mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Construct & Syntax \\
+\midrule
+Terms & integers, symbolic constants, strings, function terms, variables, anonymous variables
+\code{\_}, \code{\#inf}, \code{\#sup} \\
+Arithmetic & \code{+ - * / \textbackslash\ **}, unary minus; intervals \code{1..n} in heads and assignments \\
+Literals & atoms, classical negation \code{-p(X)}, default negation \code{not}, comparisons
+\code{= != < <= > >=} \\
+Heads & atoms, disjunctions (\code{a | b}, \code{a ; b}, \code{a v b}), choices with bounds and
+conditions (\code{1 \{ p(X) : q(X) \} 2}), empty (constraints) \\
+Aggregates & \code{\#count}, \code{\#sum}, \code{\#min}, \code{\#max} in bodies, with one or two
+guards, and as assignments \code{N = \#count\{...\}}; stratified only \\
+Optimization & weak constraints \code{:\textasciitilde\ body. [w@l, t...]} (a tuple counts once per level),
+\code{\#minimize}, \code{\#maximize} \\
+Named notation & \code{p(column: Term, ...)}, \code{[alias.path.to.value](Key, Value)} (kasp modules only) \\
+Directives & \code{\#const n = 3.}, \code{\#show p/2.}, \code{\#show.} \\
+Comments & \code{\%} to the end of the line, \code{\%* ... *\%} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\clearpage
+\printbibliography[heading=bibintoc]
+
+\end{document}

@@ -25,6 +25,7 @@
         <h2.version>2.5.252</h2.version>
         <jakarta.persistence.version>3.2.0</jakarta.persistence.version>
         <surefire.version>3.5.4</surefire.version>
+        <jacoco.version>0.8.14</jacoco.version>
         <main.class>io.kasp.cli.MainKt</main.class>
     </properties>
 
@@ -135,6 +136,28 @@
                         <include>**/*Spec.class</include>
                     </includes>
                 </configuration>
+            </plugin>
+
+            <!-- Line and branch coverage of the tests: target/site/jacoco/index.html after mvn verify -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>

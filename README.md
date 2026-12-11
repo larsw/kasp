@@ -9,6 +9,9 @@ gets the same effect with an ordinary Kotlin library: ASP modules are values bui
 objects are mapped to facts and back by reflection, and the solver is written in Kotlin, so
 nothing external (no DLV, no clingo) is needed.
 
+The whitepaper in [`docs/whitepaper/`](docs/whitepaper/) describes the design, the grounder and
+solver, and the evaluation; `scripts/build-whitepaper.sh` builds the PDF.
+
 ```kotlin
 data class Arc(val start: String, val end: String)
 data class Colored(val node: String, val color: String)
@@ -28,8 +31,10 @@ val coloring: Set<Colored>? = kasp {       // errors are thrown as KaspException
 Requirements: JDK 21+ (built and tested with JDK 25), Maven 3.9.
 
 ```sh
-mvn verify                       # build and run all tests
+mvn verify                       # build, run all tests, write target/site/jacoco/index.html
 java -jar target/kasp-*-cli.jar program.lp -n 0
+scripts/benchmark.sh             # time the CLI on docs/whitepaper/bench (median of 3 runs)
+scripts/build-whitepaper.sh      # docs/whitepaper/build/whitepaper.pdf (needs TeX Live with latexmk)
 ```
 
 ## From JASP to kasp
@@ -220,4 +225,8 @@ src/main/kotlin/io/kasp/
   module/    named notation, navigation, schema validation
   jdbc/      fromTable / fromQuery / toTable
   cli/       command-line front end
+docs/
+  whitepaper/        whitepaper source (LaTeX) and benchmark programs (bench/)
+  theory/            the JASP paper
+scripts/             benchmark and whitepaper build
 ```

@@ -1,0 +1,99 @@
+= Style sheet: kasp whitepaper
+:toc!:
+// Living document for docs/whitepaper/whitepaper.tex. The copyeditor and reviewer check against it.
+// Decided during the copyedit and review of 2026-12-11.
+
+== Governing rules
+
+* Template / house style: none; preamble and conventions follow the jena-intrinsic-provenance
+  whitepaper (`~/code/jip/docs/whitepaper`).
+* Citation style: biblatex `numeric`, references in order of first citation (`sorting=none`).
+* Page/word limit: none.
+* Language variety: American English (color, honor, analyze, optimize, minimize).
+
+== Terminology
+
+[cols="2,2,3"]
+|===
+| Use | Do not use | Definition / note
+
+| answer set | stable model (except in definitions) | Section 1, Conventions
+| module | ASP block (for kasp) | a kasp `AspModule`; "ASP block" only for JASP
+| schema | column layout (except at first use) | defined in Section 1 and Section 3.3
+| run time (noun) | runtime | "at run time", "its run time grows"
+| learnt clause | learned clause |
+| loop nogood | loop clause | defined in Section 2.2
+| grounder, solver | ground engine, solver engine |
+| database | DBMS |
+|===
+
+== Spelling, hyphenation, capitalization
+
+[cols="1,1"]
+|===
+| Use | Do not use
+
+| kasp (lowercase, also at sentence start) | Kasp, KASP
+| clingo (lowercase) | Clingo
+| command line (noun), command-line (modifier) |
+| brute force (noun), brute-force (modifier) |
+| daylight-saving gap | daylight saving gap
+| head-cycle-free | head cycle free
+| 3-coloring, 3-colorability | 3-colouring
+|===
+
+* Headings: Title Case (jip convention).
+* Captions: sentence style, always ending with a period (floats and listings).
+* Executive summary: `description` list with bold run-in labels (jip convention).
+
+== Abbreviations
+
+* Define at first use in the abstract, again in the executive summary where used, and again in
+  the body.
+* No list of abbreviations.
+* Do not define: ASP-Core-2, DLV, JASP, clingo, H2, SQL, UUID, NP, co-NP (names or standard notation).
+
+[cols="1,3"]
+|===
+| Abbreviation | Meaning
+
+| ASP | Answer Set Programming
+| CDCL | conflict-driven clause learning
+| DSL | domain-specific language
+| HCF | head-cycle-free
+| IDE | integrated development environment
+| JDBC | Java Database Connectivity
+| JPA | Java Persistence API
+| JVM | Java virtual machine
+| KR | Principles of Knowledge Representation and Reasoning (conference)
+| RQ | research question
+| SAT | Boolean satisfiability (problem)
+| 1-UIP | first unique implication point
+| VSIDS | Variable State Independent Decaying Sum
+|===
+
+== Numbers and units
+
+* Decimal marker: point. Thousands: comma in prose and tables (1,200; 14,200; 100,000).
+* Parameter values in math have no separator: `$n = 1000$`.
+* Number and unit separated by a tie: `0.11~s`. Percent without a space: `91.6\%`.
+* Times in seconds with two decimals in tables, one in prose where rounded (12.8~s).
+
+== Numbering and cross-references
+
+* Three numbered levels at most; the table of contents shows sections only (`tocdepth=1`).
+* Reference forms: `Section~\ref`, `Figure~\ref`, `Table~\ref`, `Example~\ref` (listings), always
+  with a tie.
+* Labels: `sec:`, `fig:`, `tab:`, `lst:`, `app:`.
+
+== Figures, tables and listings
+
+* Figure captions below, table captions above, listing captions above ("Example n").
+* TikZ figures use the `accent`, `stageA`, `stageB` colors of the preamble.
+* Listings: `language=ASP` or `language=Kotlin`; long listings in `\footnotesize` with `\Needspace`.
+
+== Voice and person
+
+* Impersonal; present tense for the software and the report, past tense for measurements
+  ("took 18.5 s in a single run").
+* Prefer "instead of" to "rather than".
