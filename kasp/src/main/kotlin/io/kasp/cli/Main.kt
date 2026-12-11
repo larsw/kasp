@@ -4,11 +4,13 @@ import arrow.core.Either
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.ensureNotNull
+import arrow.core.raise.context.raise
 import arrow.core.raise.context.withError
 import arrow.core.raise.either
 import io.kasp.Kasp
 import io.kasp.KaspError
 import io.kasp.Optimization
+import io.kasp.OptimizationStrategy
 import io.kasp.SolveMonitor
 import io.kasp.SolveOptions
 import io.kasp.syntax.Term
@@ -26,6 +28,8 @@ options:
   -n, --models N       number of answer sets to print (0 = all, default 1)
   -c, --const NAME=T   define a constant (overrides #const in the program)
   --opt-mode MODE      optimal (default), improving or ignore
+  --opt-strategy S     how the optimum is found: core (core-guided, default) or
+                       bb (branch and bound); improving always uses bb
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
   -h, --help           show this help
@@ -38,6 +42,7 @@ internal data class Command(
     val models: Int = 1,
     val constants: Map<String, Term> = emptyMap(),
     val optimization: Optimization = Optimization.OPTIMAL,
+    val strategy: OptimizationStrategy = SolveOptions().optimizationStrategy,
     val ground: Boolean = false,
     val stats: Boolean = false,
     val help: Boolean = false,
@@ -77,6 +82,14 @@ private tailrec fun parseArguments(command: Command, args: List<String>): Comman
             }
             command.copy(optimization = optimization)
         }
+        "--opt-strategy" -> withValue { value ->
+            val strategy = when (value.lowercase()) {
+                "bb" -> OptimizationStrategy.BRANCH_AND_BOUND
+                "core" -> OptimizationStrategy.CORE_GUIDED
+                else -> raise("unknown optimization strategy '$value' (expected bb or core)")
+            }
+            command.copy(strategy = strategy)
+        }
         else -> {
             ensure(arg == "-" || !arg.startsWith("-")) { "unknown option $arg" }
             command.copy(files = command.files + arg) to rest
@@ -101,7 +114,7 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         return either { Kasp.ground(text, command.constants) }.fold({ report(it, err) }) { out.println(it); 0 }
     }
     val monitor = SolveMonitor()
-    val options = SolveOptions(command.models, command.optimization, command.constants, monitor)
+    val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy)
     return either { Kasp.solve(text, options) }.fold({ report(it, err) }) { answers ->
         // Answer sets are printed as they are found, so the enumeration stays lazy.
         val (count, optimized) = answers.fold(0 to false) { (count, optimized), answer ->

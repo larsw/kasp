@@ -28,11 +28,33 @@ public enum class Optimization {
     /** Only optimal answer sets are produced (computing the optimum first). */
     OPTIMAL,
 
-    /** Every answer set that improves on the previous one is produced; the last is optimal. */
+    /**
+     * Every answer set that improves on the previous one is produced; the last is optimal. Always
+     * by branch and bound, whatever [SolveOptions.optimizationStrategy] says.
+     */
     IMPROVING,
 
     /** Weak constraints are ignored for search; all answer sets are produced (with their cost). */
     IGNORE,
+}
+
+/** How optimal answer sets are searched for ([Optimization.OPTIMAL]). */
+public enum class OptimizationStrategy {
+    /**
+     * Lexicographic branch and bound: every answer set found must be cheaper than the previous
+     * one, until none is left. The only strategy that finds improving answer sets, so
+     * [Optimization.IMPROVING] always uses it.
+     */
+    BRANCH_AND_BOUND,
+
+    /**
+     * Core-guided optimisation (OLL with stratification by weight), level by level from the
+     * highest priority: the cost literals are assumed false, and each set of them that cannot all
+     * be false (a core) raises the lower bound and is relaxed by a cardinality constraint, until an
+     * answer set meets the lower bound. The default: usually much faster than branch and bound,
+     * since it proves the optimum without improving step by step.
+     */
+    CORE_GUIDED,
 }
 
 /** Options for answer set enumeration. */
@@ -44,6 +66,8 @@ public data class SolveOptions(
     val constants: Map<String, Term> = emptyMap(),
     /** Receives the run's statistics; see [SolveMonitor]. */
     val monitor: SolveMonitor? = null,
+    /** How [Optimization.OPTIMAL] finds the optimum; [Optimization.IMPROVING] always uses branch and bound. */
+    val optimizationStrategy: OptimizationStrategy = OptimizationStrategy.CORE_GUIDED,
 )
 
 /** Cost of an answer set at one priority level of the weak constraints. */
@@ -177,7 +201,7 @@ internal fun solvePipeline(
     counters.groundNanos = System.nanoTime() - groundStart
     counters.groundAtoms = gp.size.toLong()
     counters.groundRules = gp.rules.size.toLong()
-    return answerSets(gp, options.models, options.optimization, tuning, counters).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
+    return answerSets(gp, options.models, options.optimization, options.optimizationStrategy, tuning, counters).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
 }
 
 private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, Long>>, context: ObjectContext): AnswerSet {

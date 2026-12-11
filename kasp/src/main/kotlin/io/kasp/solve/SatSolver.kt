@@ -14,6 +14,8 @@ internal const val TRUE: Int = 1
 internal const val FALSE: Int = -1
 internal const val UNDEF: Int = 0
 
+private val NO_LITERALS = IntArray(0)
+
 /** A clause; also used as the reason of propagated literals. */
 internal class Clause(@JvmField var lits: IntArray, @JvmField val learnt: Boolean) {
     @JvmField var activity: Double = 0.0
@@ -58,6 +60,11 @@ internal data class SatTuning(
  * Conflict-driven clause learning SAT solver: two watched literals, first-UIP learning with
  * clause minimisation, VSIDS with phase saving, Luby restarts and learnt clause deletion.
  * [solve] can be called repeatedly; [blockDecisions] supports model enumeration.
+ *
+ * [solve] with assumptions works as in MiniSat: the assumption literals are the first decisions,
+ * one decision level each (an empty level when an assumption is already true), and are never
+ * added as clauses, so every learnt clause stays valid under any other set of assumptions. When
+ * the assumptions cannot all hold, [failedAssumptions] is a subset of them that cannot either.
  */
 internal class SatSolver(
     private val tuning: SatTuning = SatTuning.DEFAULT,
@@ -95,6 +102,16 @@ internal class SatSolver(
     private var restarts = 0
 
     var theory: Theory? = null
+
+    private var assumptions: IntArray = NO_LITERALS
+
+    /**
+     * After [solve] with assumptions returned false: assumptions that cannot all be true together
+     * (in any model of the clauses), found by MiniSat's `analyzeFinal`. Empty when the clauses
+     * alone are unsatisfiable ([ok] is then false).
+     */
+    var failedAssumptions: IntArray = NO_LITERALS
+        private set
 
     /** False once the clause set is known to be unsatisfiable. */
     var ok: Boolean = true
@@ -480,25 +497,35 @@ internal class SatSolver(
     }
 
     /**
-     * Excludes the current model by adding the negation of its decisions and backjumping.
-     * Returns false if there are no decisions (so no further models exist).
+     * Excludes the current model by adding the negation of its decisions (assumptions included)
+     * and backjumping. Returns false if there are no decisions (so no further models exist).
      */
     fun blockDecisions(): Boolean {
-        if (decisionLevel == 0) {
+        // Decisions from the highest level down; levels of assumptions that were already true are empty.
+        val k = decisionLevel
+        val decisions = IntList(k)
+        for (i in k - 1 downTo 0) {
+            val end = if (i + 1 < k) trailLim[i + 1] else trail.size
+            if (trailLim[i] < end) decisions.add(negate(trail[trailLim[i]]))
+        }
+        if (decisions.isEmpty()) {
             ok = false; return false
         }
-        val k = decisionLevel
-        val lits = IntArray(k) { i -> negate(trail[trailLim[k - 1 - i]]) }
-        backtrack(k - 1)
+        val lits = decisions.toIntArray()
         if (lits.size == 1) {
+            backtrack(0)
             uncheckedEnqueue(lits[0], null)
             return true
         }
+        backtrack(levels[varOf(lits[0])] - 1)
         val c = attach(Clause(lits, learnt = false))
         clauses += c
         uncheckedEnqueue(lits[0], c)
         return true
     }
+
+    /** Backtracks to decision level 0, for example to add clauses after a model was found. */
+    fun backtrackToRoot() = backtrack(0)
 
     // ------------------------------------------------------------------------------------------
     // Search
@@ -509,7 +536,7 @@ internal class SatSolver(
         counters.learntClauses++
     }
 
-    private enum class Status { SAT, UNSAT, RESTART }
+    private enum class Status { SAT, UNSAT, FAILED_ASSUMPTIONS, RESTART }
 
     private fun newDecisionLevel() = trailLim.add(trail.size)
 
@@ -529,13 +556,28 @@ internal class SatSolver(
     }
 
     /** Finds the next model. Returns false when no (further) model exists. */
-    fun solve(): Boolean {
+    fun solve(): Boolean = solve(NO_LITERALS)
+
+    /**
+     * Finds the next model in which all [assumptions] are true. Returns false when there is none;
+     * [failedAssumptions] then tells which assumptions are to blame. A call with assumptions (or
+     * after one) starts from decision level 0; without, it continues from the current assignment,
+     * as model enumeration with [blockDecisions] expects.
+     */
+    fun solve(assumptions: IntArray): Boolean {
+        failedAssumptions = NO_LITERALS
         if (!ok) return false
+        if (assumptions.isNotEmpty() || this.assumptions.isNotEmpty()) backtrack(0)
+        this.assumptions = assumptions
         while (true) {
             when (search((luby(restarts) * tuning.restartBase).toInt())) {
                 Status.SAT -> return true
                 Status.UNSAT -> {
                     ok = false; return false
+                }
+                Status.FAILED_ASSUMPTIONS -> {
+                    backtrack(0)
+                    return false
                 }
                 Status.RESTART -> {
                     restarts++
@@ -564,14 +606,58 @@ internal class SatSolver(
                     continue
                 }
             }
-            if (total) return Status.SAT
-            if (local >= maxConflicts) return Status.RESTART
-            if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
-            val v = pickBranchVar()
-            counters.decisions++
+            // The assumptions come first, at levels 1..assumptions.size, so every decision below the
+            // current level is an assumption while they are being placed.
+            var next = -1
+            while (decisionLevel < assumptions.size) {
+                val p = assumptions[decisionLevel]
+                when (value(p)) {
+                    TRUE -> newDecisionLevel()
+                    FALSE -> {
+                        failedAssumptions = analyzeFinal(p)
+                        return Status.FAILED_ASSUMPTIONS
+                    }
+                    else -> {
+                        next = p
+                        break
+                    }
+                }
+            }
+            if (next < 0) {
+                if (total) return Status.SAT
+                if (local >= maxConflicts) return Status.RESTART
+                if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
+                val v = pickBranchVar()
+                counters.decisions++
+                next = if (preferNegative[v]) negLit(v) else posLit(v)
+            }
             newDecisionLevel()
-            uncheckedEnqueue(if (preferNegative[v]) negLit(v) else posLit(v), null)
+            uncheckedEnqueue(next, null)
         }
+    }
+
+    /**
+     * The assumptions that imply the falsity of the assumption [p] (and [p] itself), by walking the
+     * implication graph back from `¬p` to the decisions, which are all assumptions at this point.
+     */
+    private fun analyzeFinal(p: Int): IntArray {
+        val out = IntList()
+        out.add(p)
+        if (decisionLevel == 0) return out.toIntArray()
+        seen[varOf(p)] = true
+        for (i in trail.size - 1 downTo trailLim[0]) {
+            val x = varOf(trail[i])
+            if (!seen[x]) continue
+            val r = reasons[x]
+            if (r == null) {
+                out.add(trail[i])
+            } else {
+                for (l in r.lits) if (varOf(l) != x && levels[varOf(l)] > 0) seen[varOf(l)] = true
+            }
+            seen[x] = false
+        }
+        seen[varOf(p)] = false
+        return out.toIntArray()
     }
 
     private fun pickBranchVar(): Int {

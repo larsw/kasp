@@ -55,6 +55,19 @@ internal class CliSpec : FunSpec({
         parseArguments(listOf("--opt-mode", "bogus")).shouldBeLeft() shouldBe "unknown optimization mode 'bogus'"
     }
 
+    test("--opt-strategy chooses branch and bound or core-guided optimization") {
+        val program = "{ a; b }. :~ a. [1@1] :~ not b. [2@1] :- not a, not b."
+        for (strategy in listOf("bb", "core", "CORE")) {
+            kasp("-n", "0", "--opt-strategy", strategy, stdin = program).out.lines() shouldBe
+                listOf("Answer: 1", "b", "Optimization: 0", "SATISFIABLE", "OPTIMUM FOUND", "Models: 1")
+        }
+        parseArguments(emptyList()).shouldBeRight().strategy shouldBe OptimizationStrategy.CORE_GUIDED
+        parseArguments(listOf("--opt-strategy=core")).shouldBeRight().strategy shouldBe OptimizationStrategy.CORE_GUIDED
+        parseArguments(listOf("--opt-strategy", "bb")).shouldBeRight().strategy shouldBe OptimizationStrategy.BRANCH_AND_BOUND
+        parseArguments(listOf("--opt-strategy", "usc")).shouldBeLeft() shouldBe "unknown optimization strategy 'usc' (expected bb or core)"
+        kasp("--help").out shouldContain "--opt-strategy"
+    }
+
     test("unsatisfiable programs") {
         kasp(stdin = "a :- not a.").out shouldContain "UNSATISFIABLE"
     }

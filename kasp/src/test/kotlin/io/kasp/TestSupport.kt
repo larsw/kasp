@@ -24,3 +24,19 @@ internal fun tunedAnswers(program: String, tuning: SatTuning, options: SolveOpti
         solvePipeline(parseProgram(program, options.constants), emptyList(), options, ObjectContext.EMPTY, tuning)
             .map { it.toString() }.toSet()
     }
+
+/**
+ * The answer sets of [program] under [Optimization.OPTIMAL] with [strategy], in the order found,
+ * each with its cost per level (zero costs left out).
+ */
+internal fun optimalAnswers(
+    program: String,
+    strategy: OptimizationStrategy,
+    models: Int,
+    tuning: SatTuning = SatTuning.DEFAULT,
+): List<Pair<String, Map<Long, Long>>> = kasp {
+    val options = SolveOptions(models = models, optimizationStrategy = strategy)
+    solvePipeline(parseProgram(program), emptyList(), options, ObjectContext.EMPTY, tuning)
+        .map { a -> a.toString() to a.cost.filter { it.value != 0L }.associate { it.level to it.value } }
+        .toList()
+}

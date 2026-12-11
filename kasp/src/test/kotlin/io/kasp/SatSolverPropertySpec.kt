@@ -49,6 +49,33 @@ private fun SatSolver.load(cnf: Cnf): Boolean {
 
 private fun SatSolver.model(vars: Int): Set<Int> = (1..vars).filter(::modelValue).toSet()
 
+private fun dimacs(lit: Int): Int = if (lit and 1 == 0) lit shr 1 else -(lit shr 1)
+
+private fun solverLit(l: Int): Int = if (l > 0) posLit(l) else negLit(-l)
+
+/** Random assumptions over `1..vars` (DIMACS-style), possibly repeated or complementary. */
+private fun assumptionLists(maxVars: Int): Arb<List<Int>> =
+    Arb.list(Arb.bind(Arb.int(1..maxVars), Arb.boolean()) { v, neg -> if (neg) -v else v }, 0..5)
+
+/** Checks one call of solve under [assumptions] against brute force, as described in the spec. */
+private fun SatSolver.checkAssumptions(cnf: Cnf, assumptions: List<Int>) {
+    val valid = assumptions.filter { Math.abs(it) <= cnf.vars }
+    val sat = solve(valid.map(::solverLit).toIntArray())
+    fun satisfies(m: Set<Int>, lits: List<Int>) = lits.all { (it > 0) == (Math.abs(it) in m) }
+    withClue("assumptions $valid") {
+        sat shouldBe cnf.models().any { satisfies(it, valid) }
+        if (sat) {
+            cnf.satisfiedBy(model(cnf.vars)) shouldBe true
+            satisfies(model(cnf.vars), valid) shouldBe true
+        } else {
+            // The failed assumptions are assumptions, and no model satisfies them all.
+            val failed = failedAssumptions.map(::dimacs)
+            valid.containsAll(failed) shouldBe true
+            cnf.models().none { satisfies(it, failed) } shouldBe true
+        }
+    }
+}
+
 @OptIn(ExperimentalKotest::class)
 internal class SatSolverPropertySpec : FunSpec({
 
@@ -104,6 +131,45 @@ internal class SatSolverPropertySpec : FunSpec({
             withClue(cnf) {
                 found.size shouldBe found.toSet().size
                 found.toSet() shouldBe cnf.models()
+            }
+        }
+    }
+
+    test("solving under assumptions: a model satisfies them, or the failed ones admit no model") {
+        // Several calls on one solver: learnt clauses must stay valid under different assumptions.
+        checkAll(PropTestConfig(iterations = 1000, seed = 43), cnfs(maxVars = 8), Arb.list(assumptionLists(8), 1..4)) { cnf, calls ->
+            val solver = SatSolver()
+            val loaded = solver.load(cnf)
+            withClue(cnf) {
+                for (assumptions in calls) solver.checkAssumptions(cnf, assumptions)
+                (loaded && solver.solve()) shouldBe cnf.models().isNotEmpty()
+            }
+        }
+    }
+
+    test("solving under assumptions stays correct with the aggressive settings") {
+        checkAll(PropTestConfig(iterations = 300, seed = 44), hard3Sat(8..12), Arb.list(assumptionLists(12), 1..4)) { cnf, calls ->
+            val solver = SatSolver(AGGRESSIVE)
+            solver.load(cnf)
+            withClue(cnf) { for (assumptions in calls) solver.checkAssumptions(cnf, assumptions) }
+        }
+    }
+
+    test("enumeration under assumptions yields every model that satisfies them exactly once") {
+        checkAll(PropTestConfig(iterations = 300, seed = 45), cnfs(maxVars = 7), assumptionLists(7)) { cnf, assumptions ->
+            val valid = assumptions.filter { Math.abs(it) <= cnf.vars }
+            val solver = SatSolver()
+            val found = ArrayList<Set<Int>>()
+            if (solver.load(cnf)) {
+                val lits = valid.map(::solverLit).toIntArray()
+                while (solver.solve(lits)) {
+                    found += solver.model(cnf.vars)
+                    if (!solver.blockDecisions()) break
+                }
+            }
+            withClue("$cnf under $valid") {
+                found.size shouldBe found.toSet().size
+                found.toSet() shouldBe cnf.models().filter { m -> valid.all { (it > 0) == (Math.abs(it) in m) } }.toSet()
             }
         }
     }

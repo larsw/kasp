@@ -93,6 +93,25 @@ of its type. Callers who prefer Kotlin's nullable types write `.getOrNull()`.
 sequence is advanced. An `AnswerSet` exposes its shown `atoms`, its `cost` per weak-constraint
 level, `"col(a,red)" in answer`, and typed views (`answer[relation]`, `answer.objects<T>("p")`).
 
+Weak constraints (`:~`, `#minimize`, `#maximize`) are used as `SolveOptions.optimization` says:
+`OPTIMAL` (the default) produces only optimal answer sets, `IMPROVING` every answer set that is
+better than the one before (the last is optimal), and `IGNORE` all answer sets with their cost.
+`SolveOptions.optimizationStrategy` chooses how `OPTIMAL` finds the optimum:
+
+- `CORE_GUIDED` (the default): OLL with stratification by weight, one level after the other from
+  the highest. The cost literals are assumed false; each set of them that cannot all be false (a
+  core) raises the lower bound and is relaxed by a cardinality constraint, until an answer set
+  meets the lower bound. The other optimal answer sets are enumerated under the same assumptions.
+- `BRANCH_AND_BOUND`: every answer set found must be cheaper than the one before, until there is
+  none; a second search then enumerates the answer sets of optimal cost (skipped with
+  `models = 1`).
+
+`IMPROVING` always uses branch and bound, because core-guided optimisation finds no answer set
+before an optimal one. Both strategies give the same optimal costs and the same set of optimal
+answer sets, possibly in a different order. Core-guided optimisation is usually much faster
+(solving the minimum vertex cover with 50 nodes from the benchmarks takes 30 ms instead of 49 s),
+but branch and bound can win when cores are large, for example on n-queens with a cost per queen.
+
 ### Modules, increments and the host environment
 
 ```kotlin
@@ -226,6 +245,8 @@ usage: kasp [options] [file...]
   -n, --models N       number of answer sets to print (0 = all, default 1)
   -c, --const NAME=T   define a constant (overrides #const in the program)
   --opt-mode MODE      optimal (default), improving or ignore
+  --opt-strategy S     how the optimum is found: core (core-guided, default) or
+                       bb (branch and bound); improving always uses bb
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
 ```
@@ -279,13 +300,16 @@ Restrictions: aggregates must not be involved in recursion (aggregate-stratified
    minimisation, VSIDS, phase saving, Luby restarts, clause deletion) with native weight
    constraints runs over the Clark completion of the ground program. Unfounded-set propagation
    handles positive loops in head-cycle-free components; non-HCF disjunctive components are
-   checked for minimality with a nested SAT call. Weak constraints are optimised by
-   lexicographic branch and bound, and enumeration blocks previously found answer sets.
+   checked for minimality with a nested SAT call. Weak constraints are optimised level by level
+   with core-guided OLL over solving under assumptions (MiniSat's `analyzeFinal` yields the
+   cores, native weight constraints relax them), or by lexicographic branch and bound.
+   Enumeration blocks previously found answer sets.
 5. **Mapping** (`mapping`): facts are built from objects before grounding and objects are
    rebuilt from the answer sets on demand.
 
 The solver is checked against a brute-force reference implementation on 1,200 random
-programs ([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
+programs, and both optimization strategies on 1,500 random programs with weak constraints
+([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
 based specs.
 
 ## Layout

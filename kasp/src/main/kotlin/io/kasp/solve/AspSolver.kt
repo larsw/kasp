@@ -1,6 +1,7 @@
 package io.kasp.solve
 
 import io.kasp.Optimization
+import io.kasp.OptimizationStrategy
 import io.kasp.ground.GAggregate
 import io.kasp.ground.GBody
 import io.kasp.ground.GroundProgram
@@ -37,11 +38,17 @@ internal fun answerSets(
     gp: GroundProgram,
     models: Int,
     optimization: Optimization,
+    strategy: OptimizationStrategy,
     tuning: SatTuning,
     counters: SolverCounters = SolverCounters(),
 ): Sequence<Model> = sequence {
     if (gp.weak.isEmpty() || optimization == Optimization.IGNORE) {
         enumerate(timedEngine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty(), tuning, counters), models)
+        return@sequence
+    }
+    // Core-guided optimisation finds no improving answer sets, so IMPROVING always uses branch and bound.
+    if (optimization == Optimization.OPTIMAL && strategy == OptimizationStrategy.CORE_GUIDED) {
+        coreGuided(gp, models, tuning, counters)
         return@sequence
     }
     val improving = timedEngine(gp, null, strict = true, useCosts = true, tuning, counters)
@@ -58,7 +65,32 @@ internal fun answerSets(
         improving.bound = m.rawCost
     }
     if (optimization == Optimization.OPTIMAL && best != null) {
-        enumerate(timedEngine(gp, best.rawCost, strict = false, useCosts = true, tuning, counters), models)
+        // The last improving answer set is optimal; a second search is needed only for the others.
+        if (models == 1) {
+            yield(best)
+        } else {
+            enumerate(timedEngine(gp, best.rawCost, strict = false, useCosts = true, tuning, counters), models)
+        }
+    }
+}
+
+/**
+ * Optimal answer sets by core-guided optimisation ([CoreGuided]): the optimisation ends with an
+ * optimal answer set, and the others are the further models under the same assumptions.
+ */
+private suspend fun SequenceScope<Model>.coreGuided(gp: GroundProgram, models: Int, tuning: SatTuning, counters: SolverCounters) {
+    val engine = timedEngine(gp, null, strict = false, useCosts = true, tuning, counters)
+    val optimizer = CoreGuided(engine)
+    val found = timed(counters) { optimizer.optimize() }
+    counters.satVariables = engine.sat.variableCount.toLong()
+    counters.satClauses = engine.sat.clauseCount.toLong()
+    if (!found) return
+    var count = 0
+    while (true) {
+        yield(engine.model())
+        count++
+        if (models in 1..count) return
+        if (!timed(counters) { engine.sat.blockDecisions() && engine.sat.solve(optimizer.assumptions) }) return
     }
 }
 
@@ -102,7 +134,8 @@ private fun timedEngine(
  *  - aggregates as (weight) constraints over tuple literals;
  *  - unfounded set propagation for head-cycle-free strongly connected components;
  *  - a minimality check (nested SAT call) for components that are not head-cycle-free;
- *  - lexicographic branch-and-bound for weak constraints.
+ *  - lexicographic branch-and-bound for weak constraints (with [bound]), or their cost literals
+ *    for [CoreGuided] optimisation.
  */
 internal class Engine(
     private val gp: GroundProgram,
@@ -352,6 +385,22 @@ internal class Engine(
         for (w in gp.weak) groups += Triple(w.weight, w.level, w.key)
         for (g in groups) if (g.first < 0) offsets[levels.indexOf(g.second)] += g.first
     }
+
+    /** Number of priority levels of the weak constraints; level index 0 is the highest priority. */
+    val levelCount: Int get() = levels.size
+
+    /**
+     * The literals that cost their (positive) weight at level index [level] when true. Literals
+     * that occur more than once (different tuples with the same violation) are listed each time.
+     */
+    fun costLiterals(level: Int): List<Pair<Int, Long>> =
+        (0 until costLits.size).filter { costLevel[it] == level }.map { costLits[it] to costWeights[it] }
+
+    /** Cost per level index of the current assignment, without the offsets of negative weights. */
+    fun rawCost(): LongArray = currentCost()
+
+    /** A literal equivalent to "at least [k] of [lits] are true". Only at decision level 0. */
+    fun atLeast(lits: IntArray, k: Int): Int = geq(lits.map { it to 1L }, k.toLong())
 
     private fun currentCost(): LongArray {
         val c = LongArray(levels.size)
