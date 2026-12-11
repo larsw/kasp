@@ -30,10 +30,9 @@ import io.kasp.syntax.WeakConstraint
 import io.kasp.syntax.cartesian
 import io.kasp.syntax.collectBindable
 import io.kasp.syntax.collectVariables
-import io.kasp.syntax.evaluate
-import io.kasp.syntax.expand
 import io.kasp.syntax.guardVariables
 import io.kasp.syntax.hasInterval
+import io.kasp.syntax.mapTerms
 import io.kasp.syntax.variables
 import io.kasp.util.IntList
 import java.util.BitSet
@@ -49,6 +48,10 @@ private const val MAX_AGGREGATE_VALUES = 100_000
  * semi-naively against the set of *possible* atoms. Atoms derived by rules whose body is
  * already known to be true are *certain* (facts), so stratified programs are fully evaluated
  * here and the solver only sees the genuinely non-deterministic part.
+ *
+ * The evaluation plan of a rule is compiled before it runs: the rule's variables are numbered
+ * and bound in an array, each match knows which arguments are bound (its index and key), and
+ * terms are compiled to small objects over the array (see [Ev]).
  */
 internal class Grounder private constructor(private val raise: Raise<KaspError>) {
 
@@ -86,7 +89,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         val id = intern(atom)
         if (!possible[id]) {
             possible.set(id)
-            relations.getOrPut(atom.signature) { Relation() }.add(atom)
+            relations.getOrPut(atom.signature) { Relation(atom.args.size) }.add(atom, id)
         }
         return id
     }
@@ -277,6 +280,29 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                 .getOrElse { error("safety was established at compile time, but $text has unbound $it") }
                 .steps
         }
+
+        /** Slot of each variable of the statement in the bindings array. */
+        val slots: Map<String, Int> = HashMap<String, Int>().also { m ->
+            statement.mapTerms { t ->
+                if (t is Term.Var) m.getOrPut(t.name) { m.size }
+                t
+            }
+        }
+        val slot: (String) -> Int = { slots.getValue(it) }
+
+        /** Id of the atom matched by each positive body literal, in the instance being grounded. */
+        val bodyMatched = IntArray(body.size)
+
+        private val compiledPlans = HashMap<Int, CompiledRule>()
+
+        /** Emitters by the variables bound when a body plan succeeds (the same set for every plan). */
+        private val emitters = HashMap<Set<String>, Emitter>()
+
+        /** The compiled body plan for [deltaIndex] (as in [plan]), with the emitter of its instances. */
+        fun compiled(deltaIndex: Int): CompiledRule = compiledPlans.getOrPut(deltaIndex) {
+            val plan = compilePlan(this, plan(deltaIndex), emptySet(), bodyMatched)
+            CompiledRule(plan.ops, emitters.getOrPut(plan.bound) { Emitter(this, plan.bound) })
+        }
     }
 
     private fun compileAll(statements: List<Statement>): List<RuleInfo> =
@@ -350,7 +376,14 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // ==========================================================================================
 
     private sealed interface Step
-    private class Match(val atom: Atom, val delta: Boolean, val argVars: List<Set<String>>, val arithmetic: BooleanArray) : Step
+    private class Match(
+        val atom: Atom,
+        val delta: Boolean,
+        val argVars: List<Set<String>>,
+        val arithmetic: BooleanArray,
+        /** Index of the matched literal in the planned conjunction. */
+        val literal: Int,
+    ) : Step
     private class Filter(val comparison: Comparison) : Step
     private class Assign(val variable: String, val term: Term) : Step
     private class AggAssign(val index: Int, val literal: AggregateLiteral, val variable: String) : Step
@@ -456,6 +489,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                 best.index == deltaIndex,
                 atom.args.map { it.variables() },
                 BooleanArray(atom.args.size) { containsArithmetic(atom.args[it]) },
+                best.index,
             )
             atom.args.forEach { if (!containsArithmetic(it)) it.collectBindable(bound) }
             todo.remove(best)
@@ -464,156 +498,447 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     }
 
     // ==========================================================================================
+    // Compilation: each plan becomes an array of operations over the slots of the rule's variables
+    // ==========================================================================================
+
+    /**
+     * Compiled plan step. Steps are compiled for the variables that are bound when they run, so a
+     * [MatchOp] knows its index and the positions of its key, and terms are closures over slots.
+     */
+    private sealed interface Op
+
+    /** Matches an atom against its relation, by index on the arguments that are bound. */
+    private class MatchOp(
+        val signature: Signature,
+        val delta: Boolean,
+        /** Arguments that are ground when the step runs (bit i for argument i); 0 scans the relation. */
+        val mask: Long,
+        /** Evaluates the key: the arguments in [mask], in order. */
+        val key: Array<Ev>,
+        /** Arguments matched by unification: positions and patterns. */
+        val patternAt: IntArray,
+        val patterns: Array<Pat>,
+        /** Arithmetic arguments outside the key, compared after unification: positions and terms. */
+        val checkAt: IntArray,
+        val checks: Array<Ev>,
+        /** Where to record the id of the matched atom: [matched] at the index of the literal. */
+        val matched: IntArray,
+        val literal: Int,
+        /**
+         * Slots of the arguments at [patternAt] if they are distinct variables that are unbound when
+         * the step runs, and there are no [checks]: then matching only binds them, without a trail.
+         */
+        val bindsOnly: IntArray?,
+    ) : Op {
+        var relation: Relation? = null
+        var index: HashMap<Any, IntList>? = null
+
+        /** The comparisons right after this step, tested before going deeper, and the step after them. */
+        var filters: Array<FilterOp> = emptyArray()
+        var next: Int = 0
+
+        /** Key of a lookup on several arguments; only used for the lookup, never stored. */
+        val buffer = ArrayList<Term>(key.size)
+
+        /** Unifies with the atom at position [p] of [rel]; the bindings it makes are on [trail]. */
+        fun unify(rel: Relation, p: Int, b: Bindings, trail: IntList): Boolean {
+            val columns = rel.columns
+            for (j in patterns.indices) if (!patterns[j].unify(columns[patternAt[j]][p]!!, b, trail)) return false
+            for (j in checks.indices) {
+                val g = columns[checkAt[j]][p]!!
+                if (g is Term.Num) {
+                    val v = checks[j].num(b)
+                    if (v != NO_NUM) {
+                        if (v != g.value) return false
+                        continue
+                    }
+                }
+                if (checks[j].eval(b) != g) return false
+            }
+            return true
+        }
+    }
+
+    private class FilterOp(val op: CmpOp, val left: Ev, val right: Ev, val leftValues: Ex?, val rightValues: Ex?) : Op {
+        // The outcome of the comparison for each order of the operands.
+        private val ifLess = op.holds(-1)
+        private val ifEqual = op.holds(0)
+        private val ifGreater = op.holds(1)
+
+        fun holds(b: Bindings): Boolean {
+            if (leftValues != null && rightValues != null) return holdsForSome(leftValues, rightValues, b)
+            val x = left.num(b)
+            if (x != NO_NUM) {
+                val y = right.num(b)
+                if (y != NO_NUM) return if (x < y) ifLess else if (x == y) ifEqual else ifGreater
+            }
+            return holdsForTerms(b)
+        }
+
+        private fun holdsForTerms(b: Bindings): Boolean {
+            val l = left.eval(b) ?: return false
+            val r = right.eval(b) ?: return false
+            val c = TermOrder.compare(l, r)
+            return if (c < 0) ifLess else if (c == 0) ifEqual else ifGreater
+        }
+
+        /** `l = r` with intervals: some value of the left side is a value of the right side. */
+        private fun holdsForSome(l: Ex, r: Ex, b: Bindings): Boolean {
+            val rs = r.expand(b).toSet()
+            return l.expand(b).any { it in rs }
+        }
+    }
+
+    /** Binds [slot] to the value of [value], or to each value of [values] if the term has intervals. */
+    private class AssignOp(val slot: Int, val value: Ev, val values: Ex?) : Op
+
+    private class AggAssignOp(val index: Int, val slot: Int, val aggregate: CompiledAggregate) : Op
+
+    private class CompiledPlan(val ops: Array<Op>, val bound: Set<String>)
+
+    private class CompiledRule(val ops: Array<Op>, val emitter: Emitter)
+
+    /**
+     * Compiles [steps] for the variables in [initiallyBound] (the variables bound when the plan runs);
+     * each match records the id of its atom in [matched], at the index of its literal.
+     */
+    private fun compilePlan(info: RuleInfo, steps: List<Step>, initiallyBound: Set<String>, matched: IntArray): CompiledPlan {
+        val bound = HashSet(initiallyBound)
+        val ops = ArrayList<Op>(steps.size)
+        for (s in steps) {
+            ops += when (s) {
+                is Match -> compileMatch(info, s, bound, matched).also {
+                    s.atom.args.forEachIndexed { i, a -> if (!s.arithmetic[i]) a.collectBindable(bound) }
+                }
+                is Filter -> {
+                    val c = s.comparison
+                    val intervals = c.op == CmpOp.EQ && (c.left.hasInterval() || c.right.hasInterval())
+                    FilterOp(
+                        c.op,
+                        c.left.compile(info.slot),
+                        c.right.compile(info.slot),
+                        if (intervals) c.left.compileExpansion(info.slot) else null,
+                        if (intervals) c.right.compileExpansion(info.slot) else null,
+                    )
+                }
+                is Assign -> AssignOp(
+                    info.slot(s.variable),
+                    s.term.compile(info.slot),
+                    if (s.term.hasInterval()) s.term.compileExpansion(info.slot) else null,
+                ).also { bound += s.variable }
+                is AggAssign -> AggAssignOp(
+                    s.index,
+                    info.slot(s.variable),
+                    // The elements are grounded before the assigned variable is bound.
+                    CompiledAggregate(info, s.index, s.literal, HashSet(bound), s.variable),
+                ).also { bound += s.variable }
+            }
+        }
+        val array = ops.toTypedArray()
+        for ((i, op) in array.withIndex()) {
+            if (op !is MatchOp) continue
+            var next = i + 1
+            while (next < array.size && array[next] is FilterOp) next++
+            op.filters = Array(next - i - 1) { array[i + 1 + it] as FilterOp }
+            op.next = next
+        }
+        return CompiledPlan(array, bound)
+    }
+
+    private fun compileMatch(info: RuleInfo, s: Match, bound: Set<String>, matched: IntArray): MatchOp {
+        val args = s.atom.args
+        var mask = 0L
+        val key = ArrayList<Ev>()
+        val patternAt = IntList()
+        val patterns = ArrayList<Pat>()
+        val checkAt = IntList()
+        val checks = ArrayList<Ev>()
+        for (i in args.indices) {
+            when {
+                args.size < 64 && bound.containsAll(s.argVars[i]) -> {
+                    key += args[i].compile(info.slot)
+                    mask = mask or (1L shl i)
+                }
+                s.arithmetic[i] -> {
+                    checkAt.add(i); checks += args[i].compile(info.slot)
+                }
+                else -> {
+                    patternAt.add(i); patterns += args[i].compilePattern(info.slot)
+                }
+            }
+        }
+        val free = patternAt.toList().map { args[it] }
+        val bindsOnly = if (checks.isEmpty() && free.all { it is Term.Var && it.name !in bound } && free.distinct().size == free.size) {
+            IntArray(free.size) { info.slot((free[it] as Term.Var).name) }
+        } else {
+            null
+        }
+        return MatchOp(
+            s.atom.signature, s.delta, mask, key.toTypedArray(),
+            patternAt.toIntArray(), patterns.toTypedArray(), checkAt.toIntArray(), checks.toTypedArray(),
+            matched, s.literal, bindsOnly,
+        )
+    }
+
+    /** An atom with compiled arguments. */
+    private class CompiledAtom(atom: Atom, slot: (String) -> Int) {
+        val predicate = atom.predicate
+        val signature = atom.signature
+        private val args = Array(atom.args.size) { atom.args[it].compile(slot) }
+        private val values: List<Ex>? = if (atom.args.any { it.hasInterval() }) atom.args.map { it.compileExpansion(slot) } else null
+
+        fun instantiate(b: Bindings): Atom? {
+            val out = ArrayList<Term>(args.size)
+            for (a in args) out += a.eval(b) ?: return null
+            return Atom(predicate, out)
+        }
+
+        /** The ground atoms of a head atom: several if it has intervals. */
+        fun expand(b: Bindings): List<Atom> =
+            if (values == null) listOfNotNull(instantiate(b)) else cartesian(values.map { it.expand(b) }).map { Atom(predicate, it) }
+    }
+
+    /** A conjunction compiled for grounding (see [groundBody]). */
+    private class CompiledBody(val literals: List<CompiledLiteral>)
+
+    private sealed interface CompiledLiteral
+    /** A literal; if [matched] is given, a positive literal reads the id of its atom there (at [index]). */
+    private class AtomLit(val atom: CompiledAtom, val negated: Boolean, val matched: IntArray?, val index: Int) : CompiledLiteral
+    /** An aggregate literal, compiled when first grounded (often never: assignments decide most). */
+    private class AggLit(val index: Int, val negated: Boolean, aggregate: () -> CompiledAggregate) : CompiledLiteral {
+        val aggregate by lazy(LazyThreadSafetyMode.NONE, aggregate)
+    }
+
+    /**
+     * Compiles [literals] for grounding with the variables in [bound]; comparisons are left to the plan.
+     * [matched] holds the atoms matched by the plan of [literals], if it was planned from them.
+     */
+    private fun compileBody(info: RuleInfo, literals: List<Literal>, bound: Set<String>, matched: IntArray?): CompiledBody =
+        CompiledBody(
+            literals.mapIndexedNotNull { i, l ->
+                when (l) {
+                    is AtomLiteral -> AtomLit(CompiledAtom(l.atom, info.slot), l.negated, matched, i)
+                    is Comparison -> null
+                    is AggregateLiteral -> AggLit(i, l.negated) { CompiledAggregate(info, i, l, bound, null) }
+                }
+            },
+        )
+
+    private class CompiledElement(val ops: Array<Op>, val terms: Array<Ev>, val condition: CompiledBody)
+
+    /**
+     * The aggregate literal at body index [index], compiled for the variables in [bound]; the guard
+     * on [skipVariable] (the variable an assignment binds) is left out.
+     */
+    private inner class CompiledAggregate(info: RuleInfo, index: Int, literal: AggregateLiteral, bound: Set<String>, skipVariable: String?) {
+        val function = literal.aggregate.function
+        val elements = literal.aggregate.elements.indices.map { j ->
+            val e = literal.aggregate.elements[j]
+            val matched = IntArray(e.condition.size)
+            val plan = compilePlan(info, info.aggregatePlans.getValue(index to j), bound, matched)
+            // The plans are those of the body aggregate at the same index; they were planned from the
+            // conditions of this aggregate only if it is that one.
+            val planned = info.body.getOrNull(index) === literal
+            CompiledElement(
+                plan.ops,
+                Array(e.terms.size) { e.terms[it].compile(info.slot) },
+                compileBody(info, e.condition, plan.bound, matched.takeIf { planned }),
+            )
+        }
+
+        /** The guards as `AGG op value`. */
+        val guards: List<Pair<CmpOp, Ev>> = buildList {
+            fun skipped(t: Term) = skipVariable != null && t == Term.Var(skipVariable)
+            literal.aggregate.lower?.let { g -> if (!skipped(g.term)) add(g.op.flip() to g.term.compile(info.slot)) }
+            literal.aggregate.upper?.let { g -> if (!skipped(g.term)) add(g.op to g.term.compile(info.slot)) }
+        }
+    }
+
+    private class CompiledChoice(val ops: Array<Op>, val condition: CompiledBody, val atom: CompiledAtom)
+
+    /** Turns the bindings of a successful body into ground rules, for the variables in [bound]. */
+    private inner class Emitter(info: RuleInfo, bound: Set<String>) {
+        val statement = info.statement
+        val text = info.text
+        val body = compileBody(info, info.body, bound, info.bodyMatched)
+        val heads: List<CompiledAtom> = (info.head as? Disjunction)?.atoms?.map { CompiledAtom(it, info.slot) } ?: emptyList()
+        val choices: List<CompiledChoice> = (info.head as? Choice)?.elements?.mapIndexed { i, e ->
+            val matched = IntArray(e.condition.size)
+            val plan = compilePlan(info, info.choicePlans.getValue(i), bound, matched)
+            CompiledChoice(plan.ops, compileBody(info, e.condition, plan.bound, matched), CompiledAtom(e.atom, info.slot))
+        } ?: emptyList()
+        val weight: Ev? = (statement as? WeakConstraint)?.weight?.compile(info.slot)
+        val level: Ev? = (statement as? WeakConstraint)?.level?.compile(info.slot)
+        val terms: List<Ev> = (statement as? WeakConstraint)?.terms?.map { it.compile(info.slot) } ?: emptyList()
+    }
+
+    // ==========================================================================================
     // Instantiation
     // ==========================================================================================
 
+    /** Slots bound by the matches in progress, undone by each match when it moves on. */
+    private val trail = IntList(64)
+
     private fun instantiate(info: RuleInfo, deltaIndex: Int) {
-        val steps = info.plan(deltaIndex)
-        currentInfo = info
+        val rule = info.compiled(deltaIndex)
         aggResults.clear()
-        execute(steps, 0, HashMap()) { b -> emit(info, b) }
+        execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size)) { b -> emit(rule.emitter, b) }
     }
 
-    private fun execute(steps: List<Step>, i: Int, b: HashMap<String, Term>, leaf: (HashMap<String, Term>) -> Unit) {
-        if (i == steps.size) {
+    private fun execute(ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
+        // Comparisons only test the bindings: run them in a loop rather than one call deeper each.
+        var j = i
+        while (j < ops.size) {
+            val s = ops[j]
+            if (s !is FilterOp) break
+            if (!s.holds(b)) return
+            j++
+        }
+        if (j == ops.size) {
             leaf(b); return
         }
-        when (val s = steps[i]) {
-            is Match -> match(s, b) { execute(steps, i + 1, b, leaf) }
-            is Filter -> if (holds(s.comparison, b)) execute(steps, i + 1, b, leaf)
-            is Assign -> for (v in s.term.expand(b)) {
-                b[s.variable] = v
-                execute(steps, i + 1, b, leaf)
-                b.remove(s.variable)
-            }
-            is AggAssign -> {
-                val elements = groundAggregateElements(currentInfo!!, s.index, s.literal, b)
-                val other = guardsOf(s.literal, b, skipVariable = s.variable) ?: return
-                for (v in candidateValues(s.literal.aggregate.function, elements)) {
-                    b[s.variable] = v
-                    val result = decide(s.literal.aggregate.function, elements, other + GGuard(CmpOp.EQ, v))
-                    if (result != AggResult.False) {
-                        aggResults[s.index] = result
-                        execute(steps, i + 1, b, leaf)
-                        aggResults.remove(s.index)
-                    }
-                    b.remove(s.variable)
-                }
-            }
+        when (val s = ops[j]) {
+            is MatchOp -> match(s, ops, b, leaf)
+            is AssignOp -> assign(s, ops, j, b, leaf)
+            is AggAssignOp -> assignAggregate(s, ops, j, b, leaf)
+            is FilterOp -> error("comparisons are tested above")
         }
     }
 
-    private var currentInfo: RuleInfo? = null
-
-    private fun holds(c: Comparison, b: Map<String, Term>): Boolean {
-        if (c.op == CmpOp.EQ && (c.left.hasInterval() || c.right.hasInterval())) {
-            val rs = c.right.expand(b).toSet()
-            return c.left.expand(b).any { it in rs }
-        }
-        val l = c.left.evaluate(b) ?: return false
-        val r = c.right.evaluate(b) ?: return false
-        return c.op.holds(TermOrder.compare(l, r))
-    }
-
-    private fun match(s: Match, b: HashMap<String, Term>, k: () -> Unit) {
-        val atom = s.atom
-        val rel = relations[atom.signature] ?: return
-        var mask = 0L
-        val key = ArrayList<Term>()
-        if (atom.args.size < 64) {
-            for (i in atom.args.indices) {
-                if (b.keys.containsAll(s.argVars[i])) {
-                    key += atom.args[i].evaluate(b) ?: return
-                    mask = mask or (1L shl i)
-                }
-            }
-        }
-        val range = if (s.delta) delta[atom.signature] ?: return else 0 until rel.size
-        val trail = ArrayList<String>()
-        fun attempt(ground: Atom) {
-            if (unifyArgs(s, ground, b, trail)) k()
-            for (v in trail) b.remove(v)
-            trail.clear()
-        }
-        if (mask == 0L) {
-            val end = minOf(range.last + 1, rel.size)
-            for (p in range.first until end) attempt(rel.atoms[p])
+    private fun assign(s: AssignOp, ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
+        if (s.values == null) {
+            val v = s.value.eval(b) ?: return
+            b[s.slot] = v
+            execute(ops, i + 1, b, leaf)
+            b[s.slot] = null
         } else {
-            val hits = rel.lookup(mask, key) ?: return
+            for (v in s.values.expand(b)) {
+                b[s.slot] = v
+                execute(ops, i + 1, b, leaf)
+                b[s.slot] = null
+            }
+        }
+    }
+
+    private fun assignAggregate(s: AggAssignOp, ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
+        val agg = s.aggregate
+        val elements = groundAggregateElements(agg, b)
+        val other = guardsOf(agg, b) ?: return
+        for (v in candidateValues(agg.function, elements)) {
+            b[s.slot] = v
+            val result = decide(agg.function, elements, other + GGuard(CmpOp.EQ, v))
+            if (result != AggResult.False) {
+                aggResults[s.index] = result
+                execute(ops, i + 1, b, leaf)
+                aggResults.remove(s.index)
+            }
+            b[s.slot] = null
+        }
+    }
+
+    private fun match(s: MatchOp, ops: Array<Op>, b: Bindings, leaf: (Bindings) -> Unit) {
+        val rel = s.relation ?: (relations[s.signature] ?: return).also { s.relation = it }
+        // Atoms added while the match runs (by its own rule instances) are not visited.
+        val from: Int
+        val until: Int
+        if (s.delta) {
+            val range = delta[s.signature] ?: return
+            from = range.first; until = range.last + 1
+        } else {
+            from = 0; until = rel.size
+        }
+        if (s.mask == 0L) {
+            matchCandidates(s, rel, from, minOf(until, rel.size), null, ops, b, leaf)
+            return
+        }
+        val key: Any = if (s.key.size == 1) {
+            s.key[0].eval(b) ?: return
+        } else {
+            val buffer = s.buffer
+            buffer.clear()
+            for (k in s.key) buffer += k.eval(b) ?: return
+            buffer
+        }
+        val index = s.index ?: rel.index(s.mask).also { s.index = it }
+        val hits = index[key] ?: return
+        matchCandidates(s, rel, from, until, hits, ops, b, leaf)
+    }
+
+    /**
+     * Matches the atoms at positions [from] until [until] of [rel] (only those in [hits] if given),
+     * and continues the plan for each one that matches and passes the comparisons after the step.
+     */
+    private fun matchCandidates(s: MatchOp, rel: Relation, from: Int, until: Int, hits: IntList?, ops: Array<Op>, b: Bindings, leaf: (Bindings) -> Unit) {
+        val slots = s.bindsOnly
+        if (slots != null) {
+            val at = s.patternAt
+            forEachPosition(from, until, hits) { p ->
+                // The slots are unbound: bind them, and leave them bound until the next candidate.
+                val columns = rel.columns
+                for (k in slots.indices) b[slots[k]] = columns[at[k]][p]
+                s.matched[s.literal] = rel.ids[p]
+                if (passes(s.filters, b)) execute(ops, s.next, b, leaf)
+            }
+            for (slot in slots) b[slot] = null
+        } else {
+            forEachPosition(from, until, hits) { p ->
+                val mark = trail.size
+                if (s.unify(rel, p, b, trail)) {
+                    s.matched[s.literal] = rel.ids[p]
+                    if (passes(s.filters, b)) execute(ops, s.next, b, leaf)
+                }
+                while (trail.size > mark) b[trail.removeLast()] = null
+            }
+        }
+    }
+
+    private inline fun forEachPosition(from: Int, until: Int, hits: IntList?, action: (Int) -> Unit) {
+        if (hits == null) {
+            for (p in from until until) action(p)
+        } else {
             val n = hits.size
             for (j in 0 until n) {
                 val p = hits[j]
-                if (p in range) attempt(rel.atoms[p])
+                if (p >= from && p < until) action(p)
             }
         }
     }
 
-    private fun unifyArgs(s: Match, ground: Atom, b: HashMap<String, Term>, trail: MutableList<String>): Boolean {
-        val args = s.atom.args
-        for (i in args.indices) if (!s.arithmetic[i] && !unify(args[i], ground.args[i], b, trail)) return false
-        for (i in args.indices) if (s.arithmetic[i] && args[i].evaluate(b) != ground.args[i]) return false
+    private fun passes(filters: Array<FilterOp>, b: Bindings): Boolean {
+        for (f in filters) if (!f.holds(b)) return false
         return true
     }
 
-    private fun unify(p: Term, g: Term, b: HashMap<String, Term>, trail: MutableList<String>): Boolean = when (p) {
-        is Term.Var -> {
-            val cur = b[p.name]
-            if (cur == null) {
-                b[p.name] = g; trail += p.name; true
-            } else {
-                cur == g
-            }
-        }
-        is Term.Fn -> g is Term.Fn && g.name == p.name && g.args.size == p.args.size &&
-            p.args.indices.all { unify(p.args[it], g.args[it], b, trail) }
-        is Term.BinOp, is Term.Minus -> p.evaluate(b) == g
-        else -> p == g
-    }
-
-    private fun instantiateAtom(a: Atom, b: Map<String, Term>): Atom? {
-        val args = ArrayList<Term>(a.args.size)
-        for (t in a.args) args += t.evaluate(b) ?: return null
-        return Atom(a.predicate, args)
-    }
-
-    private fun expandAtom(a: Atom, b: Map<String, Term>): List<Atom> =
-        if (a.args.none { it.hasInterval() }) {
-            listOfNotNull(instantiateAtom(a, b))
-        } else {
-            cartesian(a.args.map { it.expand(b) }).map { Atom(a.predicate, it) }
-        }
-
     // ---- emission ----------------------------------------------------------------------------
 
-    private fun emit(info: RuleInfo, b: HashMap<String, Term>) {
-        currentInfo = info
-        val body = groundBody(info, info.body, b) ?: return
-        when (val st = info.statement) {
+    private fun emit(em: Emitter, b: Bindings) {
+        val body = groundBody(em.body, b) ?: return
+        when (val st = em.statement) {
             is WeakConstraint -> {
                 // Undefined arithmetic (division by zero) drops the instance, as in rules; a defined
                 // weight or level that is not an integer is an error.
-                val weight = (st.weight.evaluate(b) ?: return) as? Term.Num
-                    ?: raise.raise(KaspError.GroundingError("weight of weak constraint is not an integer: ${info.text}"))
-                val level = (st.level.evaluate(b) ?: return) as? Term.Num
-                    ?: raise.raise(KaspError.GroundingError("level of weak constraint is not an integer: ${info.text}"))
-                val key = st.terms.map { it.evaluate(b) ?: return }
+                val weight = (em.weight!!.eval(b) ?: return) as? Term.Num
+                    ?: raise.raise(KaspError.GroundingError("weight of weak constraint is not an integer: ${em.text}"))
+                val level = (em.level!!.eval(b) ?: return) as? Term.Num
+                    ?: raise.raise(KaspError.GroundingError("level of weak constraint is not an integer: ${em.text}"))
+                val key = em.terms.map { it.eval(b) ?: return }
                 groundWeak += GWeak(body, weight.value, level.value, key)
             }
-            is Rule -> when (val h = st.head) {
+            is Rule -> when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else groundRules += GRule(HeadKind.CONSTRAINT, emptyList(), body)
-                is Disjunction -> emitDisjunction(h, body, b)
-                is Choice -> emitChoice(info, h, body, b)
+                is Disjunction -> emitDisjunction(em.heads, body, b)
+                is Choice -> emitChoice(em.choices, body, b)
             }
             is ShowDirective -> Unit
         }
     }
 
-    private fun emitDisjunction(h: Disjunction, body: GBody, b: Map<String, Term>) {
-        if (h.atoms.size == 1) {
-            for (g in expandAtom(h.atoms.single(), b)) addNormal(g, body)
+    private fun emitDisjunction(atoms: List<CompiledAtom>, body: GBody, b: Bindings) {
+        if (atoms.size == 1) {
+            for (g in atoms.single().expand(b)) addNormal(g, body)
             return
         }
-        val heads = h.atoms.flatMap { expandAtom(it, b) }.distinct()
+        val heads = atoms.flatMap { it.expand(b) }.distinct()
         if (heads.isEmpty()) return
         if (heads.size == 1) {
             addNormal(heads.single(), body); return
@@ -635,12 +960,12 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         }
     }
 
-    private fun emitChoice(info: RuleInfo, h: Choice, body: GBody, b: HashMap<String, Term>) {
-        h.elements.forEachIndexed { i, e ->
-            execute(info.choicePlans.getValue(i), 0, b) { bb ->
-                val cond = groundBody(info, e.condition, bb) ?: return@execute
+    private fun emitChoice(elements: List<CompiledChoice>, body: GBody, b: Bindings) {
+        for (e in elements) {
+            execute(e.ops, 0, b) { bb ->
+                val cond = groundBody(e.condition, bb) ?: return@execute
                 val full = body + cond
-                for (g in expandAtom(e.atom, bb)) {
+                for (g in e.atom.expand(bb)) {
                     val id = intern(g)
                     if (certain[id]) continue
                     addPossible(g)
@@ -651,30 +976,30 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     }
 
     /** Grounds and simplifies a conjunction; `null` means it is certainly false. */
-    private fun groundBody(info: RuleInfo, literals: List<Literal>, b: HashMap<String, Term>): GBody? {
+    private fun groundBody(body: CompiledBody, b: Bindings): GBody? {
         val pos = ArrayList<Int>()
         val neg = ArrayList<Int>()
         val aggs = ArrayList<GAggLit>()
-        literals.forEachIndexed { i, l ->
+        for (l in body.literals) {
             when (l) {
-                is AtomLiteral -> {
-                    val g = instantiateAtom(l.atom, b) ?: return null
-                    if (!l.negated) {
-                        val id = atomIds[g] ?: return null
-                        if (!certain[id]) pos += id
-                    } else {
-                        val id = atomIds[g]
-                        if (id != null && certain[id]) return null
-                        if ((id == null || !possible[id]) && isComplete(g.signature)) return@forEachIndexed
-                        neg += intern(g)
-                    }
+                is AtomLit -> if (!l.negated) {
+                    // The atom of a positive literal is the one its match found.
+                    var id = l.matched?.get(l.index) ?: -1
+                    if (id < 0) id = atomIds[l.atom.instantiate(b) ?: return null] ?: return null
+                    if (!certain[id]) pos += id
+                } else {
+                    val g = l.atom.instantiate(b) ?: return null
+                    val id = atomIds[g]
+                    if (id != null && certain[id]) return null
+                    if ((id == null || !possible[id]) && isComplete(l.atom.signature)) continue
+                    neg += intern(g)
                 }
-                is Comparison -> Unit // handled by the plan
-                is AggregateLiteral -> {
-                    val result = aggResults[i] ?: run {
-                        val elements = groundAggregateElements(info, i, l, b)
-                        val guards = guardsOf(l, b, skipVariable = null) ?: return null
-                        decide(l.aggregate.function, elements, guards)
+                is AggLit -> {
+                    val result = aggResults[l.index] ?: run {
+                        val agg = l.aggregate
+                        val elements = groundAggregateElements(agg, b)
+                        val guards = guardsOf(agg, b) ?: return null
+                        decide(agg.function, elements, guards)
                     }
                     when (result) {
                         AggResult.True -> if (l.negated) return null
@@ -697,16 +1022,16 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         data class Keep(val aggregate: GAggregate) : AggResult
     }
 
-    private fun groundAggregateElements(info: RuleInfo, index: Int, l: AggregateLiteral, b: HashMap<String, Term>): List<GAggElement> {
+    private fun groundAggregateElements(agg: CompiledAggregate, b: Bindings): List<GAggElement> {
         val out = LinkedHashSet<GAggElement>()
-        l.aggregate.elements.forEachIndexed { j, e ->
-            execute(info.aggregatePlans.getValue(index to j), 0, b) { bb ->
-                val tuple = e.terms.map { it.evaluate(bb) ?: return@execute }
-                val cond = groundBody(info, e.condition, bb) ?: return@execute
+        for (e in agg.elements) {
+            execute(e.ops, 0, b) { bb ->
+                val tuple = e.terms.map { it.eval(bb) ?: return@execute }
+                val cond = groundBody(e.condition, bb) ?: return@execute
                 out += GAggElement(tuple, cond.pos, cond.neg)
             }
         }
-        val usable = when (l.aggregate.function) {
+        val usable = when (agg.function) {
             AggFunction.COUNT -> out.toList()
             else -> out.filter { it.tuple.firstOrNull() is Term.Num }
         }
@@ -714,18 +1039,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     }
 
     /** Evaluates the guards as `AGG op value`; `null` if a guard term is undefined. */
-    private fun guardsOf(l: AggregateLiteral, b: Map<String, Term>, skipVariable: String?): List<GGuard>? {
-        val out = ArrayList<GGuard>()
-        l.aggregate.lower?.let { g ->
-            if (!(skipVariable != null && g.term == Term.Var(skipVariable))) {
-                out += GGuard(g.op.flip(), g.term.evaluate(b) ?: return null)
-            }
-        }
-        l.aggregate.upper?.let { g ->
-            if (!(skipVariable != null && g.term == Term.Var(skipVariable))) {
-                out += GGuard(g.op, g.term.evaluate(b) ?: return null)
-            }
-        }
+    private fun guardsOf(agg: CompiledAggregate, b: Bindings): List<GGuard>? {
+        val out = ArrayList<GGuard>(agg.guards.size)
+        for ((op, term) in agg.guards) out += GGuard(op, term.eval(b) ?: return null)
         return out
     }
 
@@ -848,29 +1164,49 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // Relation storage with lazily built hash indexes
     // ==========================================================================================
 
-    private class Relation {
+    private class Relation(arity: Int) {
         val atoms = ArrayList<Atom>()
-        private val indexes = HashMap<Long, HashMap<List<Term>, IntList>>()
+
+        /**
+         * The arguments of the atoms by position: `columns[k][p]` is argument k of atom p. Scans read
+         * these arrays instead of the atoms; they hold [Term]s, typed `Any?` as [Bindings] are.
+         */
+        var columns: Array<Array<Any?>> = Array(arity) { arrayOfNulls(16) }
+            private set
+
+        /**
+         * The id of each atom, or -1 for an atom with named arguments or a path (only possible in
+         * facts given as atoms): rebuilding such an atom from a rule does not give the same atom.
+         */
+        val ids = IntList()
+
+        /**
+         * Hash indexes by mask of key arguments. A key on one argument is the argument itself, a key on
+         * several is the list of them (in order).
+         */
+        private val indexes = HashMap<Long, HashMap<Any, IntList>>()
 
         val size: Int get() = atoms.size
 
-        fun add(atom: Atom) {
+        fun add(atom: Atom, id: Int) {
             val position = atoms.size
             atoms += atom
+            ids.add(if (atom.names == null && atom.path == null) id else -1)
+            if (columns.isNotEmpty() && position == columns[0].size) columns = Array(columns.size) { columns[it].copyOf(2 * position) }
+            for (k in columns.indices) columns[k][position] = atom.args[k]
             for ([mask, index] in indexes) index.getOrPut(key(atom, mask)) { IntList() }.add(position)
         }
 
-        fun lookup(mask: Long, key: List<Term>): IntList? {
-            val index = indexes.getOrPut(mask) {
-                val idx = HashMap<List<Term>, IntList>()
-                atoms.forEachIndexed { p, a -> idx.getOrPut(key(a, mask)) { IntList() }.add(p) }
-                idx
-            }
-            return index[key]
+        /** The index on the arguments in [mask], built on first use and kept up to date by [add]. */
+        fun index(mask: Long): HashMap<Any, IntList> = indexes.getOrPut(mask) {
+            val idx = HashMap<Any, IntList>()
+            atoms.forEachIndexed { p, a -> idx.getOrPut(key(a, mask)) { IntList() }.add(p) }
+            idx
         }
 
-        private fun key(atom: Atom, mask: Long): List<Term> {
-            val out = ArrayList<Term>()
+        private fun key(atom: Atom, mask: Long): Any {
+            if (mask and (mask - 1) == 0L) return atom.args[java.lang.Long.numberOfTrailingZeros(mask)]
+            val out = ArrayList<Term>(java.lang.Long.bitCount(mask))
             for (i in atom.args.indices) if (mask and (1L shl i) != 0L) out += atom.args[i]
             return out
         }

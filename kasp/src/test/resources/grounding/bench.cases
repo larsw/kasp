@@ -1,0 +1,77 @@
+% Grounding regression cases: each "### name" line starts a program. bench.golden holds
+% the output of `kasp --ground` for each program.
+% Copies of the programs in docs/whitepaper/bench (closure with n = 30).
+
+### bench-closure
+% Transitive closure of a chain: stratified, evaluated entirely by the grounder.
+#const n = 30.
+node(1..n).
+edge(X,X+1) :- node(X), X < n.
+path(X,Y) :- edge(X,Y).
+path(X,Z) :- path(X,Y), edge(Y,Z).
+paths(N) :- N = #count{X,Y : path(X,Y)}.
+#show paths/1.
+
+### bench-coloring
+% 3-coloring of a pseudo-random graph with n nodes and about 2n edges (deterministic).
+#const n = 100.
+node(1..n).
+edge(X,Y) :- node(X), node(Y), X < Y, (X * 7919 + Y * 104729) \ n < 4.
+col(X,red) | col(X,green) | col(X,blue) :- node(X).
+:- edge(X,Y), col(X,C), col(Y,C).
+#show col/2.
+
+### bench-cover
+% Minimum vertex cover of a pseudo-random graph built like the one in coloring.lp. The cost is
+% a weak constraint instead of #minimize, because DLV2 does not support #minimize.
+#const n = 40.
+node(1..n).
+edge(X,Y) :- node(X), node(Y), X < Y, (X * 7919 + Y * 104729) \ 100 < 5.
+{ cover(X) } :- node(X).
+:- edge(X,Y), not cover(X), not cover(Y).
+:~ cover(X). [1@1,X]
+#show cover/1.
+
+### bench-hamilton
+% Hamiltonian cycle on a k x k grid: reachability through the chosen edges is a positive
+% loop, so the solver's unfounded-set propagation does the work.
+#const k = 6.
+cell(1..k,1..k).
+adj(X,Y,X+1,Y) :- cell(X,Y), X < k.
+adj(X,Y,X,Y+1) :- cell(X,Y), Y < k.
+adj(X2,Y2,X1,Y1) :- adj(X1,Y1,X2,Y2).
+{ in(X1,Y1,X2,Y2) } :- adj(X1,Y1,X2,Y2).
+:- cell(X,Y), not 1 = #count{ X2,Y2 : in(X,Y,X2,Y2) }.
+:- cell(X,Y), not 1 = #count{ X1,Y1 : in(X1,Y1,X,Y) }.
+reached(1,1).
+reached(X2,Y2) :- reached(X1,Y1), in(X1,Y1,X2,Y2).
+:- cell(X,Y), not reached(X,Y).
+#show in/4.
+
+### bench-queens
+% n queens: one queen per row, no two on a column or a diagonal.
+#const n = 8.
+row(1..n).
+{ q(R,C) : row(C) } = 1 :- row(R).
+:- q(R1,C), q(R2,C), R1 < R2.
+:- q(R1,C1), q(R2,C2), R1 < R2, R2 - R1 = C2 - C1.
+:- q(R1,C1), q(R2,C2), R1 < R2, R2 - R1 = C1 - C2.
+#show q/2.
+
+### bench-saturation
+% Non-3-colorability by saturation (Eiter and Gottlob): the program has an answer set exactly
+% when the graph has no 3-coloring. The disjunctive heads form a head cycle through w, so the
+% solver checks every candidate for minimality with a nested SAT call.
+#const k = 7.
+rim(1..k).
+node(0). node(X) :- rim(X).
+edge(0,X) :- rim(X).
+edge(X,X+1) :- rim(X), X < k.
+edge(k,1).
+col(X,r) | col(X,g) | col(X,b) :- node(X).
+w :- edge(X,Y), col(X,C), col(Y,C).
+col(X,r) :- w, node(X).
+col(X,g) :- w, node(X).
+col(X,b) :- w, node(X).
+:- not w.
+#show w/0.

@@ -187,25 +187,5 @@ internal fun Term.hasInterval(): Boolean = when (this) {
     else -> false
 }
 
-/** Expands intervals (as a cartesian product) and evaluates; undefined combinations are dropped. */
-internal fun Term.expand(binding: Map<String, Term>): List<Term> {
-    if (!hasInterval()) return listOfNotNull(evaluate(binding))
-    return when (this) {
-        is Term.Interval -> {
-            val a = from.evaluate(binding) as? Term.Num
-            val b = to.evaluate(binding) as? Term.Num
-            if (a == null || b == null) emptyList() else (a.value..b.value).map(Term::Num)
-        }
-        is Term.Fn -> cartesian(args.map { it.expand(binding) }).map { Term.Fn(name, it) }
-        is Term.BinOp -> {
-            val ls = left.expand(binding)
-            val rs = right.expand(binding)
-            ls.flatMap { l -> rs.mapNotNull { r -> Term.BinOp(op, l, r).evaluate(binding) } }
-        }
-        is Term.Minus -> arg.expand(binding).mapNotNull { Term.Minus(it).evaluate(binding) }
-        else -> listOfNotNull(evaluate(binding))
-    }
-}
-
 internal fun <T> cartesian(lists: List<List<T>>): List<List<T>> =
     lists.fold(listOf(emptyList())) { acc, xs -> acc.flatMap { prefix -> xs.map { prefix + it } } }

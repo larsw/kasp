@@ -1,0 +1,658 @@
+% Output of `kasp --ground` for each program in spec.cases (the error message if grounding
+% fails), recorded with the grounder of commit 0c04946, before it compiled rule bodies.
+
+### SolverSpec-01
+arc(a,b).
+arc(b,c).
+arc(c,d).
+reachable(a,b).
+reachable(b,c).
+reachable(c,d).
+reachable(a,c).
+reachable(b,d).
+reachable(a,d).
+
+### SolverSpec-02
+a :- not b.
+b :- not a.
+
+### SolverSpec-03
+a :- not a.
+
+### SolverSpec-04
+
+
+### SolverSpec-05
+p :- not r.
+r :- not p.
+q :- p.
+p :- q.
+
+### SolverSpec-06
+a :- not b.
+b :- not a.
+:- a.
+
+### SolverSpec-07
+p(1).
+p(2).
+p(3).
+q(2).
+r(1).
+r(3).
+
+### SolverSpec-08
+{a}.
+c :- a.
+b :- c.
+c :- b.
+
+### SolverSpec-09
+a | b.
+
+### SolverSpec-10
+a | b.
+a :- b.
+
+### SolverSpec-11
+a | b.
+a :- b.
+b :- a.
+
+### SolverSpec-12
+r | s.
+p | q :- not r.
+
+### SolverSpec-13
+a | b.
+c :- a.
+c :- b.
+a :- c.
+b :- c.
+
+### SolverSpec-14
+c | d.
+a | b :- c.
+a :- b.
+b :- a.
+
+### SolverSpec-15
+node(1).
+node(2).
+node(3).
+arc(1,2).
+arc(2,3).
+arc(1,3).
+col(1,red) | col(1,green) | col(1,blue).
+col(2,red) | col(2,green) | col(2,blue).
+col(3,red) | col(3,green) | col(3,blue).
+:- col(1,red), col(2,red).
+:- col(1,green), col(2,green).
+:- col(1,blue), col(2,blue).
+:- col(2,red), col(3,red).
+:- col(2,green), col(3,green).
+:- col(2,blue), col(3,blue).
+:- col(1,red), col(3,red).
+:- col(1,green), col(3,green).
+:- col(1,blue), col(3,blue).
+
+### SolverSpec-16
+{a}.
+{b}.
+
+### SolverSpec-17
+{a}.
+{b}.
+{c}.
+:- not #count{("a",):a;("b",):b;("c",):c}>=1<=1.
+
+### SolverSpec-18
+{a}.
+{b}.
+{c}.
+:- not #count{("a",):a;("b",):b;("c",):c}>=2.
+
+### SolverSpec-19
+item(1).
+item(2).
+item(3).
+item(4).
+{pick(1)}.
+{pick(2)}.
+{pick(3)}.
+{pick(4)}.
+:- not #count{("pick",1):pick(1);("pick",2):pick(2);("pick",3):pick(3);("pick",4):pick(4)}>=2<=2.
+
+### SolverSpec-20
+p(1).
+p(2).
+p(3).
+p(4).
+{in(1)}.
+{in(2)}.
+{in(3)}.
+{in(4)}.
+:- #count{1:in(1);2:in(2);3:in(3);4:in(4)}>2.
+
+### SolverSpec-21
+w(a,3).
+w(b,4).
+w(c,5).
+{take(a)}.
+{take(b)}.
+{take(c)}.
+:- #sum{3,a:take(a);4,b:take(b);5,c:take(c)}!=8.
+
+### SolverSpec-22
+v(3).
+v(7).
+v(5).
+lo(3).
+hi(7).
+
+### SolverSpec-23
+{v(1)}.
+{v(2)}.
+{v(3)}.
+:- not #max{1:v(1);2:v(2);3:v(3)}=2.
+
+### SolverSpec-24
+{v(1)}.
+{v(2)}.
+empty :- #min{1:v(1);2:v(2)}=#sup.
+
+### SolverSpec-25
+{a}.
+{b}.
+n(0) :- #count{1:a;2:b}=0.
+n(1) :- #count{1:a;2:b}=1.
+n(2) :- #count{1:a;2:b}=2.
+
+### SolverSpec-26
+p(1).
+p(2).
+q(1).
+c(2).
+
+### SolverSpec-27
+{a}.
+{b}.
+:- #sum{3:a;-2:b}<1.
+
+### SolverSpec-28
+kasp: grounding error: recursion through aggregate is not supported (p/1 in rule: p(X) :- #count{Y:p(Y)}=X.)
+
+### SolverSpec-29
+{a}.
+{b}.
+{c}.
+:- not a, not b, not c.
+:~ a. [3@1,a]
+:~ b. [2@1,b]
+:~ c. [2@1,c]
+
+### SolverSpec-30
+{b}.
+{c}.
+:- not b, not c.
+:~ b. [2@1]
+:~ c. [2@1]
+
+### SolverSpec-31
+{x}.
+{y}.
+:- not #count{("x",):x;("y",):y}>=1<=1.
+:~ x. [1@2]
+:~ y. [5@1]
+
+### SolverSpec-32
+{p(1)}.
+{p(2)}.
+{p(3)}.
+:- p(1), p(3).
+:~ p(1). [-1@0]
+:~ p(2). [-2@0]
+:~ p(3). [-3@0]
+
+### SolverSpec-33
+{a}.
+{b}.
+{c}.
+:- not #count{("a",):a;("b",):b;("c",):c}>=1<=1.
+:~ a. [3@0]
+:~ b. [1@0]
+:~ c. [2@0]
+
+### SolverSpec-34
+-p.
+q.
+
+### SolverSpec-35
+p.
+-p.
+:- 1 = 1.
+
+### SolverSpec-36
+p(1,a).
+p(2,b).
+n(1).
+n(2).
+n(3).
+__proj1(1).
+__proj1(2).
+free(3).
+
+### SolverSpec-37
+n(1).
+n(2).
+n(3).
+n(4).
+n(5).
+sq(1,1).
+sq(3,9).
+sq(5,25).
+
+### SolverSpec-38
+v(2).
+
+### SolverSpec-39
+city("Rome").
+city("Oslo").
+smaller("Rome").
+first("Oslo").
+
+### SolverSpec-40
+{a}.
+{b}.
+{c}.
+
+### SolverSpec-41
+kasp: unsafe variable(s) X in rule: p(X) :- not q(X).
+
+### GroundingSpec-01
+p(f(1)).
+p(f(2)).
+p(g(3)).
+q(1).
+q(2).
+
+### GroundingSpec-02
+r(2).
+p(f(g(1),2)).
+p(h(-1)).
+s(2).
+v(2).
+
+### GroundingSpec-03
+q(1).
+q(2).
+q(3).
+r(1,2).
+r(2,3).
+s(6).
+
+### GroundingSpec-04
+in.
+
+### GroundingSpec-05
+p(f(1)).
+p(f(2)).
+n(-1).
+n(-2).
+m(10).
+m(20).
+
+### GroundingSpec-06
+n(1).
+n(2).
+n(3).
+eq(2).
+ne(1).
+ne(3).
+lt(1).
+le(1).
+le(2).
+gt(3).
+ge(2).
+ge(3).
+
+### GroundingSpec-07
+{a(1)}.
+{a(2)}.
+s(0) :- #sum{1:a(1);2:a(2)}=0.
+s(1) :- #sum{1:a(1);2:a(2)}=1.
+s(2) :- #sum{1:a(1);2:a(2)}=2.
+s(3) :- #sum{1:a(1);2:a(2)}=3.
+
+### GroundingSpec-08
+{a(1)}.
+{a(5)}.
+m(1) :- #min{1:a(1);5:a(5)}=1.
+m(5) :- #min{1:a(1);5:a(5)}=5.
+m(#sup) :- #min{1:a(1);5:a(5)}=#sup.
+
+### GroundingSpec-09
+{a(1)}.
+{a(5)}.
+m(1) :- #max{1:a(1);5:a(5)}=1.
+m(5) :- #max{1:a(1);5:a(5)}=5.
+m(#inf) :- #max{1:a(1);5:a(5)}=#inf.
+
+### GroundingSpec-10
+{a}.
+one :- #sum{1,x:a;2,y:not a}>=1.
+two :- #sum{1,x:a;2,y:not a}>=2.
+
+### GroundingSpec-11
+p(1).
+a(1).
+
+### GroundingSpec-12
+p(1).
+p(2).
+p(3).
+r(2).
+r(3).
+r(4).
+n(-1).
+q(1).
+q(2).
+q(3).
+m(1).
+
+### GroundingSpec-13
+{p(f(1),2)}.
+{p(f(3),4)}.
+any :- p(f(1),2).
+any :- p(f(3),4).
+
+### GroundingSpec-14
+q(1).
+q(2).
+p(0,f(1,a),2,-1).
+__proj1(1).
+h(2).
+
+### GroundingSpec-15
+p(1).
+low.
+{q(1)}.
+
+### GroundingSpec-16
+p(1).
+p(2).
+s(5).
+c(0).
+
+### GroundingSpec-17
+n(1).
+n(2).
+n(3).
+c(f(1),-1).
+{a(1)}.
+{a(2)}.
+{a(3)}.
+:- #count{1:a(1);2:a(2);3:a(3)}>1.
+:~ not a(1). [1@1,1]
+:~ not a(2). [1@1,2]
+:~ not a(3). [1@1,3]
+
+### GroundingSpec-18
+{a(1)}.
+:~ a(1). [1@2,1,foo]
+
+### GroundingSpec-19
+
+
+### OptimizationSpec-01
+a :- not a.
+:~ a. [1@1]
+
+### OptimizationSpec-02
+{a}.
+:- a.
+:- not a.
+:~ a. [1@1]
+
+### OptimizationSpec-03
+{a}.
+{b}.
+:- a.
+:- b.
+:- not a, not b.
+:~ a. [1@1]
+:~ b. [1@2]
+
+### OptimizationSpec-04
+{a}.
+{b}.
+:~ a. [1@1]
+:~ b. [1@1]
+
+### OptimizationSpec-05
+{a}.
+{b}.
+{c}.
+:- not #count{("a",):a;("b",):b;("c",):c}>=1<=1.
+:~ a. [2@1,a]
+:~ b. [2@1,b]
+:~ c. [3@1,c]
+
+### OptimizationSpec-06
+{x}.
+{y}.
+{z}.
+:- not #count{("x",):x;("y",):y;("z",):z}>=1<=1.
+:~ x. [1@3]
+:~ y. [2@1]
+:~ z. [1@1]
+
+### OptimizationSpec-07
+{x}.
+{y}.
+:- not #count{("x",):x;("y",):y}>=1<=1.
+:~ x. [1@2]
+:~ y. [5@1]
+
+### OptimizationSpec-08
+{b}.
+{c}.
+:- not b, not c.
+:~ b. [2@1]
+:~ c. [2@1]
+
+### OptimizationSpec-09
+{b}.
+{c}.
+:- not b, not c.
+:~ b. [2@1,b]
+:~ c. [2@1,c]
+
+### OptimizationSpec-10
+{a}.
+{b}.
+:~ a. [-2@1]
+:~ b. [1@1]
+
+### OptimizationSpec-11
+node(1).
+node(2).
+node(3).
+node(4).
+edge(1,2).
+edge(2,3).
+edge(3,4).
+edge(4,1).
+edge(1,3).
+w(1,3).
+w(2,2).
+w(3,3).
+w(4,2).
+{in(1)}.
+{in(2)}.
+{in(3)}.
+{in(4)}.
+:- not in(1), not in(2).
+:- not in(2), not in(3).
+:- not in(3), not in(4).
+:- not in(1), not in(4).
+:- not in(1), not in(3).
+:~ in(1). [3@1,1]
+:~ in(2). [2@1,2]
+:~ in(3). [3@1,3]
+:~ in(4). [2@1,4]
+
+### OptimizationSpec-12
+{a}.
+{b}.
+{c}.
+{d}.
+{e}.
+:- #count{a:a;b:b;c:c;d:d;e:e}<3.
+:~ a. [1@1,a]
+:~ b. [1@1,b]
+:~ c. [1@1,c]
+:~ d. [1@1,d]
+:~ e. [1@1,e]
+
+### OptimizationSpec-13
+{a}.
+{b}.
+{c}.
+{d}.
+{e}.
+:- #count{a:a;b:b;c:c;d:d;e:e}<3.
+:~ a. [5@1,a]
+:~ b. [4@1,b]
+:~ c. [3@1,c]
+:~ d. [2@1,d]
+:~ e. [1@1,e]
+
+### OptimizationSpec-14
+{c}.
+a | b :- c.
+a :- b.
+b :- a.
+:~ a. [1@1]
+:~ not c. [3@1]
+
+### OptimizationSpec-15
+p | q.
+p :- q.
+q :- p.
+r | s :- p.
+:~ r. [1@2]
+:~ s. [1@1]
+
+### OptimizationSpec-16
+{a}.
+{b}.
+:~ a. [1@1]
+
+### KaspErrorSpec-01
+kasp: grounding error: aggregate without comparison: h :- #count{X:p(X)}.
+
+### KaspErrorSpec-02
+
+
+### KaspErrorSpec-03
+kasp: grounding error: too many possible values for #sum assignment
+
+### KaspErrorSpec-04
+p(1).
+
+### KaspErrorSpec-05
+p.
+
+### CliSpec-01
+a | b.
+c :- a.
+
+### CliSpec-02
+
+
+### CliSpec-03
+
+
+### CliSpec-04
+{a}.
+{b}.
+:- not a, not b.
+:~ a. [1@1]
+:~ not b. [2@1]
+
+### CliSpec-05
+p(1).
+p(2).
+q(1).
+q(2).
+
+### CliSpec-06
+p(2).
+
+### CliSpec-07
+q(1).
+
+### CliSpec-08
+q(2).
+
+### StatisticsSpec-01
+a.
+b.
+c | d.
+
+### StatisticsSpec-02
+{s}.
+a :- s.
+b :- a.
+a :- b.
+
+### StatisticsSpec-03
+{p(1)}.
+{p(2)}.
+{p(3)}.
+{p(4)}.
+{p(5)}.
+{p(6)}.
+{p(7)}.
+{p(8)}.
+
+### StatisticsSpec-04
+{a}.
+{b}.
+:~ a. [1@1]
+:~ not b. [2@1]
+
+### ModuleSpec-01
+
+
+### ModuleSpec-02
+node(a).
+
+### ModuleSpec-03
+node(a).
+:- 1 = 1.
+
+### ModuleSpec-04
+
+
+### ModuleSpec-05
+
+
+### ModuleSpec-06
+count(0).
+
+### ModuleSpec-07
+
+
+### ModuleSpec-08
+person(bob).
+
+### SyntaxTreeSpec-01
+
+
+### SyntaxTreeSpec-02
+
+
+### SyntaxTreeSpec-03
+

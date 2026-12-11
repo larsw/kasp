@@ -1,0 +1,4305 @@
+% Grounding regression cases: each "### name" line starts a program. random.golden holds
+% the output of `kasp --ground` for each program.
+% Random non-ground programs from a seeded generator.
+
+### random-000
+% random program, seed 0
+n(1..4).
+e(1,3). e(2,1). e(2,3). e(3,2). e(3,4). e(4,4).
+s(h). s("x"). s(f(g(3,c))). s(-1). s(f(2)). s(g(2,b)).
+c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(W**2,W) :- p1(-1,2), p5("q"), W = #count{A : c(A)}, not p1(a,_).
+p1(Y,X..X) | p7(-X,X,X) :- not p4(Y,Y), n(X), e(Y,X), Z = Y..3.
+{ p2 } <= 1 :- not n(X), p6(Z,Z), X = Z\2.
+-p3(Y+1) :- Z = X, e(Y,X), W = 2..3, n(Y), c(Z), Z = 1..3.
+0 <= { p4(A,Z) : n(A), A < 3 } :- gh(Z,3), Z > 2, p5(Z+1).
+p5(1..2) | p3(X) :- p3(Y), X = Z+1, not c(X), p5(Z).
+{ p6(X,Y) } :- p1(Y,2), X = Y+1, not gh(f(1),1).
+{ p7(A,Y,W) : n(A) } :- not p5(X), #count{2 : g(Y); A,B : gh(B,A)} = W, g(Y), 2..3 = X.
+p8(1..2) | p6(X,X..Z) :- c(2), g(Z), p8(Z), 2..3 = X, W = #count{B : s(B)}.
+
+### random-001
+% random program, seed 1
+n(1..3).
+e(1,1). e(1,2). e(2,1). e(2,2). e(3,2).
+s(f(1)). s(f(g(3,c))). s(g(2,b)). s(g(1,a)). s(f(2)). s(h).
+c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(Y,W,Y) } <= 1 :- n(-1), c(Y), #min{3 : gh(-1,b)} = W.
+-p1(1..2,X) :- Y > Z-1, p1(a,X), s(f(Y)), p1(f(1),Z).
+p2 :- p0(Z,Z,Z), n(X), Y = X+X, Z < #sup, e(Z+1,2).
+p3(Z,Z..Z) :- p0(Y,-1,f(1)), p0(X,X,Z).
+
+### random-002
+% random program, seed 2
+n(1..3).
+e(1,2). e(1,3). e(3,2).
+s(g(2,b)). s(h). s(f(1)). s(-1).
+c("q"). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+0 <= { p0(A,Y) : c(A) } :- p8(X), n(Y).
+p1(Y,1..2) :- p5, c(Y), not p5.
+p2(X,X) :- X = 1..1, g(Z), a = #sum{B : g(B), not c(B)}, not p4, p7(Z,Z), c(X).
+p3(1..2) :- #count{2 : gh("q",2)} != a, p5, not n(_).
+p4 | p5 :- p1(2,Y), 3 <= #sum{A : s(A)}, p7(3,Y).
+p5 | p3(Z*2) :- X = 1..Z, p4, n(Z).
+p6(W) :- p3(f(1)), not e(_,_), W = #count{2 : g(a); A : e(A,"q")}.
+:~ n(Y), Z = 1..Y, p7(X,Y), Z = 1..4. [Y@2,Z]
+p7(1..2,Z+Y) :- n(Y), Z = 1..Y, p7(X,Y), Z = 1..4.
+0 <= { p8(A) : n(A), A < 3 } <= 1 :- g(Z), s(X), #min{2 : c(Z); B : s(B), not c(B)} <= #inf, p0(Z,Z+1).
+
+### random-003
+% random program, seed 3
+n(1..3).
+e(2,2). e(2,3). e(3,1).
+s("x"). s(h). s(-1).
+c("q"). c(b). c(f(a)). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+:- p6, p6, g(X), X = #sup.
+p0(X**2,"q",X/2) :- p6, p6, g(X), X = #sup.
+:~ n(X\2), c(f(1)), p2(0,X,X). [1@1,X]
+p1 :- n(X\2), c(f(1)), p2(0,X,X).
+p2(Y,Y,Y) :- p7(Y), Y <= Y-1.
+p3 :- p7(Z), not p8, X = 1..3, X = 2..3, 0 != #min{B : gh(B,Z)}.
+p4(Y*2) :- p8, p4(X), X = X-1, W = #sum{B : g(B); B : g(B), not c(B)}, X..3 = Y.
+p5(1..2,1..2) | p0(1..2,1..2,1..2) :- p4(2), c(-1).
+p6 :- p7(X), #count{B : g(B), not c(B), B > 1} = W, p2(X-1,Z,X+1), p2(X*2,Y,Y), not e(_,X), X != #inf.
+p7("q") :- g(X), Y = 2..3, #max{B : n(B), B > 1; A : g(A)} = W.
+{ p8 } :- p6, c(X), X >= X, p6.
+p9(Z) :- gh(X,Z), c(Z), p6, not p1.
+#show p0/3.
+
+### random-004
+% random program, seed 4
+n(1..3).
+e(1,1). e(1,3). e(2,2). e(2,3).
+s(f(1)). s(f(2)). s(h). s(f(g(3,c))).
+c(1). c(b). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X) :- X = 2..3, p0(Z), c(Z), #min{B : e(B,B), B > 1} >= 1.
+p1(X) :- e(X,X), e(Z,X), W = #min{3 : s(Z); 1 : c(2)}.
+p2(Z) :- p2(X), W = #count{B : g(B)}, p2(Z).
+p3(X) :- p2(X-1), c(X).
+
+### random-005
+% random program, seed 5
+n(1..5).
+e(1,4). e(2,1). e(3,4). e(3,5).
+s(-1). s(h). s(f(1)).
+c(a). c(b).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A,X) : n(A) } <= 1 :- not gh(X,Y), #count{B : e(B,B), not c(B); A : s(A)} >= Y, 1..X = Y, n(X).
+p1(1..2) :- not e(_,_), p1(2), p2.
+p2 :- s(Y), n(-Z), gh(Z,Y), Z = 3.
+p3(X) :- p3(X), not s(X), p2.
+-p4(Z+1,Z-1) :- gh(Y,Z), not n(Z), not #min{2 : g(Z); A : g(A)} != #sup, Z >= #inf.
+p5(X,3) :- p4(Z,Z), #max{2 : g(-1); B : g(B)} = W, p1(X-1), not c(Z), Z <= 3, s(X).
+
+### random-006
+% random program, seed 6
+n(1..5).
+e(1,1). e(2,5). e(4,3).
+s(f(g(3,c))). s(g(1,a)). s(f(1)). s(-1). s(g(2,b)).
+c(-2). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X..X) :- p0(a), p4(X,X*2,X*2), #min{A : g(A), not c(A)} != 1, p0(X).
+p1(Z*2,Z/2) :- n(Z), Z >= 3, not p3(_,Z,Z).
+0 <= { p2(A,Z) : c(A) } 2 :- X = 2..3, p4(3,Z,Z).
+p3(Z,Y,Y) :- s(g(3,X)), p4(Z,Y,Y).
+0 <= { p4(A,Y,Z) : c(A) } :- s(f(X)), Z/2 = Y, p4(X,Z,Z).
+
+### random-007
+% random program, seed 7
+n(1..4).
+e(1,1). e(2,1). e(3,1). e(4,1).
+s(-1). s(g(2,b)).
+c(b).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0 :- #count{3 : n(Z)} > Y, e(Z,Y).
+p1(Y,1..2) | p7 :- X > #sup, p9(Z,Y), p4(2,X,X).
+p2 :- e(Y,Y), Y >= 3, n(Y), not p7.
+p3(Z) :- p3(Y), p3(Y), g(Z).
+p4(Y,Y,0) | p5(Y,X,Y*2) :- not p0, p4(Y,X,X).
+1 { p5(X,2,X) } <= 1 :- p2, Z <= #sup, gh(a,Z), n(X).
+p6(Z,Z) :- p5(X,Y,Z), not g(Z), p6(X,Z), Z = #inf, n(X+X).
+p7 :- Y != Z, p4(Z,Y,Z), g(1), n(Z).
+p8(X,X) :- p8(X,Y), e(X,1), not p2, p1(Y,X).
+{ p9(A,X) : c(A) } :- #max{B : n(B), B > 1; 1 : c(2)} <= #inf, p9(1,X), p3(Z), not s(_), p6(X,Y).
+
+### random-008
+% random program, seed 8
+n(1..3).
+e(1,1). e(1,3). e(2,1). e(3,1).
+s(f(1)). s(g(2,b)). s(-1). s(f(g(3,c))). s(h).
+c(f(a)). c(b). c("q"). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(A,W,Y) : n(A), A < 3 } 2 :- e(Y,-1), e(b,Y), W = #max{B : g(B), not c(B); B : e(B,Y), B > 1}, not n(Y).
+p1(Y) :- p0(Z,Z+1,Y), Z >= Z, c(Z).
+{ p2(A,Y) : n(A), A < 3 } :- not e(Z,X), e(Z,Z), g(Y), Y != #sup, p2(Z,Z), X = 1..Y.
+p3(Z,X) | p1(Z) :- p3(Z,X).
+
+### random-009
+% random program, seed 9
+n(1..4).
+e(1,3). e(2,2). e(3,1). e(3,3). e(4,1). e(4,2). e(4,4).
+s(g(1,a)). s(f(2)). s(f(1)).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2) :- p0(b), not n(_).
+{ p1(A,X) : c(A) } 2 :- not c(_), c(Z), X = 2..3, #sum{A : n(A)} < 0, Z != 2.
+:~ X > X, c(X), not #max{A : gh(X,A); B : g(B), not c(B)} < #inf, p0(X). [2@1]
+p2(X,X,a) :- X > X, c(X), not #max{A : gh(X,A); B : g(B), not c(B)} < #inf, p0(X).
+1 { p3 } :- s(-1), g(Z).
+:- X <= X+1, g(X), not p2(X,X,X).
+p4(X) :- X <= X+1, g(X), not p2(X,X,X).
+#show p0/1.
+
+### random-010
+% random program, seed 10
+n(1..5).
+e(2,4). e(4,4). e(5,1).
+s(h). s(f(g(3,c))). s(f(2)). s(f(1)). s(g(2,b)).
+c(a). c(b). c(1).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(3) | p2(W,W) :- not g(X), X = 1..2, W = #max{B : gh(B,X); B : c(B)}, p4(X).
+0 <= { p1(A) : c(A) } <= 1 :- p3(Y,Z), p0(X), W = 2..3, not gh(Y,X).
+p2(Y..Y,Y) :- s(Y).
+p3(Y,Y+1) :- e(0,Y), p2(Z,Y), not p3(Y,_).
+p4(X) :- c(Y), e(X,Y), c(Y).
+p5(1..2,1..2,1..2) :- p0("q"), not p0(_).
+
+### random-011
+% random program, seed 11
+n(1..4).
+e(1,1). e(1,4). e(2,2). e(3,2). e(4,2). e(4,4).
+s(g(1,a)). s(h). s(f(1)). s(-1). s(f(g(3,c))). s(g(2,b)).
+c(b).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X+1,X+1) :- Z = X+Y, g(2), c(Y), not p0(b,Z), g(X).
+{ p1(A) : n(A), A < 3 } <= 1 :- not g(X), Y = 2..3, s(Z), X != X, s(X), #sum{B : gh(B,B), B > 1} = W.
+{ p2(A,Y) : n(A), A < 3 } :- 1..Y = X, not g(X), p0(Y,Z), p2(Z,1), #sup = #sum{A : gh(A,A); A : g(A)}.
+-p3(1..2,1..2) :- p2(3,_), gh(b,1).
+#show p0/2.
+
+### random-012
+% random program, seed 12
+n(1..4).
+e(2,1). e(3,2). e(3,4). e(4,1).
+s(g(1,a)). s(g(2,b)). s("x"). s(f(2)). s(f(g(3,c))). s(f(1)).
+c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,Z,Y) :- 2 < #sum{A,B : gh(A,B), not c(A), A > 1; A : g(A), A > 1}, p0(Y,-1,Z), p0(Z\2,Y,Y), not gh(b,_), Y = 1..3.
+p1(Y,Y) | p2 :- p6(Y,a), #min{B : e(B,B), not c(B); A : s(A), not c(A)} = Y, p8, Y < 2.
+:- Z < Y\2, not s(Y), p0(Z,2,Y).
+p2 :- Z < Y\2, not s(Y), p0(Z,2,Y).
+p3 :- W = #min{1 : c(2); 2 : g(Z)}, c(Y), X = 2..3, Z >= Y, c(Z), p1(Z,Z), Y = 1..4.
+-p4 :- Y = 1..3, p7(Y), not p5(Y,"q",Y).
+p5(Z,Y,1..2) :- p5(Z,Y,Z), g(Z).
+p6(-X,"q") :- #count{A,B : gh(B,A); B : g(B)} = W, p6(1,X), p2, p7(2), X <= 3.
+1 { p7(Y) } :- p2, #sum{2 : e(Y,"q"); A : gh(Y,A), not c(A)} = W, p7(X), X < X/2, 2..3 = Y.
+p8 :- #min{B : gh(B,f(1)), B > 1; 3 : g(a)} > #inf, gh(Z,Y), X = 1..Y.
+#show p0/3.
+
+### random-013
+% random program, seed 13
+n(1..4).
+e(1,2). e(2,2). e(3,1).
+s(g(1,a)). s(-1). s(f(g(3,c))). s(h). s(f(1)).
+c(b). c(a). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2) :- p4(Z,0), g(Y), p0(Y), not #sum{B : gh(B,Z)} <= 0.
+p1(Y..Z) | p8(Y..Y,Z,Z) :- Y != #inf, not p3(Y), p0(Z), g(Y).
+p2(Z) :- 1 < #sum{B : g(B); B : g(B)}, n(Z), s(1), not e(Z,_).
+:~ #sum{1 : g(Y)} < 0, p7(Y,1), p3(X), 1..X = Z, not p5(Y,1), c(Y+1). [Z@2]
+p3(3) :- #sum{1 : g(Y)} < 0, p7(Y,1), p3(X), 1..X = Z, not p5(Y,1), c(Y+1).
+p4(X,X) :- p4(a,b), Z = 2..3, p4(Y,X), Y < a, gh(Y,1).
+p5(W,X) :- W = 2..3, p5(X,0), Y = 1..1, e(Y,Z), Z = Z.
+p6("q",X) :- p5(Z,X), p2(X), X = #inf, not p9(-1).
+:~ Z != 3, p7(Z,Y), Z-1 = W, p9(X). [X@1]
+p7(X,-Z) :- Z != 3, p7(Z,Y), Z-1 = W, p9(X).
+p8(X,Z,Y) | p2(Y) :- p7(Z,Y), Y+1 = X, W = #max{B : e(B,B), not c(B); A,B : gh(B,A)}, not p1(_), p8(Z,Z,Z).
+p9(Y) :- Y = 2..3, Z >= 3, p0(X), p9(Z), p7(X,Z).
+
+### random-014
+% random program, seed 14
+n(1..3).
+e(2,2). e(2,3). e(3,1). e(3,2). e(3,3).
+s(-1). s("x"). s(f(1)). s(g(1,a)). s(f(2)).
+c(1). c(-2). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- e(Y,Y), Y\2 = X, #sum{A : g(A), not c(A); A : g(A), not c(A)} >= 1.
+p1(X*2,Y..Z) :- p1(Y,X), not p2(Y,X,Y), p1(Z,Y), Y = #sup, W = #count{2 : g(a); B : c(B)}.
+p2(-1,X..Y,X..X) :- not s(X), p1(Y,Y), c(Y), not #sum{3 : n(X)} = Y, X = Y*2, Y < Y.
+:~ p3(X,f(1),Y), c(Z), p1(Y,Y), #min{1 : g(2)} < Z, W = 2..3. [W@2]
+p3(W,X+1,W..X) :- p3(X,f(1),Y), c(Z), p1(Y,Y), #min{1 : g(2)} < Z, W = 2..3.
+1 { p4(Z+1) } <= 1 :- not p5(Z), p1(Z,f(1)).
+p5(1..2) :- p4(2), not p3(_,_,2).
+
+### random-015
+% random program, seed 15
+n(1..3).
+e(1,1). e(3,3).
+s(g(1,a)). s(-1).
+c(b). c(a). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y) :- p1(0,1), X = 2..3, p2(0), e(Y,"q"), Y != #sup.
+p1(Y..Y,Y) :- p1(X,2), Y = X\2, Y = 1..2, p8(2), X < X.
+:- g(X), p1(b,Z), p8(X).
+p2(X) :- g(X), p1(b,Z), p8(X).
+:~ not p2(Z), p3(a), p0(X), e(Z,X). [2@2,Z]
+p3(Z) :- not p2(Z), p3(a), p0(X), e(Z,X).
+p4(X) :- p6(Z), not s(_), X = 2..3.
+1 { p5(Z+1) } <= 1 :- s(Z), Z = Z, s(1), p4(Z).
+:- not s(2), p6(Y), gh(X,3).
+p6(Y+1) :- not s(2), p6(Y), gh(X,3).
+p7(W) :- Y > Y\2, #max{A,B : gh(B,A); A : c(A), not c(A)} = W, p8(X), p1(X,Y).
+-p8(b) :- X < X-1, Y = Z..3, p8(Z), p8(X).
+#show p0/1.
+
+### random-016
+% random program, seed 16
+n(1..4).
+e(1,3). e(2,2). e(4,1). e(4,2). e(4,3).
+s(f(g(3,c))). s("x"). s(f(2)). s(h).
+c(a). c(b). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y,Y*2) :- g(Y), not n(Y), Y = #inf.
+p1(1..2,1..2) :- n(0), not n(_), p1(1,a).
+:- c(X), X = X, not g(X), not #sum{A : e(X,A)} < #inf.
+p2(X,X..X) :- c(X), X = X, not g(X), not #sum{A : e(X,A)} < #inf.
+p3(Y,X,X) :- p0(Y,X), #max{A,B : gh(B,A)} = X, e(Y,X), p0(Z,X).
+
+### random-017
+% random program, seed 17
+n(1..5).
+e(1,1). e(2,4). e(3,2). e(3,3). e(4,3). e(5,3).
+s(f(g(3,c))). s("x"). s(-1). s(g(2,b)). s(f(2)). s(g(1,a)).
+c(b).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+0 <= { p0(X) } <= 1 :- #sum{1 : g(a); A : g(A)} >= #inf, p1(Y,a), n(Y+1), p1(Y+1,X).
+p1(X,Y) | p2 :- Y = 2..3, p3(3,X,Z), Z != #max{A : c(A)}, g(X+1), not p0(Y), p1(Z*2,Z).
+p2 :- Z < Z-1, p1(Y,Y), X = Z+1, p3(Z,-1,Y).
+p3(X,2,Z) :- Z = 1..1, Z > a, p3(X,X,Z).
+p4(Z,Z,b) | p1(Y,Y) :- not p0(Z), e(Y,Z).
+p5 :- not e(b,X), X = Z*2, p0(Z).
+p6(Y) :- s(g(-1,W)), e("q",Y), not p4(Y,W,Y), Y <= 2.
+#show p0/1.
+
+### random-018
+% random program, seed 18
+n(1..3).
+e(1,2). e(2,1). e(3,2).
+s(g(1,a)). s(g(2,b)). s("x"). s(-1). s(f(g(3,c))).
+c(1). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z) | p4(Z,Z..Z,X) :- Z = a, not p5(X), p4(Z,X,Y), #sum{B : s(B), not c(B); B : e(1,B)} < X.
+p1(Y..Y) :- e(Y,Z), p0(Z), p3(-1).
+:~ s(f(X)), p0(Y+1), g(Y). [Y@1]
+p2(2) :- s(f(X)), p0(Y+1), g(Y).
+p3(-Y) :- X = 2..3, p3(Y\2), Y < 2, X = 1..4, p3(Y), p5(Y/0).
+{ p4(A,Z,W) : n(A), A < 3 } :- n("q"), p4(Z,X,X), W = #max{A : n(A), not c(A), A > 1; B : gh(Z,B)}.
+p5(Z) :- X = 1..Z, g(Z).
+
+### random-019
+% random program, seed 19
+n(1..5).
+e(4,3). e(5,1). e(5,2).
+s(h). s("x"). s(f(2)). s(-1). s(g(1,a)). s(f(1)).
+c("q"). c(1). c(f(a)).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:- p0, p1(3,_), e(Z,Y), not p4.
+p0 :- p0, p1(3,_), e(Z,Y), not p4.
+p1(X\2,Y) :- n(X), not #sum{A : g(A); B : n(B), not c(B), B > 1} < X, p4, X > 2, e(Y,3).
+-p2(Z,Z) :- g(Z), X = Z..3, not #min{B : gh(1,B), B > 1; B : e(B,Z), B > 1} = #sup.
+p3(X) :- W = #max{1 : gh(X,Y)}, p3(Z), not p7(X,_), p5(X), p3(X), Y = X..3.
+1 { p4 } :- p3(Y), not p0, X <= X+1, p2(1,X).
+p5(X) :- not e(X,X), X >= X+1, p5(X), s(b).
+:~ Z > #sup, X = 2..3, p3(Z), not #max{B : s(B), not c(B)} > 3. [2@1,X]
+p6 :- Z > #sup, X = 2..3, p3(Z), not #max{B : s(B), not c(B)} > 3.
+p7(b,Z) :- Z < Z\2, n(Y), p4, p7(Z,-Y).
+
+### random-020
+% random program, seed 20
+n(1..5).
+e(2,1). e(3,1). e(3,5). e(4,4).
+s(f(2)). s("x").
+c("q"). c(f(a)). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X) :- e(Z,Z), not p4(Z), p0(X), Z = 1..3, X < Z.
+p1(X,X,X) :- not p2(X,Z,_), p0(Z), X = Y..3, Z = 3, c(Z**2), p1(Z,Y,Z).
+0 <= { p2(A,Y,X) : n(A), A < 3 } <= 1 :- not e(X,X), g(Z), p2(Z,b,0), e(Z,X), X..3 = Y.
+p3(Y) :- p1(Y,Z,X), p3(Z).
+p4(X*2) :- p4(X), p0(X*2).
+p5(Z,Y) :- W = #count{A : s(A)}, gh(Z,Z), p4(Y), not p2(_,"q",Y).
+:- p5(X,2), Y = 1..1, Y <= 2, p2(Y,Z,X).
+p6 :- p5(X,2), Y = 1..1, Y <= 2, p2(Y,Z,X).
+#show p0/1.
+
+### random-021
+% random program, seed 21
+n(1..3).
+e(1,3). e(2,1). e(2,3). e(3,1). e(3,2).
+s(f(1)). s(g(1,a)).
+c(a). c(b). c(f(a)). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+0 <= { p0(A,X,Y) : n(A) } :- X <= #sup, n(X), p8(X,X,X), not p5(-1), X..3 = Y.
+p1(1..2,X) :- W = #count{A : gh(A,1), not c(A), A > 1; 1 : g(Y)}, p5(Y), p1(2,X), p1(Y-1,Z).
+p2(W,W) :- not p7(Z,Z), W = #count{2 : s(1); B : g(B)}, p2(Z,X).
+:- p3(Y,f(1)), gh(Z,X), e(X,Z), 2..3 = W, Z = a, W != #sum{B : gh(a,B), not c(B), B > 1}, W = 1..3.
+p3(W,Z) :- p3(Y,f(1)), gh(Z,X), e(X,Z), 2..3 = W, Z = a, W != #sum{B : gh(a,B), not c(B), B > 1}, W = 1..3.
+p4 :- Z = Y..3, W = #max{A,B : e(A,B)}, p1(Y,X), not p6(1,X), X > #inf.
+p5(X) :- p5(X).
+p6(X,1..2) :- p6(X,3), X > 3, e(X+1,X), p2(X,X).
+p7(Y,X) :- Z != Z*2, Y = X-1, p7(Z,X), not p0(Y,X,Y).
+p8(Y,W,f(1)) | p5(X/0) :- W = 2..3, p8(Y,-Z,Z), Z > 3, p8(X,Z,Z), c(a).
+{ p9 } :- p5(X), #sum{B : s(B), not c(B); B : n(B), not c(B)} = W.
+
+### random-022
+% random program, seed 22
+n(1..3).
+e(1,3). e(2,1). e(3,1). e(3,3).
+s(f(2)). s("x"). s(g(1,a)). s(f(1)).
+c(f(a)). c(b). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X-1) :- p3(f(1),Y), X = Y..3, not p2(b).
+p1(X) :- not p0(Y), Z >= 3, p0(Z), Y = X*2, p2(X).
+-p2(X) :- not p3(Y,X), p2(X), Z = X..3, p2(f(1)), p3(X/0,Y).
+p3(Z,Y) :- p1(Z), Z < Z+1, #count{B : gh(X,B), not c(B)} = 0, p3(Y,X), not p1(_), X = 1..3, p3(Z+1,Z).
+
+### random-023
+% random program, seed 23
+n(1..4).
+e(1,3). e(3,2). e(4,4).
+s(h). s(g(2,b)). s(f(1)).
+c(f(a)). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z+1,W,3) :- W = #sum{A : g(A), not c(A); 3 : g(2)}, gh(Y,Z), c(Y), X = 2..3.
+p1(Y,Y+Z) :- X >= X, p1(X,X), Z = 1..Y, n(Y).
+{ p2(Y\2,-1) } 2 :- p0(Z,X,Z), p0(X,Y+1,Z), not gh(X,_), p2(1,Y).
+:- Z >= #sup, e(b,Z), p1(Y,Z/2).
+p3 :- Z >= #sup, e(b,Z), p1(Y,Z/2).
+p4(Y,Y) :- Y < Y, p2(2,Y).
+
+### random-024
+% random program, seed 24
+n(1..5).
+e(1,2). e(2,2). e(3,1). e(4,4). e(5,2).
+s(f(1)). s(h).
+c("q"). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+1 { p0 } 2 :- not c(_), p0.
+:- Y = Z..3, Z = Z, p2(X), p9(Z,X\2), g(X).
+p1(Y*2,X+1,Y) :- Y = Z..3, Z = Z, p2(X), p9(Z,X\2), g(X).
+-p2(W) :- not p8, p9(X,Y), p2(Z), W = 2..3.
+p3(Y,X) :- Y = X**2, p1(1,3,X), not p10(Y,Y,Y), X < X.
+:~ g(Z), X = Z..3, Y <= Z, p8, p1(Y,f(1),Z/2). [Z@2,X]
+p4(Y) :- g(Z), X = Z..3, Y <= Z, p8, p1(Y,f(1),Z/2).
+p5(1,Z,Y) | p3(b,Y) :- s(f(g(Y,X))), p5(X,Z,Y), #sum{1 : n(2); 1 : g(Y)} < #sup, not p5(Z,2,3).
+:~ not p0, p10(0,Y,X), X != Y\2, p2(Z), p5(Z,Z,X). [Y@1,Y]
+p6(Z) :- not p0, p10(0,Y,X), X != Y\2, p2(Z), p5(Z,Z,X).
+p7(Z) :- g(Y), p3(1,Z+Y), p1(Z,Y,Y), not p6(3).
+1 { p8 } 2 :- not gh(Y,X), g(Y), p10(Z,Y,X), Z <= #sup.
+p9(Y,Y) :- not c(3), p4(1), p7(Y), g(b), #min{A : n(A)} != 1.
+p10(Z,X,X) :- not #max{B : g(B), B > 1; 1 : g(2)} < a, p9(Z,b), X = 1..Z, not p9(a,X).
+
+### random-025
+% random program, seed 25
+n(1..4).
+e(2,3). e(3,1). e(4,1).
+s(-1). s(f(1)). s(h). s("x").
+c(f(a)). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,X) :- c(Y), p0(X,X), Z = 2..3, not p7(2,Y).
+1 { p1(A,X) : c(A) } 2 :- p1(3,X).
+p2(Y..Y,X) :- X < Y\2, W = 1..X, p7(X\2,Z), Z = 1..2, p1(Y,X), 2 != #count{1 : c("q")}.
+p3 :- W = X/2, p7(Y,Z), s(g(X,Z)), X <= Y.
+p4(Z,Z,Z) :- Z < Z/2, e(Z,Z).
+p5(Y..W,1..2,X*2) :- Y >= X+1, W = #sum{A,B : gh(B,A)}, not s(X), p5(1,X,Y).
+p6 :- Y < Y, X = Y\2, not s(_), g(Y), p1(Y,Y+1).
+p7(1..2,Z) :- p7(Z,Y), p8(Z,Y+1), gh(2,Y).
+:~ p0(Y,Y), p6, not e(_,_), p8(Z,Z). [Z@1]
+p8(Y,Z) :- p0(Y,Y), p6, not e(_,_), p8(Z,Z).
+
+### random-026
+% random program, seed 26
+n(1..5).
+e(1,2). e(2,4). e(4,1). e(5,5).
+s(g(1,a)). s(f(g(3,c))). s(g(2,b)). s(f(2)). s(-1). s("x").
+c(-2). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A), A < 3 } 2 :- e(Z,Y), Y >= Y+1, Y+1 = X, not n(0), p4(Y,Z), p0(-1).
+0 <= { p1(A) : c(A) } 2 :- s(f(1)), p4(Y,X), p5(-X), Z = Y+1.
+p2(Y,X) :- p2(b,Y), not n(X), p2(X,1), W = #sum{A : g(A)}, p4(X,Y), Z = Y*2, X >= X.
+p3(X,Y/2) :- Y <= a, p4(Y**2,X), Y = 1..2, n(Y), p2(Y,Y), #count{3 : n("q")} <= 1.
+p4(Y/0,X) :- p4(Z,Y), e(Y,X).
+p5(Z) | p0(Z) :- p5(Z).
+
+### random-027
+% random program, seed 27
+n(1..5).
+e(1,3). e(2,1). e(3,3). e(4,2). e(5,3).
+s(g(2,b)). s("x"). s(f(1)).
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(X,X,Z) | p0(1..2,Y,Y) :- Z <= a, p0(Z,Z/0,X), not gh(1,X), p1(3,"q"), 1 > #max{A : gh(A,A)}, Y = Z**2, p1(Z,Z).
+:- gh(X,X), not p1(X,"q"), X <= X+1, n(X), X = 1..2, #sum{2 : n(2); A,B : e(B,A), not c(A)} = W, p3.
+p1(X,W) :- gh(X,X), not p1(X,"q"), X <= X+1, n(X), X = 1..2, #sum{2 : n(2); A,B : e(B,A), not c(A)} = W, p3.
+:~ p2(Y), X <= Y*2, X\2 = Z, gh(X,Y). [Z@2,Z]
+p2(2) :- p2(Y), X <= Y*2, X\2 = Z, gh(X,Y).
+p3 | p1(W,W+Y) :- Z > 3, c(X), Y*2 = W, not #count{1 : c(W); 3 : g(Z)} = 2, gh(Y,Z).
+
+### random-028
+% random program, seed 28
+n(1..3).
+e(1,1). e(3,1). e(3,2). e(3,3).
+s(g(2,b)). s(f(2)). s(-1). s("x"). s(f(g(3,c))).
+c(f(a)). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(1..2) } :- not p7(_), p0(Z), p2, p0(2).
+-p1 :- X = 2..3, p3(Y,1), Y > #sup.
+:~ p7(Z), n(X), X <= a, 1..Z = Y. [1@2,Y]
+p2 :- p7(Z), n(X), X <= a, 1..Z = Y.
+p3(Y,X) :- g(X), Z >= Z+1, #count{B : e(B,B)} = W, s(f(g(a,Z))), c(Y).
+p4(Y) :- p9(Y,Z), gh(Y,-1), Z >= X\2, gh(X,Y).
+p5(Y,b,Z-1) | p1 :- e(Y,Z), Z = 1..3, not p1, X = 2..3.
+p6(W) :- X != #sup, c(X), #max{A : g(A), not c(A); A : g(A), not c(A)} = W.
+p7(Y) :- Y < Y**2, Y <= #max{1 : g(Y); A : gh(A,X)}, p7(Y), X = Y**2.
+p8(Z,Y..Y) :- n(Z), gh(X,"q"), p3(Y,X).
+p9(W,2) :- W = #max{3 : g(f(1)); 2 : g(1)}, s(f(Z)).
+#show p0/1.
+
+### random-029
+% random program, seed 29
+n(1..5).
+e(1,5). e(3,5). e(5,3).
+s(-1). s(g(2,b)). s(f(1)). s(f(g(3,c))).
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- p0.
+p1(Z..Y,Z) :- p1(Z,Y), p2(0).
+p2(X) :- g(Z), p4(Y,X), Y >= X*2.
+p3(Y,X**2) | p4(X,X) :- Y < Y*2, X = 1..Y, p2(Y).
+p4(Z,Y) | p7(0) :- gh(Y,Z), n("q").
+p5(Y,Y) :- p4(Y,Y), Y <= #sup, not p8(Y,Y).
+p6(X..X,Y,Y) :- s(g(X,Y)), p4(Y-1,Y), X < Y+1, not c(_), p6(Y/0,X,X).
+:~ p7(X), X = #inf, p7(X), p1(X,X/0), not e(_,X), a = #max{A : s(A), not c(A); B : n(B), not c(B), B > 1}. [1@1,X]
+p7(X) :- p7(X), X = #inf, p7(X), p1(X,X/0), not e(_,X), a = #max{A : s(A), not c(A); B : n(B), not c(B), B > 1}.
+p8(W,2) :- Z = 3, p6(Z,Z,_), W = #sum{A : n(A)}.
+
+### random-030
+% random program, seed 30
+n(1..5).
+e(2,1). e(3,1). e(4,4). e(5,1). e(5,2).
+s(f(1)). s(h). s(f(2)). s("x"). s(-1).
+c(f(a)). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(0,1..2) :- g(Y), p0(-1,Z), p8(Y*2,Z).
+p1 :- p8("q",X), p7(X), not p6(_,_,X), X >= X*2.
+p2(Z,Y) | p2(Z,Y-1) :- not #max{B : g(B)} > #sup, not n(Z), p2(Z,Y), Z != #sup, p2(Y,Z).
+1 { p3 } :- s("q").
+p4(Y) :- p4(X), p4(Z), gh(Y,X).
+p5(Z+1,Y) | p5(1..2,Y) :- Z >= #sup, p3, not e(Y,Z), e(Z,0), p5(Z,Y).
+-p6(2,W,1..2) :- W = Y..3, gh(Z,Z), p6(X,X,Y), p6(Y+1,Z,X), not n(Z).
+:- Z > 3, not c(Z), n(Z).
+p7(Z) :- Z > 3, not c(Z), n(Z).
+p8(Z,Y) :- 3 != #max{B : gh(f(1),B), not c(B); A : g(A), not c(A)}, p2(Z,Z), not p1, p2(X,Y).
+
+### random-031
+% random program, seed 31
+n(1..3).
+e(1,1). e(1,2). e(1,3).
+s(f(1)). s(f(2)).
+c(f(a)). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y/2) | p0(X) :- Z >= #sup, not gh(Z,0), gh(Y,Z), W = #min{B : gh(B,Y); 3 : e(Y,-1)}, n(X).
+p1 | p0(1..2) :- p1, 3 != #count{A : c(A)}, not n(_).
+{ p2 } <= 1 :- g(X), s(X), X >= a.
+p3 :- p2, p5(X), not p0(X), #count{B : c(B); A : g(A)} < 0, g(X).
+:~ p4(X,Y), X > Y. [1@2]
+p4(X,Y) :- p4(X,Y), X > Y.
+{ p5(A) : n(A) } :- not p3, #min{B : c(B)} > #inf, n(X).
+-p6(1..2) :- p0(-1), not c(_).
+#show p0/1.
+
+### random-032
+% random program, seed 32
+n(1..3).
+e(1,2). e(2,1). e(3,1).
+s(f(g(3,c))). s(h).
+c(a). c(f(a)). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y+1,X) | p0(Y*2,Y) :- g(X), X != 2, Y = 1..X.
+:~ s(f(Z)), Z > Z. [1@1,Z]
+p1(Z) :- s(f(Z)), Z > Z.
+0 <= { p2(0,Z) } :- not n(Z), p0(Z,Z).
+p3 :- Y < Y**2, g(1), s(Y).
+
+### random-033
+% random program, seed 33
+n(1..5).
+e(2,3). e(4,5). e(5,2). e(5,5).
+s("x"). s(g(2,b)). s(g(1,a)). s(f(1)).
+c("q"). c(1). c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y..Y) :- Y > 3, p0(Y).
+p1(Y) :- p5, p2(Y,Y), Y = 1..4.
+p2(Z,X) :- p3(Y,Z,0), 2..3 = X, p2(Z+1,a), gh(Z,Z).
+1 { p3(A,Z,Z) : c(A) } :- #sum{2 : n(3); 3 : c(Z)} > Z, p0(Z).
+-p4(X) :- p4(Y), p0(Y+1), Y = Y+1, p7(Y), X = Y..3.
+p5 :- s(Y), not p9(Y), p4(Y*2).
+p6 :- Y <= Y+1, p8(Y), p7(0), W = #sum{1 : s(b)}.
+p7(Z) :- Z < a, Z = 1..3, #max{B : c(B)} = W, p7(1), p9(Z).
+p8(Z) :- not #count{A : s(A); A : gh(A,"q"), not c(A)} != #inf, p7(Z+1), Y = 1..Z, p2(Z,1), X < 3, not gh(Y,Y), p8(X).
+{ p9(X) } <= 1 :- p9(X), p9(3).
+
+### random-034
+% random program, seed 34
+n(1..5).
+e(1,4). e(2,1). e(3,3). e(4,3). e(5,1).
+s(g(1,a)). s(f(1)).
+c(1). c(f(a)). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0 :- p0, #min{A : c(A)} = W.
+p1(Y) :- p3(Y,Y,1), not e(Y,Y).
+p2(X) :- p2(X), p0.
+-p3(Y,1..2,Y) :- s(Y), Y = Y*2, X = 1..Y, not #sum{1 : g(3); B : s(B)} >= Y.
+-p4(Z,W) :- c(Y), not e(_,Z), #min{B : gh(B,Z), B > 1} = W, p4(Z,Z).
+
+### random-035
+% random program, seed 35
+n(1..5).
+e(2,3). e(4,3). e(5,1). e(5,3).
+s(f(2)). s(g(1,a)). s(f(1)). s(h).
+c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(W) :- s(f(g(0,W))), W != Y*2, s(Y).
+0 <= { p1 } 2 :- p8(_), p7(X), Y = 2..3.
+:~ e(Y,Z), p2(Z), p6. [Y@2]
+p2(Y) :- e(Y,Z), p2(Z), p6.
+0 <= { p3(A,Y,Y) : n(A), A < 3 } :- gh(Z,Y), p6.
+1 { p4(A,Y) : c(A) } :- Y != 2, p5, p2(Y).
+-p5 :- Z = 1..1, not p2(Z), s(2), e(Z,X), #min{A,B : gh(B,A); A : e(A,1), not c(A)} > 1, Y = 2..3, p7(X).
+p6 :- Y = 1..Z, #max{2 : g(Y)} = W, p6, s(g(X,Z)).
+{ p7(A) : c(A) } :- not c(_), p6, 2 > #max{A : s(A); A : g(A), A > 1}.
+p8(Y) :- p8(X), Y = X-1, X <= X-1.
+
+### random-036
+% random program, seed 36
+n(1..4).
+e(1,1). e(1,3). e(2,2).
+s(-1). s(g(1,a)). s(h). s("x").
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+:- p9(3), not p6(0,_).
+p0(1..2) :- p9(3), not p6(0,_).
+p1(X,Z) :- p3(Z+1,X), p2(Z), not #max{B : gh(B,B), not c(B); 3 : gh(3,3)} > #inf.
+:~ p2(Y), Y < Y/2, a >= #sum{A : e(Y,A); B : s(B), not c(B)}. [Y@1,Y]
+p2("q") :- p2(Y), Y < Y/2, a >= #sum{A : e(Y,A); B : s(B), not c(B)}.
+:- W = 2..3, not p7(W,X), p3(Y,Z), gh(Z,X), g(Y).
+p3(X,0) :- W = 2..3, not p7(W,X), p3(Y,Z), gh(Z,X), g(Y).
+p4(X) :- p6(X,Z), Y = X..3, not s(Z).
+1 { p5 } :- Z < Z-1, p0(Z), not s(Z), p4(Z), c(Y).
+:~ p8(X,X,Y). [X@1,Y]
+p6(X,Y-1) :- p8(X,X,Y).
+p7(Z,a) :- not #sum{B : n(B), not c(B); A : s(A)} = 3, p7(X,X), Z = Y-1, Y = a, p7(Y,X).
+p8(Z,Z,Z+1) :- p8(Z,Z,a), Z != Z*2.
+p9(Y+X) :- p9(Y/0), Y != 3, gh(-1,Y), not p8(Y,Y,_), p9(X).
+
+### random-037
+% random program, seed 37
+n(1..5).
+e(1,5). e(3,4). e(4,4). e(4,5). e(5,1).
+s(f(1)). s("x"). s(g(2,b)).
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(W,X..X) :- X != #sup, not p3(_,Z,_), #sum{A : s(A), A > 1; A : n(A), not c(A)} = W, p0(Z,X).
+p1(Z,Z) | p0("q",1..2) :- 3 = #sum{A,B : gh(A,B), not c(A); B : gh(0,B), B > 1}, Z = 1..1, gh(Z,Z).
+:~ p5(Z,X), Z = 1..1. [X@1]
+p2(X+1) :- p5(Z,X), Z = 1..1.
+p3(X,X,X) :- not p1(X,X), p4(2,X,X), X = 1..3, X < X-1.
+p4(Y*2,Z,"q") :- #min{2 : g(Y); B : g(B)} != 1, Y <= Z+Y, p4(1,Y,Z).
+p5(X/0,Y) :- p5(1,"q"), Y = X..3, p8(Z,X).
+p6 :- not p9(-1), p4(f(1),Z,2), X = Z*2, W = #count{1 : g(X)}.
+p7(X,Y+Z) :- g(1), e(a,X), Y = Z..3, p4(Z,Z,Z).
+p8(X*2,Z) :- p8(Z,Z), not p4(_,a,X), p8(0,X), p8(Y,X), #max{B : n(B), not c(B); A : g(A), A > 1} <= #inf.
+p9(Z) | p3(Y,1,Z) :- W = #min{B : gh(B,Z)}, not p9(Y), gh(Y,Z).
+
+### random-038
+% random program, seed 38
+n(1..5).
+e(1,3). e(1,5). e(2,5). e(3,3). e(4,1). e(4,3).
+s(f(g(3,c))). s(h). s("x"). s(g(1,a)).
+c(f(a)). c("q"). c(b). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+1 { p0(A) : n(A) } :- not p2(Y,_), Y >= 2, p0(Y), W = #min{A : c(A)}.
+p1(X,-X) :- not p10(f(1),_), p1(X,X).
+p2(f(1),Z) :- not p9(Z,Z,Z), s(Z), p0(Z), p3(Z).
+p3("q") :- p3(X), not p7(Y,Z,_), Y = 2..3, p0(Z).
+p4 :- not p1(X,3), X <= 3, p2(X,0), p3(X), X/0 = Y.
+p5(W/2,X) :- W = #min{B : e(Y,B), not c(B)}, Y = X/2, p10(X,-1).
+p6(X..Z) :- Z..3 = X, Z > Z/0, not g(_), p6(Z), p3(1).
+p7(Z*2,W,Z) :- p7(Z,X\2,X), 2..3 = W, Z = X/2, p7(1,Y,X).
+p8(Z/2,1..2) :- not p3(Z), p5("q",Z), p8(3,Z).
+p9(X,X/0,Y+1) :- p9(X,Z,X), p1(Y,Y).
+p10(Z*2,Z) :- g(Z), p8(Z,0).
+
+### random-039
+% random program, seed 39
+n(1..3).
+e(1,1). e(2,1). e(2,3). e(3,1). e(3,2).
+s(g(1,a)). s(-1). s(f(1)). s("x").
+c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+0 <= { p0(A) : n(A) } <= 1 :- not p5(Z,Z), p4("q",Z), p9.
+{ p1(A,Y) : n(A), A < 3 } :- n(Z), s(Y), Y <= #sup, g(Y+1), not s(_).
+p2 | p7(X) :- p4(X,1), not p0(X), #count{A : gh(A,A), not c(A), A > 1} <= #sup, c(Y).
+:~ not p9, p1(Z,f(1)), Z = Z, s(_). [1@1,Z]
+p3(1..2,Z\2) :- not p9, p1(Z,f(1)), Z = Z, s(_).
+p4(1..2,1..2) | p0(1..2) :- #max{2 : gh(X,3)} = W, X < X\2, not n(f(1)), p3(-1,X).
+1 { p5(A,Z) : c(A) } <= 1 :- p5(Y,0), Z = X*2, #sum{1 : gh(3,Y); B : gh(Y,B)} < a, p5(Y,X).
+:~ not e(a,_), p0(-1). [1@2]
+p6(0) :- not e(a,_), p0(-1).
+p7(2) :- #count{A,B : gh(B,A)} = #sup, p7(Y), e(Y,X), p7(X+1).
+{ p8(A,Z,Z) : n(A), A < 3 } 2 :- p5(Z,Z), p2, Z <= Z.
+p9 :- s(Z), p8(Z,-1,X), p0(X), not p4(X,X).
+
+### random-040
+% random program, seed 40
+n(1..4).
+e(1,2). e(2,3). e(3,2). e(3,4). e(4,1).
+s(f(g(3,c))). s(f(1)). s(g(1,a)).
+c(b). c(f(a)). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+0 <= { p0(A,Z,Y) : n(A), A < 3 } :- not p8(Z), Y <= Y, p1(Y), p0(Z,Y,X).
+p1(Y*2) :- Y = X..3, Y = 1..1, p0(X,0,_), e(X,X), p5("q").
+p2(Y) :- Y = 1..3, Y < #count{A : n(A), not c(A), A > 1; B : n(B)}, Y = Y*2, p2(Y).
+p3(Y,Y,Y) :- not p7(Y,b), not #sum{1 : n(Y)} < #sup, p1(Y).
+p4(Z) :- c(Z), p4(Y).
+-p5(X) :- p3(X,X,X), X <= X-1.
+p6(Z+Z) :- p0(Z,Y,Z), p6(Z), Z <= #inf.
+p7(Y,Y) | p2(Z) :- p1(Z), p7(Y,3), c(Y).
+p8(X) :- c(Z), not p1(Y), gh(Z,Y), p8(X).
+
+### random-041
+% random program, seed 41
+n(1..4).
+e(1,2). e(1,4). e(2,2). e(3,4). e(4,3).
+s(g(1,a)). s(f(g(3,c))). s("x").
+c(1). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+-p0(X) :- p3(Z-1), not e(Z,Z), p0(Z), Z < #inf, gh(X,X).
+p1 :- 2..3 = Z, s(X), p3(X), c(Y).
+p2(W,W) | p4(X,X,2) :- not p0(_), c(X), W = #max{2 : g(X)}.
+p3(1..2) :- not p1, p3(1), s(f(2)).
+p4(1..2,1..2,1..2) :- n(-1), 0 <= #count{2 : s(-1)}, not p4(_,a,f(1)), p1.
+
+### random-042
+% random program, seed 42
+n(1..5).
+e(1,3). e(2,1). e(2,2).
+s(f(2)). s(h). s(g(2,b)). s(f(1)). s(-1). s(f(g(3,c))).
+c(b). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y,X,X) :- p6(X,Y), Y >= #sup.
+:~ Y >= #sup, e(Y,Y), s(f(g(Y,Y))), #count{A : g(A); B : gh(B,B), not c(B), B > 1} = #inf. [Y@1]
+p1(1..2,Y,Y\2) :- Y >= #sup, e(Y,Y), s(f(g(Y,Y))), #count{A : g(A); B : gh(B,B), not c(B), B > 1} = #inf.
+:~ Z < Z-1, not p4(Z,X), p0(Z,1,X), p4(Y,Y), #sum{A : gh(A,2), not c(A)} < 1. [Y@2]
+p2(1,Y/2,Y) :- Z < Z-1, not p4(Z,X), p0(Z,1,X), p4(Y,Y), #sum{A : gh(A,2), not c(A)} < 1.
+:- Y = 2..3, p3(Z,Z), W = #count{1 : g(X)}, e(Z,Z), p3(X,a).
+p3(W,W) :- Y = 2..3, p3(Z,Z), W = #count{1 : g(X)}, e(Z,Z), p3(X,a).
+p4(Y,Y) :- X < X/2, #max{1 : n(2)} < a, Y = X+1, p6(X,1).
+:~ Y = 1..1, g(Y). [Y@2,Y]
+p5(Y) :- Y = 1..1, g(Y).
+p6(Z,3) | p5(1) :- Y = 1..2, 2..3 = Y, s(X), p6(2,2), W = #max{A : g(A); B : s(B), B > 1}, g(Z).
+
+### random-043
+% random program, seed 43
+n(1..3).
+e(1,2). e(2,2). e(3,1). e(3,2). e(3,3).
+s(f(1)). s(h). s(g(2,b)). s(-1). s(g(1,a)). s(f(g(3,c))).
+c("q"). c(b). c(a). c(-2).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:~ p3(Z,Z), s(f(X)), g(X), #count{2 : n(2); 2 : e(-1,Z)} = W. [2@2]
+p0 :- p3(Z,Z), s(f(X)), g(X), #count{2 : n(2); 2 : e(-1,Z)} = W.
+p1(b) :- p0, p1(Y/0), e(Y,Z), not p5(Z,0).
+p2(Y..Y,Y) :- not s(_), not #count{A : g(A)} <= a, p4(Y).
+p3(X,Y/2) :- p5(Y,X), p0, not c(Y), X < 2.
+p4(Y+1) :- g(Y), not #sum{1 : e(Y,"q")} > 0, Y = #inf.
+p5(2,Y..X) :- gh(Y,X), X != #inf, not s(X), c(Y).
+#show p0/0.
+
+### random-044
+% random program, seed 44
+n(1..4).
+e(1,1). e(1,2). e(2,1). e(2,3). e(3,1). e(4,2). e(4,4).
+s(f(g(3,c))). s(f(1)). s(g(1,a)). s("x").
+c(a). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X..X) | p4(Y) :- e(Y,X), n(X).
+:~ X = Y/2, e(Y,Z), Y = 1..2, n(f(1)), p3(a,Y,Y). [Z@2,Y,X]
+p1(Y) :- X = Y/2, e(Y,Z), Y = 1..2, n(f(1)), p3(a,Y,Y).
+p2 :- Y > Y-1, p0(Y), g(Y), X = Y+1.
+p3(Y,-X,X) :- e(X,Y), not e(W,_), #sum{2 : s(W); A : g(A), not c(A), A > 1} < X, p4(X), W = 1..Z, p4(Z).
+p4(W) :- W = X..3, not c(2), 1 > #sum{A : gh(A,A), not c(A); 1 : gh(W,3)}, p3(Y,Z,X), p1(Y), Y <= Z.
+
+### random-045
+% random program, seed 45
+n(1..4).
+e(1,1). e(1,3). e(1,4). e(3,1). e(4,3).
+s(f(1)). s(h). s("x"). s(f(2)).
+c(-2). c(b). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(X..X,X) | p4 :- gh(2,X).
+p1(Y,Y) :- not s(Z), gh(Z,Y), Y >= Y\2, Y = 1..3, not #count{B : gh(Z,B), not c(B)} >= 3.
+p2(Z) | p4 :- p0(Z,Y-1), p3(Z,Y,Y), not p1(1,b).
+p3(Y,X,X..X) :- p4, not gh(2,X), p3(X,X,Y), p3(-1,Y\2,Y).
+0 <= { p4 } :- n(Z).
+#show p0/2.
+
+### random-046
+% random program, seed 46
+n(1..3).
+e(1,1). e(1,3). e(3,1). e(3,3).
+s(f(1)). s(-1). s("x"). s(f(2)).
+c(f(a)). c(1). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2) | p2(W,W) :- not p1("q"), p10, #min{A,B : gh(B,A), A > 1} = W, p0(Y), Y >= 3.
+-p1(Z) :- p1(Z), Z >= 3.
+:- not p6(_,_,_), not #min{3 : g(f(1)); 2 : n(a)} < 0, p4, p10.
+p2(1..2,1..2) :- not p6(_,_,_), not #min{3 : g(f(1)); 2 : n(a)} < 0, p4, p10.
+p3(-1,X) :- p3(Z,Z), Z < Z, g(X), n(Z), not s(Z).
+p4 :- 2..3 = X, not p4, p7(Y,Z,2), #min{B : gh(B,X); A : gh(X,A), not c(A), A > 1} <= 0, Y > a.
+p5(Z,Z) :- Z = Z, p2(Z,Z), p5(Z+1,3).
+p6(-1,3,X..X) | p5(Z,X) :- not e(Z,X), p0(Z), p10, p3(X,X), X < 2.
+p7(Y,X\2,Z) :- Y = 2..3, p9(Z,"q"), p7(X,a,-1).
+p8(X,X+X) | p5(Y\2,1..2) :- 2..3 = Z, #count{1 : g(-1)} >= X, gh(X,Y/2), not p4, p9(1,Y).
+p9(X,Y) :- X..3 = Y, W = #sum{A : g(A); A : e(2,A)}, not p2(X,X), p9(X,X).
+0 <= { p10 } 2 :- p10, not g(_), X\2 = Y, #count{1 : g(Y)} = W, s(f(X)), X < X.
+
+### random-047
+% random program, seed 47
+n(1..4).
+e(3,3). e(4,4).
+s(f(1)). s(-1). s(g(2,b)). s("x"). s(h). s(f(g(3,c))).
+c("q"). c(f(a)). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+1 { p0(A) : c(A) } :- 2..3 = X, p4(Z), p0(Z).
+p1(Z) :- c(Z), p3(-1,f(1)).
+-p2(Z,Z) :- 2..3 = X, p9(1), p5(Z,Z), not p5(X,X).
+1 { p3(A,Z) : n(A) } <= 1 :- not p3(Z,W), e(X,Y), e(Z,Z), Z+1 = W, p8(X,a).
+p4(1..2) :- W = #max{A : g(A), A > 1; B : e(B,B)}, n(2), n(X), c(Y).
+:- p8(Z+1,X), p2(Z,2), Y = Z..3, Z >= a.
+p5(Y**2,f(1)) :- p8(Z+1,X), p2(Z,2), Y = Z..3, Z >= a.
+:- s(Z), X >= Z-1, p6(Y), p8(X,X).
+p6(Y) :- s(Z), X >= Z-1, p6(Y), p8(X,X).
+{ p7 } :- X < X, not p3(X,1), p4(X), W = #sum{B : c(B), not c(B); 1 : c(X)}, s(X), p4(0).
+1 { p8(Z,Y+1) } :- p6(Z), p1(Y), p8(Y,2).
+{ p9(A) : n(A) } 2 :- p9(X), X = -X, p7, p4("q").
+#show p0/1.
+
+### random-048
+% random program, seed 48
+n(1..5).
+e(2,1). e(2,5). e(4,2). e(5,2). e(5,3).
+s(g(2,b)). s(f(2)). s(h). s(f(g(3,c))). s(-1).
+c(b). c(a). c(f(a)). c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y..Y,Z,"q") | p3 :- a >= #min{1 : g(Z); B : g(B), not c(B)}, g(Z), p2(Y), Z > a.
+p1(Y) :- p10, Y = #sup, p7(f(1)), p7(Y), Y = 1..4, not p8(2,Y,2).
+p2(Y) | p6(X) :- not p10, #min{A,B : e(A,B)} >= #sup, n(Y), s(X), X <= Y/0, p2(X+1).
+p3 | p0(1..2,f(1),1..2) :- not gh(_,_), p6(1).
+1 { p4(A,X,X) : n(A), A < 3 } <= 1 :- X = X/2, not p6(Y), e(X,X), Y = X..3.
+p5(1..2,1..2) :- p1(b).
+:- p3, not p5(3,_).
+p6(1..2) :- p3, not p5(3,_).
+p7(Y+1) :- X = 1..Z, gh(2,Z), Y = 1..3, p7(Z), g(Y).
+:~ Y = Y/2, p3, a != #min{2 : n(X)}, X = Y+1, g(Y). [X@1,X,Y]
+p8(2,X,1..2) :- Y = Y/2, p3, a != #min{2 : n(X)}, X = Y+1, g(Y).
+:~ p1(3), p9(Y), p9(Z). [Y@Y,Z,Y]
+p9(Y) :- p1(3), p9(Y), p9(Z).
+p10 :- #max{3 : g(X); B : e(0,B)} > 1, X = Y..3, gh(b,Y).
+
+### random-049
+% random program, seed 49
+n(1..3).
+e(2,1). e(2,3). e(3,1). e(3,2).
+s("x"). s(f(g(3,c))). s(f(1)).
+c(f(a)). c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(2) :- p2(X,Z,Z), Z = 3, e(1,X).
+p1(X) :- Y >= a, e(Y,2), 2..3 = X.
+-p2(Y,-1,Y) :- Z = Y, g(Z), gh(Z,Z), p2(Y,"q",Z).
+p3(X) | p8(X) :- p2(X,X/2,1), not p2(X,_,X), p1(X), X < X/2, 3 < #sum{A,B : gh(A,B), not c(A)}.
+p4 :- p5(Y,X), s(Y).
+p5(Y,Y) | p6(Y,Y,Y) :- Y <= Y+1, n(Y).
+p6(Z,Y,X) | p7(X,Z) :- X..3 = Y, X > a, p6(3,Z,X).
+p7(Y*2,Z) | p4 :- p6(Z,Z,Y), #min{B : gh(Y,B), B > 1} = a, p6(Z,X,Y+1), p7(Y,Y), -X = W.
+:- X >= a, p3(X), p4.
+p8(X-1) :- X >= a, p3(X), p4.
+p9(Z) :- n(Z), X = 2..3, Z > 2, p4, p0(1).
+
+### random-050
+% random program, seed 50
+n(1..4).
+e(1,3). e(2,1). e(2,3). e(3,2). e(4,3).
+s(f(g(3,c))). s(g(1,a)).
+c(b). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z) | p4(Z,Z) :- p0(Z), W = #count{1 : gh("q",X); A : s(A)}, X = Z..3, p7(2,f(1),Y).
+-p1 :- X = Z..3, p5(Z).
+p2 :- not e(_,2), n(1).
+p3(Z,W,Z/0) :- p4(Y,X), 2..3 = W, g(Z), Z >= Y/2.
+:- e(Y,X), p1, p3(Y,0,Z).
+p4(X,1..2) :- e(Y,X), p1, p3(Y,0,Z).
+p5(Z) :- not c(Z), p5(Z), X = Z**2, Z <= a, #count{2 : c(X)} = a.
+p6(Z,Z,Z) | p1 :- #max{B : gh(B,B); B : s(B)} > #sup, n(Y), p6(Z,Z,Y), p5(3), not gh(-1,Z).
+p7(1..2,1..2,1..2) :- 2 >= #min{2 : gh(a,1)}, p2.
+p8(X,X) :- #max{B : g(B); B : g(B)} != 2, n(b), p7(X,X,2).
+p9 :- p4(Z,Z), e(X-1,X**2), p6(X,X,X), Y = X..3, W = #count{B : gh(Z,B); A : gh(Z,A), not c(A)}.
+#show p0/1.
+
+### random-051
+% random program, seed 51
+n(1..3).
+e(1,1). e(2,3). e(3,1). e(3,2). e(3,3).
+s(f(g(3,c))). s(g(2,b)). s(g(1,a)). s(-1).
+c(a).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+:~ e(X,Y), p1(Z,f(1)), c(3). [1@Y,X,Y]
+p0 :- e(X,Y), p1(Z,f(1)), c(3).
+{ p1(A,Z) : n(A), A < 3 } 2 :- p1(Z,Y), Z != 3, p2(Y,Z,Z\2), p7(Y).
+p2(1..2,Z,Z) :- not gh(Z,Z), p2(Z,Z,Y), p3(Y), Z = Z+1.
+p3(Z) :- #count{3 : g(X)} >= Y, p6(2), g(Z), not p4(_), gh(Y,X).
+-p4(Z..Z) :- Z >= a, p3(Z), X = 2..3, not p7(Z).
+:~ not p5(Y,_), s(f(X)), X > #sup, Y = 1..X. [2@2]
+p5(X*2,X) :- not p5(Y,_), s(f(X)), X > #sup, Y = 1..X.
+p6(Z) :- #max{B : gh(B,Z), B > 1; A : e(Z,A)} = 2, p1(Z,Y).
+-p7(Z) :- p5(Y,Z), #max{A : gh(A,Z), not c(A)} != 1, W = 1..Y, s(g(Y,Z)), X = X, e(X,Z).
+
+### random-052
+% random program, seed 52
+n(1..4).
+e(2,2). e(4,1). e(4,3).
+s(g(1,a)). s("x"). s(g(2,b)). s(f(1)). s(h).
+c("q"). c(a). c(b). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(2) :- Y = 3, W = #sum{3 : s(X); A : g(A), not c(A)}, s(Z), p7, p5(Z,Y), X = 1..Y, not gh(_,_).
+p1(X,X+1,X) :- g(a), not p2(X), p6, g(X).
+p2(Z) | p7 :- Z = 1..1, not p2(3), gh(Y,Z), p9(Z-1,Z), Y = 3.
+p3(Z*2,0) :- p3(X,Z), 2 >= #min{A : c(A)}, Y = 1..X.
+{ p4(Z,1..2) } 2 :- p10, c(Z), p6.
+p5(1..2,1..2) :- p6.
+:~ gh(Y,X), X > a, n(Y). [X@1]
+p6 :- gh(Y,X), X > a, n(Y).
+p7 :- gh(Z,Y), p7, not e(Z,_).
+p8(Y+1,X) | p0(Y..Y) :- p6, X = X*2, s(f(g(X,X))), Y = 1..Z, s(Z), not p4(_,1).
+1 { p9(A,X) : n(A), A < 3 } :- 2..3 = X, n(Y), Y != Y*2, W = #sum{1 : g(X)}.
+p10 | p3(Y,Y) :- p1("q",Y,3), not #min{B : g(B); B : g(B)} > 3.
+#show p0/1.
+
+### random-053
+% random program, seed 53
+n(1..5).
+e(1,1). e(3,4). e(4,5).
+s(f(g(3,c))). s("x"). s(f(2)).
+c(-2). c(a). c(b).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y,Y) :- p2(Y), a != #min{A : s(A), A > 1}, p0(Y,"q").
+p1(a) :- Y > #inf, 1..Y = Z, c(X), p3(Y).
+p2(Z) :- X = 2..3, Z <= a, p0(Z,Z), p3("q"), p2(Y).
+p3(Z) :- p3(-1), Z = Z/0, n(Z).
+p4(Y) :- c(Y), g(Y), not s(Y).
+p5(1..2) :- not #sum{B : g(B), not c(B), B > 1} = a, p5(1), not p4(_).
+p6(X,X/2) :- #count{A : s(A)} >= X, p6(b,X), X != X/2.
+#show p0/2.
+
+### random-054
+% random program, seed 54
+n(1..3).
+e(2,1). e(2,2). e(3,2). e(3,3).
+s(f(1)). s(g(2,b)). s(h).
+c(f(a)). c(a). c(1). c("q").
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(W,Z+1) :- 1..Z = W, p0(X,Z), s(f(Y)), not p0(a,Z).
+p1(Z) :- g(1), s(Z), not s(Z).
+p2 :- X <= X-1, Y = X-1, c(X\2), not p1(Y), p6(-X,X), p4(X).
+p3(X,3,X..Z) | p3(Z,X..Z,X) :- X > #inf, not p2, p0(Z,X).
+1 { p4(Z+1) } 2 :- p4(Y), not p0(Z,Z), Z > a, p2, p1(Z).
+p5(X) :- #min{2 : n(X)} != #inf, p0(3,X), gh(Y,X), X != Y/2.
+p6(X,Y) :- c(Y), not p4(Y), X = 1..Y.
+{ p7(A,1) : n(A) } <= 1 :- not #min{3 : n(f(1))} > 2, c(-1), not g(_).
+
+### random-055
+% random program, seed 55
+n(1..3).
+e(1,3). e(2,1). e(3,1).
+s("x"). s(h). s(g(2,b)). s(f(g(3,c))).
+c(1). c("q"). c(a). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(W,W..W) :- not c(_), W = #count{B : g(B)}, p2.
+p1(b,X,-W) :- Z >= #sup, p5(Z), not p4(Y,_), p0(Y,X), not #min{B : g(B), not c(B); A : c(A)} >= Z, p3(X,Z), Z..3 = W.
+p2 :- not p5(X), p1(1,1,Y), X = Y*2, Y > a.
+p3(X,Z) :- s(Z), p0(Z,X), not #inf < #max{3 : gh(-1,2)}.
+:~ not gh(2,_), #count{1 : g(2); 1 : g(3)} = W, p6. [2@2,W]
+p4(W,W-1) :- not gh(2,_), #count{1 : g(2); 1 : g(3)} = W, p6.
+p5(Z) :- e(Y,Z), g(X), s(_).
+1 { p6 } 2 :- X = 2..3, p1(Z,Z,-1), n(Y).
+#show p0/2.
+
+### random-056
+% random program, seed 56
+n(1..5).
+e(3,5). e(4,2). e(4,5).
+s(f(g(3,c))). s(h).
+c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0 | p0 :- not s(W), s(f(W)), W >= #sup.
+:- X = X, p0, gh(X,X), p1(Z,Y).
+p1(Z,Z) :- X = X, p0, gh(X,X), p1(Z,Y).
+p2(Y) :- p1(X,Z), #min{A : g(A)} <= 1, Z = X+1, not p3, 2..3 = Y, g(Z), p2(Z).
+{ p3 } <= 1 :- p6(X), p6(Z), Y = 2..3, Z >= X, Y = 1..2, p2(X).
+p4(-Y,Y) :- e(X,Y), c(X), p0.
+p5(X,Y) :- X = Y*2, #min{A : gh(A,A); 2 : c(Y)} != #inf, p5(0,Y).
+-p6(-Z) :- Z/2 = X, p6(Z).
+
+### random-057
+% random program, seed 57
+n(1..3).
+e(1,1). e(2,2). e(2,3). e(3,2). e(3,3).
+s(f(1)). s(-1). s(f(g(3,c))). s(f(2)). s(g(1,a)).
+c("q"). c(a). c(-2). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X,X) | p4(X,Z*2) :- X = Z*2, not gh(_,_), p2(-Z), Z < Z+1, 3 <= #sum{2 : n(Z)}, p2(Z).
+p1(0) :- #count{B : e(B,X); B : g(B), not c(B)} = W, e(X,Z), not e(1,X).
+{ p2(A) : c(A) } <= 1 :- p2(1), e(Z,X), X < Z/0, not p2(b), p2(X).
+:- s(f(g(X,2))).
+p3(X,X) :- s(f(g(X,2))).
+p4(Y,Y) | p5(W) :- #sum{2 : gh(Y,2)} = W, X = 1..Y, Y <= #inf, c(Y).
+-p5(X) :- p5(-X), e(Y,X), gh(X,X), not p2(_).
+#show p0/2.
+
+### random-058
+% random program, seed 58
+n(1..5).
+e(1,2). e(2,2). e(3,3). e(4,4).
+s("x"). s(-1). s(h). s(g(2,b)).
+c(f(a)). c(a). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- Z = X-1, Z = 1..3, p3(Z,3,X), #min{A : gh(f(1),A), not c(A)} > #inf.
+p1(Z..X,3) :- p1(X,Z).
+p2(1..2,1..2) :- p0, not c(_).
+p3(Z,1..2,Y) :- Z < Z\2, p3(Y,Y,Z), not p4(Y,_), #inf != #count{3 : g(Y)}.
+:- p0, p0, not g(Y), p5(X,Y,X), Z = 1..Y, Y < Y+1.
+p4(Z,Y) :- p0, p0, not g(Y), p5(X,Y,X), Z = 1..Y, Y < Y+1.
+p5(X,Z,Z/2) :- Z > X+X, n(X), s(Z), p4(b,Y).
+{ p6(2) } :- not gh(Z,Z), Z <= Z**2, p9(Z,Y,Z).
+0 <= { p7 } :- not c(2), p6(a).
+p8 :- p7, not p5(_,_,_).
+p9(2,Y,2) :- Z = 1..1, #sum{3 : g(X)} = W, g(Y), p9(X,Z,Z).
+p10(Z) :- e(X,X), p7, 1..Y = W, Z = #sum{3 : g(X); B : s(B), not c(B)}, p5(Y,Z,Y).
+
+### random-059
+% random program, seed 59
+n(1..3).
+e(1,1). e(2,3). e(3,2).
+s(f(1)). s(-1).
+c("q"). c(-2). c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+:- not p4, c(2).
+p0(1..2,1..2,1..2) :- not p4, c(2).
+p1(Z) :- p1(Z).
+0 <= { p2(A,X) : n(A), A < 3 } :- Z = 1..3, p2(Z,Z), p4, gh(X,Y).
+p3 :- p1(-1), 0 > #count{A,B : gh(B,A), A > 1}, gh(2,Z).
+p4 | p2(3,Y) :- Y = #inf, p7, c(Y), X = 1..Y, p3.
+1 { p5(A) : n(A), A < 3 } :- not p4, W = #count{B : c(B), B > 1; B : g(B), B > 1}, p2(Y,Z-1), s(Z).
+p6(X,Y,X*2) :- p8(Z), p0(Y,1,X), Y = #count{A : g(A); 1 : g(X)}, Y >= Y, n(Z).
+p7 :- p0(2,Z,b), s(b), not gh(0,Z), Z >= Z+1.
+p8(1..2) :- p3, p4.
+
+### random-060
+% random program, seed 60
+n(1..4).
+e(1,1). e(2,2). e(2,3). e(2,4). e(4,3).
+s(f(1)). s(f(2)). s(f(g(3,c))). s("x"). s(g(2,b)).
+c(b). c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+{ p0(A,X) : n(A) } :- p0(1,X), p0(X,X).
+:- #min{B : e(B,B), B > 1; A : c(A), A > 1} >= 0, s(Y).
+p1(Y,Y..Y) :- #min{B : e(B,B), B > 1; A : c(A), A > 1} >= 0, s(Y).
+p2(X,X) :- c(Z), n(X), n(1).
+p3(Z,Y..Z) | p3(1..2,Y) :- s(X), p2(Z,Y), p4.
+p4 :- s(Z+1), p2(Z,Z), not p1(Z,Z).
+p5(Z+1,b) | p4 :- n(Z), p0(Z,f(1)).
+
+### random-061
+% random program, seed 61
+n(1..4).
+e(1,4). e(2,3). e(3,3).
+s(-1). s(g(2,b)).
+c(b). c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2,b,Z) :- p0(a,Y,Z), not c(Y).
+p1(Y) :- Y = a, e(Y,Y), 2..3 = X, X = 1..2, g(Y), #count{3 : c(Y); A : e(A,A), A > 1} != 2.
+0 <= { p2(X) } <= 1 :- #sum{A : g(A), not c(A); A,B : e(A,B)} < #sup, X = 2..3, c(Y), p2(Y/0), Y != #sup.
+p3 :- Y = X..3, p4(-1,X), not p0(Y,Y,Y).
+{ p4(Z..Z,Z) } 2 :- Z > 2, gh(Z,Z+1), #min{3 : c(1)} < 2, p3, not c(Z), n(Z).
+
+### random-062
+% random program, seed 62
+n(1..5).
+e(1,2). e(3,2). e(4,3). e(5,2).
+s(f(1)). s(g(1,a)). s(f(g(3,c))).
+c(a). c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+1 { p0(0) } <= 1 :- e(Y,2), gh(Y,X), not c(X), a < #max{A : gh(A,A), not c(A), A > 1; A : gh(A,Y)}, p3(Z), W = Z..3.
+0 <= { p1(A,Z) : n(A), A < 3 } <= 1 :- Y < 2, n(Y), #max{B : g(B), not c(B); B : g(B), not c(B)} <= 0, not n(Z), c(Z).
+1 { p2(W..W,-1,Z) } <= 1 :- W = #max{2 : g(a); 3 : g(Z)}, Y < a, s(Z), e(Y,Z).
+0 <= { p3(A) : n(A) } 2 :- g(Y), gh(X,Z), not n(Y), p2(1,Y,Z).
+#show p0/1.
+
+### random-063
+% random program, seed 63
+n(1..4).
+e(1,2). e(3,1). e(3,3). e(4,1).
+s(g(1,a)). s("x"). s(f(2)).
+c(f(a)). c(a). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(1) :- 0 < #max{B : g(B), not c(B)}, gh(X,Y), p0(f(1)), not gh(Y,_), 1..Y = Z, p0(Y), X = a.
+p1(Y,X) | p1(Z+1,Y) :- gh(b,X), Z = Y..3, p4(f(1),Y), Y < 2, gh(Y,Y).
+p2(Z,W) :- W = #min{2 : c(b); B : s(B), not c(B)}, g(Z), Z != #inf, not e("q",_).
+p3(Z-1,Z) | p5(Y,Y,Z) :- #sum{B : n(B)} >= 1, p1(Y,Z), p1(Z,Y), p3(Y,Y/0).
+p4(X,Y*2) :- g(-Y), X = 1..4, s(X), #count{A : g(A), not c(A)} >= 0, Y > Y, c(Y).
+p5(Z..Y,X,Y..Y) :- p5(Z,X,Z), Z <= 2, p5(X,X,Y).
+
+### random-064
+% random program, seed 64
+n(1..4).
+e(2,2). e(2,3). e(4,1).
+s(-1). s(g(2,b)).
+c(-2). c(a).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(X-1) :- g(0), Z <= X, gh(Z,X), Z..3 = W, not c(_), p0(Y).
+p1(Z) :- Z <= Z**2, p1(Z), X = Z..3.
+p2 :- s(X), Y != a, gh(Y,Z), Y/2 = W.
+-p3(Z,Z..Z) :- not s(a), n(Z).
+
+### random-065
+% random program, seed 65
+n(1..4).
+e(1,4). e(3,2). e(4,2). e(4,3). e(4,4).
+s(g(2,b)). s(f(g(3,c))). s("x"). s(h).
+c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y+1,Y,X) :- p3(Y,X,X), gh(X+1,Y).
+p1 :- p4(_), s(f(g(W,X))), not s(0).
+p2(Z*2) | p4(X) :- p2(Y), g(Z), X = 2..3, p2(Z).
+p3(Y,X,X) :- Y = 3, p2(Y), X = Y/0.
+:~ not p4(Y), p5(Y), Y = #sup. [2@1]
+p4(Y) :- not p4(Y), p5(Y), Y = #sup.
+p5(Z) :- not s(X), c(X), p5(Z), p5(Z), X < X+X.
+
+### random-066
+% random program, seed 66
+n(1..3).
+e(1,3). e(2,1). e(2,2). e(2,3).
+s(g(1,a)). s(-1). s(f(g(3,c))). s(f(1)). s("x").
+c("q"). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y,Y) :- c(Y), not gh(a,_).
+p1 :- p0(b,Y), not n(2).
+p2(Z,X) :- s(f(a)), Z..3 = X, p2(_,Z), p1.
+p3(1..2) :- c(1), p0(X,Z), #sum{2 : g(Z); B : e(B,Z)} != X.
+
+### random-067
+% random program, seed 67
+n(1..3).
+e(2,2). e(3,2).
+s(h). s(f(2)). s(f(g(3,c))). s(f(1)). s(-1).
+c(a). c(b). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+-p0(1..2,X) :- not #max{A,B : gh(A,B), A > 1} != 2, p0(X,a).
+p1(Z) :- c(Y), X = 2..3, p0(Y,b), c(Z).
+p2(1..2) | p1(Z) :- #max{A : gh(a,A)} != 1, p2(Z), g(f(1)).
+p3(Y,Y) :- not p3(_,Y), e(Y,Y), Y != Y*2.
+1 { p4(A,W,Z) : n(A) } <= 1 :- p4(Y,X,X), #sum{A : g(A); B : gh(B,X)} = W, p4(X,Y,1), p4(Y,Z,1).
+#show p0/2.
+
+### random-068
+% random program, seed 68
+n(1..5).
+e(2,4). e(3,4). e(4,3). e(5,1). e(5,3). e(5,5).
+s(f(2)). s(f(1)). s(h).
+c(a). c(1). c(-2). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(A) : c(A) } <= 1 :- not p0(Y), p0(Y), Z >= #inf, p0(Y), p4(Z,Z).
+:- p6(X,Z), p1.
+p1 :- p6(X,Z), p1.
+p2(Y,Y) :- g(Y), Y != Y**2, p3(Y,Y), not p5(Y,Y).
+{ p3(A,X) : n(A), A < 3 } 2 :- g(X), not p6(X,X), X = X+1.
+p4(-Y,Z) | p4(X,Y) :- Y/2 = X, Z <= Z**2, not p6(X,X), p4(Z,Y), p4(Y,Y).
+0 <= { p5(A,Y) : n(A) } :- Z <= 2, p6(X,Z), not p6(Z,_), s(Y), p3(X,Z).
+p6(Z,Z) :- not p3(-1,b), Z = 1..1, p4(f(1),Z), p1.
+#show p0/1.
+
+### random-069
+% random program, seed 69
+n(1..5).
+e(1,2). e(1,5). e(3,3).
+s(-1). s(g(2,b)). s("x"). s(h). s(f(g(3,c))). s(g(1,a)).
+c(f(a)). c(-2). c("q").
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:~ s(f(W)), p0, not p2(X), s(X), Y = W..3. [1@2,X]
+p0 :- s(f(W)), p0, not p2(X), s(X), Y = W..3.
+p1(-1,X+1) | p3(3) :- not g(X), Y <= #inf, p1(X,Y), p2(Z).
+p2(Z) :- p2(Y), Y < Y/2, g(Z), s(0), not p3(1), Y = 1..3.
+p3(Z) :- n(Z), p3(Z).
+p4(Y**2) :- g(Y), Y > 3.
+:~ Y >= 2, not e(Y,Y), p3(Y), p5(Y). [Y@1,Y]
+p5(Y**2) :- Y >= 2, not e(Y,Y), p3(Y), p5(Y).
+p6(Z) :- p6(a), p5(1), p5(Z).
+p7(1) :- p7(X).
+{ p8(A,Z,Y) : c(A) } <= 1 :- p8(X,-1,Y), p5(X), 1..Y = Z, Y >= X, c(2).
+{ p9(A,Y,Z) : n(A), A < 3 } 2 :- Y = X+1, p9(2,X,Z), p7(Z), X != Z/0.
+
+### random-070
+% random program, seed 70
+n(1..3).
+e(1,3). e(2,1). e(3,2). e(3,3).
+s(-1). s("x"). s(g(2,b)).
+c("q"). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A,Z) : n(A) } :- 2..3 = X, #min{3 : c(X)} > a, g(Z).
+-p1(X,W) :- W = #min{3 : g(X)}, p1(X,X), X = -X.
+p2 :- e(Z,Y), X = Y+1, g(Z).
+p3 | p0(X,X) :- p6(Z), not p7(_), p1(a,Z), s(f(g(X,Y))).
+p4 :- p7(Y), not p5(Y,Y).
+p5(-1,X) :- X = 2..3, c(Z), #count{B : g(B); B : c(B), not c(B)} = Z, p7(2).
+p6(Y) :- p3, Y <= a, p7(Y).
+p7(Y) :- #sum{A : e(Z,A), not c(A)} = #inf, not c(3), p1(Y,Z).
+
+### random-071
+% random program, seed 71
+n(1..4).
+e(1,3). e(2,1). e(2,2). e(2,3). e(3,1). e(3,4).
+s(f(1)). s(g(1,a)). s(h).
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- s(Y), X = 1..Y.
+p1(Z) :- X = 2..3, p3(Z,Z).
+p2(W,W\2) | p5(W,W,W) :- W = #max{B : gh(B,B), not c(B); 3 : g(2)}, not p1(_), s(0).
+p3(X,Z) :- p3(Z,Z+1), X = 1..Z, p3(Z,a), p5(Z-1,Y,Z).
+p4 :- p1(Y), Y > Y\2.
+p5(1..2,1..2,1..2) | p6 :- p1(b), p6, p6.
+{ p6 } :- 2..3 = X, c(Y), c(Y), W = #min{A : e(A,A), not c(A); 1 : e(3,X)}.
+
+### random-072
+% random program, seed 72
+n(1..3).
+e(1,3). e(2,2). e(2,3). e(3,1). e(3,3).
+s(g(2,b)). s("x"). s(f(2)). s(f(1)).
+c("q"). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- not p7(Y), #count{B : e(3,B); B : g(B), not c(B)} > 1, gh(Y,Y).
+{ p1(A,Z) : c(A) } :- Z = #inf, p7(Z), c(2).
+{ p2(A) : c(A) } :- p2(Z**2), p1(Z,Z), p3(f(1),"q",2).
+1 { p3(A,Y,Y) : n(A), A < 3 } :- not p7(Y), p3(Z,Z,Y), Y = 1..1.
+-p4 :- W = #sum{B : e(B,B), not c(B); 3 : g(X)}, p4, X < #inf, p7(X), p4.
+0 <= { p5(A,Y) : n(A) } 2 :- gh(X,Y), p1(Y,Y).
+p6(Z/0) :- Z = #inf, not p7(Z), s(f(g(Z,Z))), p4.
+p7(X) :- X > X-1, p6(X).
+
+### random-073
+% random program, seed 73
+n(1..4).
+e(1,4). e(4,2). e(4,3).
+s(g(2,b)). s("x"). s(f(1)). s(f(g(3,c))). s(g(1,a)).
+c(a). c("q"). c(1). c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2) :- not p7, not #count{B : s(B)} != #sup, g(2), p2(-1).
+:~ not p0(X), s(X), p6(X,X,Z), W = #min{B : s(B)}, g(2). [1@X]
+p1 :- not p0(X), s(X), p6(X,X,Z), W = #min{B : s(B)}, g(2).
+p2(1..2) :- p7, not p9(_,_,_).
+-p3(-1,-W) :- p5(Z), #count{B : gh(B,B), not c(B)} = W, p5(Z).
+p4(-X,Y) :- not X = #max{3 : g(X)}, W = 1..X, not p2(_), c(Y), p8(Z,X), n(X).
+:~ not p7, p7. [1@1]
+p5(1..2) :- not p7, p7.
+p6(Y+1,Y,Y) :- #count{3 : g(1)} = #sup, not p4(Y,-1), Y = #sup, p6(Y,Y,Y), p1, p7.
+p7 :- p6(X,Z,1), not p7, p8(Y,X), Y != Y-1, p3(Y,Y).
+p8(Z,X) :- p5(Z), not p2(Z), p8(X,X), p5(Z\2).
+p9(Z,Z..Z,Z..X) :- p6(X,Z,3), #max{A : e(A,X); A : gh(A,X)} = a, p6(X,Z+1,Z).
+#show p0/1.
+
+### random-074
+% random program, seed 74
+n(1..5).
+e(1,3). e(2,2). e(3,1). e(4,2). e(4,4). e(5,3).
+s(h). s("x"). s(-1). s(f(1)).
+c(b).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:- not c(_), #count{B : e(B,3)} >= 3, p2(f(1)).
+p0(1..2,1..2) :- not c(_), #count{B : e(B,3)} >= 3, p2(f(1)).
+p1(Z,Y) :- p1(Y,Z), Z = Z.
+0 <= { p2(A) : c(A) } <= 1 :- p1(Z,Z), not p2(_), p2(Z), p2(Y).
+p3(1..2) :- not p3(Y), p3(Y), W = #max{A,B : gh(A,B), not c(A), A > 1}.
+p4(X..X) :- not gh(X,_), n(X).
+p5(X,a,1..2) :- not p0(X,0), e(-1,Z), X = -Z, p0(Y,Y).
+#show p0/2.
+
+### random-075
+% random program, seed 75
+n(1..4).
+e(1,4). e(3,1). e(3,3). e(4,3). e(4,4).
+s(f(1)). s(g(2,b)). s(h). s(f(g(3,c))). s(-1).
+c(b). c(-2).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(-1,W) :- not n(a), s(f(g(W,Y))).
+p1(X) :- p9, X = Z..3, Z = 1..2, not X = #min{A : gh(A,A)}, p4(Z), Z != 3.
+p2(Z\2,Z) :- Z >= Z+1, not e(Z,1), Z = 1..4, g(1), p0(Z,"q").
+-p3 :- #count{3 : gh(Y,X)} <= #sup, not gh(X,1), p0(Y,Z+1), p5(Z,b), c(Z), Z+1 = X, X = 1..3.
+p4(X) :- Z = X, p10(Z), p5(X,Z), p1(Z), #sum{A : g(A), not c(A); 2 : g(X)} < 0.
+p5(1..2,Y) :- Z > Y+1, p5(Y,Z), #min{3 : g(f(1))} <= Y, gh(Y,Z), gh(Y,X), not c(Z), W = 1..Y.
+p6(Z,Z+1,X) :- p0(Z,Y), X = Y..3, #sup <= #max{A,B : e(A,B), A > 1}, Y < 2, g(Z).
+0 <= { p7 } :- #min{2 : g(Z); B : gh(B,Z)} >= 0, p0(Z,Z).
+p8 | p9 :- c(Y), Y = #sum{B : e(Y,B); A : g(A)}, X = 1..4, not e(X,b), p6(X,Y,Y), g(Y), Y >= #inf.
+p9 :- W = #max{A : g(A); 2 : g(Y)}, e("q",X), Y = X-1, Y = 1..2.
+p10(X) :- p10(X), p3, c("q").
+
+### random-076
+% random program, seed 76
+n(1..4).
+e(2,1). e(3,1). e(3,3). e(4,2). e(4,4).
+s(h). s(f(2)). s(g(1,a)). s("x").
+c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+-p0(Z) :- s(Z), 1..Z = X.
+p1(Z) | p0(Z) :- p8(-1,Z,Z), Z = 1..4, Z != #inf, #count{3 : e(Z,"q"); 3 : e(Z,Z)} < 1, not c(_).
+p2(Y) | p6 :- 3 <= #max{B : e(Y,B)}, p9(X,Y), gh(Y,X), p1(Y), not p1(Y).
+-p3(1..2,1..2) :- #sum{A : g(A); B : g(B), B > 1} <= #inf, p5, not p0(f(1)).
+:~ g(Z), X = Z..3. [1@1,Z,X]
+p4(Z,X) :- g(Z), X = Z..3.
+p5 :- not p9(Z,Y), not #count{1 : g(a); A : gh(Y,A)} != 2, s(f(g(Y,Z))).
+:~ gh(Y,X), not p4(Y,Y). [Y@2,X]
+p6 :- gh(Y,X), not p4(Y,Y).
+p7(Y,a,X) | p1(Y) :- p6, Y != 3, gh(X,Y).
+p8(Z+1,Z,3) :- Z > Y**2, W = 1..Z, gh(Y,Z), c(X), not p3(Z,W).
+p9(Y,Y) :- p9(Y,Z), Y >= 2, W = X..3, p2(Z), e(X,2).
+
+### random-077
+% random program, seed 77
+n(1..4).
+e(1,3). e(2,1). e(2,2). e(3,4).
+s("x"). s(f(2)).
+c(f(a)). c("q").
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(2) :- not p1, p5(X,Z).
+{ p1 } 2 :- X = 2..3, p6(Z), Z = #sup, p8(Y).
+p2(Y,Y) | p1 :- p2(Y,X), p2(2,Y+1), p6(X), Z = 1..X, X = 1..4.
+p3(Y) :- p1, p3(X), -X = Y.
+:~ p7(Y), p8(Z). [1@2]
+p4(Y,Z) :- p7(Y), p8(Z).
+p5(Y,Z) :- p4(Z,Y), n(Z), not p1, Z = 2, p4(Z\2,Z**2).
+p6(2) :- p2(Z,Z), p8(Z), Z >= a, p6(b).
+p7(1..2) :- X = 2..3, c(a), p7(2), Z <= Z*2, p4(Z,Z).
+:~ p0(X), not p8(X), p3(Y), Z = X-1. [Z@1]
+p8(Z) :- p0(X), not p8(X), p3(Y), Z = X-1.
+#show p0/1.
+
+### random-078
+% random program, seed 78
+n(1..3).
+e(2,3). e(3,2).
+s(g(1,a)). s(f(g(3,c))).
+c(-2). c(b). c("q"). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y,Y,X) | p5(X,1,1..2) :- -X = Y, s(X), X < a, not p4(Y).
+:- p1(Z+1), p5(Y,Z,Y), Z < Y.
+p1(Y) :- p1(Z+1), p5(Y,Z,Y), Z < Y.
+p2(1..2) :- p2(0), n(Y), e(Y,Y), 1 > #min{A : g(A); B : gh(B,Y), not c(B), B > 1}.
+{ p3(A,Y) : n(A) } 2 :- Z < #sup, gh(Y,Y), p3(Y,Y), p5(Z,Y,Z).
+-p4(Z) :- s(Y), Y > X, Z = 2..3, p1(X).
+p5(Y,Y,Y) | p2(3) :- g(Y), #sum{A : e(A,Y)} > #inf, p1(Y).
+-p6(Z,Y) :- p3(Z,Y), gh(Z,X), Z >= Y\2, p5(X,Y,X), not p3(X,Z).
+
+### random-079
+% random program, seed 79
+n(1..3).
+e(1,1). e(1,3). e(2,1). e(2,3). e(3,2).
+s(f(2)). s(f(g(3,c))). s(g(2,b)).
+c(b). c("q"). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(b,X) :- Z = X, e(Z,Y), p0(Y,3), gh(X,Z).
+p1 :- not s(Y), c(Y).
+1 { p2(A) : c(A) } 2 :- p3(X,Y), not p0(_,_), Y <= #inf, X+1 = Z.
+p3(Y,Y) :- s(f(Y)), p3(Y*2,Y).
+p4 :- e(2,"q").
+#show p0/2.
+
+### random-080
+% random program, seed 80
+n(1..4).
+e(1,4). e(2,2). e(3,1). e(3,4). e(4,2). e(4,3).
+s(f(1)). s(f(2)). s(g(2,b)). s(h). s(-1). s("x").
+c(1). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ p2, W = #max{2 : c(-1)}. [2@1,W]
+p0(W) :- p2, W = #max{2 : c(-1)}.
+p1(Y) | p6 :- p1(0), s(g(Y,2)), p1(Y), Y <= Y*2.
+:- not p6, g(f(1)), n(Y+1), g(Y).
+p2 :- not p6, g(f(1)), n(Y+1), g(Y).
+p3(1..2) :- p6.
+p4 :- c(Y), not p3("q"), p4, g(X), #min{3 : c(X); 2 : g(a)} = Y.
+p5(X,X,X) | p3(Y) :- p5(Y,Y,Y), not p5(X,1,Y), #sum{A : g(A), not c(A), A > 1; A : e(A,Y), A > 1} != 1, c(X).
+p6 :- g(Y), X = Y*2, p6, Y = 2, s(Z).
+
+### random-081
+% random program, seed 81
+n(1..5).
+e(1,3). e(2,2). e(3,5). e(4,1). e(4,5). e(5,4).
+s(f(g(3,c))). s(f(2)). s(g(1,a)). s(-1).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+:- Y = 1..4, p5(b,Y,Y).
+p0(Y,Y,Y) :- Y = 1..4, p5(b,Y,Y).
+:- X = Y+X, p0(-Y,Y,X), p1(Y).
+p1(1..2) :- X = Y+X, p0(-Y,Y,X), p1(Y).
+p2(Z) :- n(Y), not p5(Z,Y,1), Z > #sup, W = #min{B : g(B)}, p0(Z,Z,Z), c(Y/2).
+:- c(Y), c(Y), p0(Y,Y,X).
+p3(X,X) :- c(Y), c(Y), p0(Y,Y,X).
+p4(Z/2) :- p3(X,Y), Y <= 2, Z = 2..3, Z = 1..3, #count{A : gh(A,A)} < a, p4(Y).
+p5(Y,Y..X,Z) :- X = Y*2, p1(Y-1), Z > Y-1, p0(Z+1,1,1), p5(Y,Z,Y).
+
+### random-082
+% random program, seed 82
+n(1..3).
+e(1,1). e(2,2). e(3,1). e(3,2).
+s(h). s("x"). s(f(2)).
+c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+0 <= { p0(W) } 2 :- Z = 1..4, p8(X,1,X), W = #sum{A,B : gh(A,B)}, gh(Y,Y), p0(Z).
+p1(-Y,Y) :- not g(Y), p4(Y), Y >= Y\2.
+0 <= { p2 } 2 :- n(Y-1), not n(Y), Z > 2, p8(0,Y,1), e(Y,Z).
+p3(X,X..X) :- e(-1,X), X < 2.
+{ p4(A) : n(A) } 2 :- c(X).
+p5 :- Z = 1..1, p0(Z).
+p6(Z) :- p6(Z), #max{B : n(B)} >= #inf, p5, p6(Z-1), Z <= Z.
+-p7(-Y) :- gh(X,Y), gh(X,Z), Y != 3.
+p8(X,X,X) :- p7(Y/2), p8(Y/0,X,X), s(f(g(Y,X))).
+#show p0/1.
+
+### random-083
+% random program, seed 83
+n(1..4).
+e(1,2). e(1,4). e(2,2). e(3,1). e(4,1).
+s(f(g(3,c))). s(g(1,a)). s(h).
+c("q"). c(b).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ s(X), s(Z), gh(Y,Z). [Z@1,X]
+p0 :- s(X), s(Z), gh(Y,Z).
+p1 :- e(Y,0), #count{1 : gh(Y,0); B : n(B)} >= 0, Y = Y+1.
+:~ not p0, p0, e(Z,Z), not #inf >= #count{1 : g(Z)}. [1@2,Z]
+p2(Z,1..2) :- not p0, p0, e(Z,Z), not #inf >= #count{1 : g(Z)}.
+p3(2) :- #sum{B : s(B); 1 : n(Y)} = 0, not s(Y), s(Y).
+
+### random-084
+% random program, seed 84
+n(1..5).
+e(1,4). e(1,5). e(3,2). e(4,4). e(5,3).
+s(g(1,a)). s(h). s(f(g(3,c))). s("x"). s(g(2,b)). s(f(2)).
+c(f(a)). c(b). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+1 { p0(A,X) : n(A) } 2 :- g(Y), #count{A : n(A)} >= 2, s(f(g(X,X))), s(Y), 1..Y = Z, X != X**2.
+p1 | p3 :- gh(1,Y), p2(b), not e(-1,X), p3, X = 1..Y.
+p2(Y+1) :- X..3 = Y, p0(X,0).
+:~ e(Y,Y), c(Y). [Y@1]
+p3 :- e(Y,Y), c(Y).
+
+### random-085
+% random program, seed 85
+n(1..3).
+e(1,1). e(1,2). e(1,3). e(2,2). e(3,1). e(3,2). e(3,3).
+s("x"). s(h). s(g(2,b)). s(f(1)). s(-1). s(g(1,a)).
+c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(W/2) :- g(X), X != X+1, W = #min{1 : c("q"); A : g(A), not c(A)}, p8, p0(X).
+p1(Y,Y,Z) :- p10(Z), p2(Y), p4(Z), Z = Z.
+-p2(Y) :- e(X,b), X-1 = Y.
+p3(Z,Z,Z) :- Z > Z+1, not p10(3), g(Z).
+-p4(Z+1) :- Z != #sup, a >= #min{B : g(B)}, p0(Z), p9(Z).
+p5(X) :- #min{2 : gh(X,X)} = #sup, p5(X), X = 1..3, X <= #sup.
+p6(1..2,1..2) :- not p2(a), p8, not 0 > #count{B : g(B), not c(B), B > 1; A : gh(A,"q"), not c(A)}.
+p7(Y,Y,Y) :- Y >= Y-1, p0(Y), c(Y), not gh(X,_), X = Y..3.
+-p8 :- p3(Z,Y,2), Y > a, X = Y..3.
+-p9(Y) :- Y >= a, g(Y), p1(Y,Y,Y).
+:~ Y = Y, g(Y), X = Y/0. [1@1,X,Y]
+p10(X) :- Y = Y, g(Y), X = Y/0.
+
+### random-086
+% random program, seed 86
+n(1..3).
+e(1,1). e(2,1). e(2,3). e(3,1). e(3,3).
+s("x"). s(f(1)). s(h). s(f(2)). s(f(g(3,c))).
+c(a). c(b). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A) } :- Y = 1..2, e(Z,Z), p9(Z*2,1), Z/2 = Y, p6(X), not e(X,Y).
+{ p1 } <= 1 :- Y < Y+1, p2(X), p8(Y,X**2).
+p2(X) :- p10(Z,X,Y), X != Y.
+p3(2,Z) | p1 :- p3(Z,Y), W = #max{A : gh(A,A), A > 1}, p10(Y,X,X).
+-p4(Y) :- gh(Y,Y), not p8(-1,Y), p2(Y), Y = 1..1.
+p5(Z,0) :- X = Z-1, #count{1 : g(2); A : g(A)} < 3, not s(b), gh(Z,a).
+1 { p6(Y) } 2 :- p4(Y), Y >= a.
+{ p7(A,Z) : n(A), A < 3 } :- Z = 1..X, p5(X,Y), Y <= #sup, e(Y,Y).
+p8(Y,X) :- X = #inf, Y = 2..3, p7(X,X).
+:~ Z > 2, p10(X,Y,Z), p7(Y,Z). [Y@2,Z,Y]
+p9(X,-1) :- Z > 2, p10(X,Y,Z), p7(Y,Z).
+p10(W,0,3) :- #max{3 : g(X)} = W, not c(a), X <= #sup, X = 1..1, c(X).
+
+### random-087
+% random program, seed 87
+n(1..3).
+e(2,2). e(3,1). e(3,2). e(3,3).
+s(f(g(3,c))). s(f(1)).
+c("q"). c(a). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+1 { p0(A,Z,Z) : n(A) } :- p0(Z,b,Z).
+p1(X) :- not g(X), n(X-1), gh(0,X), X = X.
+:- p4(2,Z,Z), p2(X), X = 1..3, #min{A,B : gh(A,B)} > #inf, p3(X).
+p2(Z-1) :- p4(2,Z,Z), p2(X), X = 1..3, #min{A,B : gh(A,B)} > #inf, p3(X).
+p3(Z\2) :- gh(X,0), Z = 1..2, p1(X), Z <= #inf, p3(Z).
+:~ g(Y), s(Y), e(Y,_), 1..Y = X, Y <= Y+1. [X@1,Y,X]
+p4(X,X**2,Y\2) :- g(Y), s(Y), e(Y,_), 1..Y = X, Y <= Y+1.
+
+### random-088
+% random program, seed 88
+n(1..4).
+e(1,1). e(2,2). e(3,2). e(3,4).
+s(g(1,a)). s(h).
+c("q"). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y) | p9(Y,Y) :- gh("q",Y), X = -Y, not #sum{B : g(B), not c(B)} != #sup, not p7("q").
+0 <= { p1(3) } :- p7(X), not e(_,X), p1(X).
+p2(b) :- p2(Z), p8(Y), g(Z), Y = a.
+:~ p5(Z), X != Z**2, #sum{A : c(A), A > 1; A : gh(W,A), not c(A)} = Y, W = 2..3, p4(X,Y). [Y@1]
+p3 :- p5(Z), X != Z**2, #sum{A : c(A), A > 1; A : gh(W,A), not c(A)} = Y, W = 2..3, p4(X,Y).
+:~ e(a,Z), not p4(2,Z), Y >= 2, p4(Y,X). [X@1,Z,X]
+p4(Y,Y) :- e(a,Z), not p4(2,Z), Y >= 2, p4(Y,X).
+{ p5(A) : c(A) } 2 :- p5(Y), X = Y..3.
+p6 :- p8(Z), gh(X,Y), Z != Y.
+p7(Y) | p7(Y) :- p2(X), Y > Y/2, p1(Y).
+p8(X) | p9(X,X) :- p8(X), #sum{2 : s(X)} <= 0.
+0 <= { p9(A,Y) : c(A) } :- p2(Z), Z >= Z-1, n(Y).
+
+### random-089
+% random program, seed 89
+n(1..3).
+e(1,1). e(1,2). e(2,1). e(2,2). e(3,2). e(3,3).
+s(g(1,a)). s(g(2,b)). s(h). s(f(1)). s(f(2)). s(f(g(3,c))).
+c(a). c(f(a)). c(1). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,2) | p0(Z**2,Z) :- p0(Z,Z), p9(Z), #sum{B : g(B); A : g(A)} < #inf, p3(Z).
+p1 :- Y = 1..3, p2(Z,-1), p0(Y,Z).
+{ p2(A,Z) : c(A) } 2 :- e(Z,Y), Y != Z, p2(Y,Y), p8.
+p3(X\2) :- Y = Y*2, p1, X = 1..Y, p0(Y,Z).
+p4(Z,Z..Y,X) :- gh(Y,X), e(Z,X), #sum{3 : g(X)} != a.
+p5(1..2) :- c(1).
+p6(Y) :- not p5(Y), gh(Y,Y), gh(Y,1).
+p7 | p1 :- not c(_), gh(b,b), p0(X,0), X > 3, g(X), #count{A : e(A,A), not c(A); 2 : n(X)} <= #inf.
+{ p8 } 2 :- Y > Y\2, p9(Y), not p0(f(1),f(1)), W = #max{A : g(A), not c(A)}, p7, c(_).
+1 { p9(A) : n(A) } <= 1 :- not p9(Y), Y..3 = X, e(Y,Y), p3(Y).
+#show p0/2.
+
+### random-090
+% random program, seed 90
+n(1..3).
+e(2,3). e(3,3).
+s("x"). s(h). s(g(1,a)). s(f(g(3,c))).
+c(1). c(-2). c(a). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(2,Z,X) :- s(f(Z)), X = -Z.
+p1(Z,Z\2,Z) :- gh(Z,Y), W != Z, p2(Z,Z), s(f(W)).
+p2(Z,X) :- X = 1..Y, Y = 1..2, p3(Y), p2(_,Z).
+p3(Y) :- Y != a, #sum{B : c(B); A,B : gh(A,B)} = W, s(Z-1), e("q",Y), not g(Y), gh(Z,Y).
+
+### random-091
+% random program, seed 91
+n(1..3).
+e(1,3). e(2,1). e(2,2). e(3,1). e(3,2).
+s("x"). s(f(2)). s(-1). s(g(2,b)).
+c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2,1..2) | p4(1..2,1..2,1..2) :- s(1), not p2(_), g(b).
+p1(Z,X) :- not p4(X,W,X), W = 1..X, #max{2 : g(Y)} != 1, p4(X,Y,1), p3(Z,X*2).
+p2(Y) :- W = Z..3, p3(X,Y), p7(Y,X), g(Z).
+p3(Z,Z/2) :- s(f(g(Z,W))), p4(X,Z,Z), X > Z*2, p7(Z,X).
+p4(Y,Y,Y) :- Y >= Y**2, not e(Y,3), p3(Y,Y), not #count{B : s(B), not c(B); 2 : c(-1)} = 1.
+{ p5(A,Z,Z) : n(A) } 2 :- e(Z,Z), p2(Z\2), Z >= #sup.
+0 <= { p6(A,X,X) : c(A) } 2 :- p3(X,X), X != 2.
+{ p7(A,Z) : n(A), A < 3 } :- p7(X,Z), p0(b,Y), #max{3 : g(W)} != 1, W = 2..3, s(g(Y,2)).
+#show p0/2.
+
+### random-092
+% random program, seed 92
+n(1..4).
+e(1,1). e(1,2). e(1,3). e(2,2). e(3,1). e(4,2). e(4,4).
+s(f(2)). s(f(g(3,c))). s("x").
+c(a). c("q"). c(1). c(b).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(0,1..2,1..2) :- not #max{A : g(A), not c(A)} >= 3, not e("q",_), p1(2).
+p1(Y+1) | p0(Y,X,Y) :- p1(Y\2), p1(Y), X = Y..3, not p5(Y).
+p2(1..2) :- 1 > #sum{A : gh(b,A), not c(A); 1 : g(-1)}, c(-1), not p4(_).
+:~ Y < X, Y = 1..1, Z = Y+1, e(Y/0,X/2), p1(Y), p4(X), not gh(1,_). [Y@1,Y]
+p3(X,Y) :- Y < X, Y = 1..1, Z = Y+1, e(Y/0,X/2), p1(Y), p4(X), not gh(1,_).
+p4(W) :- s(g(X,W)).
+p5(X) :- s(b), p5(X), n(X), X = 1..3.
+
+### random-093
+% random program, seed 93
+n(1..4).
+e(1,3). e(2,1). e(2,2). e(3,1). e(4,1).
+s(g(2,b)). s(-1).
+c(-2). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2) | p0(b) :- p0(1), #sup < #max{A : gh(A,A)}.
+p1(Z) :- n(3), p1(1), X = Z+1, p2(Z).
+p2(X) | p7 :- not p4(f(1),X), X != X, n(X), #count{A,B : e(B,A); A : g(A)} <= 2.
+p3(Y+1) | p6 :- gh(X,X), Y = 1..X, not gh(X,1), p3(Z), p6.
+p4(Z,Z**2) :- p3(Z), not p7.
+p5 | p0(X) :- s(f(X)), n(X**2), n(Y).
+p6 :- p1(X), gh(0,Z), Y = Z..3, 2 != #min{A : g(A); B : g(B), B > 1}, p7.
+1 { p7 } 2 :- p2(Y), p5, p3(2), Y = Y/2.
+#show p0/1.
+
+### random-094
+% random program, seed 94
+n(1..5).
+e(1,3). e(1,4). e(3,3). e(3,4).
+s(h). s("x"). s(f(1)). s(g(2,b)). s(f(g(3,c))).
+c(1). c("q"). c(-2). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2) | p2(1..2,1..2,1..2) :- not gh(_,1), g(a), not #sum{A,B : gh(B,A)} >= 1.
+:~ n(3), #sum{B : s(B), not c(B); A : gh(3,A)} >= 1. [1@1]
+p1(1..2,1..2) :- n(3), #sum{B : s(B), not c(B); A : gh(3,A)} >= 1.
+p2(Z,X,Z) :- p2(Y,X,X), n(Z), p2(Z,Y,X).
+{ p3(Y) } 2 :- p1(X,Y), p1(Z,Z), e(Y,Y), Z < -Z.
+
+### random-095
+% random program, seed 95
+n(1..5).
+e(1,5). e(2,1). e(3,2). e(4,1). e(5,1). e(5,2). e(5,5).
+s(f(2)). s(g(1,a)). s(-1).
+c(1). c(b). c(f(a)). c(a).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+1 { p0(W) } :- 2..3 = W, not p3(_), p2(1,Y), e(X,X), e(X,Z), not #max{A : gh(A,A), A > 1} < 1.
+p1(X,Z) :- p4(Z,X).
+p2(W,W) :- s(f(W)), not p0(_), #count{A,B : gh(A,B), A > 1; 3 : g(0)} > #inf.
+:~ not c(_), p3(Y). [1@1,Y]
+p3(Y**2) :- not c(_), p3(Y).
+p4(X,Y) :- X = #inf, p5(1,X,b), not gh(f(1),1), 2..3 = Y, W = #sum{A : n(A)}.
+:- not c(Y), n(X), W = #max{B : s(B), not c(B)}, p2(X,X), p2(Z,Y).
+p5(X,Z,Z+1) :- not c(Y), n(X), W = #max{B : s(B), not c(B)}, p2(X,X), p2(Z,Y).
+
+### random-096
+% random program, seed 96
+n(1..4).
+e(1,1). e(1,3). e(2,4). e(3,1). e(4,2).
+s(f(g(3,c))). s(g(1,a)). s(-1). s(f(2)).
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- e(Z/2,Z), p0(X), p3(Z,X/0,Z).
+p1(X) | p2(X) :- n(X), 1 != #min{A : s(A), not c(A)}, p1(2).
+p2(1..2) :- s(Z), g(Y), p4(Y), not e(Y,Z), Y < -Y.
+{ p3(A,X,W) : c(A) } :- Z != #sup, p3(2,Z,X), W = #max{3 : s(Y); 1 : n(1)}, not p3(Z,1,X), p4(Y).
+p4(Z/2) :- p9(Z), 1 > #max{B : e(B,2); A : g(A)}, p4(-1), Z >= -Z, not p8.
+p5(X,3) :- p0(X), not e(Z,b), g(Y), Y <= Z+X, g(Z).
+p6(Z,Y) :- p6(Z,Y), gh(Y,Y), p9(Z).
+:- p7(Z+1), p6(1,Z), g(Z).
+p7(Z) :- p7(Z+1), p6(1,Z), g(Z).
+p8 :- p10, p5(X,X).
+{ p9(A) : c(A) } :- e(X,Z), not #max{A,B : e(A,B); 2 : n(f(1))} >= Z, X < Z.
+p10 :- p0(Y).
+
+### random-097
+% random program, seed 97
+n(1..3).
+e(1,1). e(1,3). e(2,1). e(2,2). e(3,1).
+s("x"). s(f(g(3,c))). s(f(1)). s(g(1,a)). s(f(2)).
+c(b). c(1). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- not p3(1,X), X <= a, e(Z,X).
+p1(1..2) :- p1(1), n(b).
+:- c(Z), e(Y,X), not c(_), not #count{A : n(A), not c(A); 1 : g(X)} = #sup.
+p2(Z,X/2) :- c(Z), e(Y,X), not c(_), not #count{A : n(A), not c(A); 1 : g(X)} = #sup.
+p3(1..2,1..2) :- s(b).
+p4(1) :- c(Z), p1(f(1)), Z <= #inf, #sum{1 : s(Z); B : n(B)} != a.
+p5 :- p1(Z), not c(0), not 2 >= #sum{B : g(B), not c(B), B > 1}.
+
+### random-098
+% random program, seed 98
+n(1..4).
+e(1,1). e(1,3). e(1,4). e(2,4). e(4,1). e(4,3).
+s(h). s(g(1,a)). s(f(1)). s(g(2,b)). s(f(2)).
+c("q"). c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y) :- s(2), p0(Y), not p1(_,Y).
+p1(1..2,1..2) :- p5(0,0).
+p2(Y,Y*2) :- p4(Y), X = Y/2.
+p3(X) | p6(Z*2) :- p0(X), p1(Z,X/2), X = a.
+p4(X) :- n(Z), p5(X+1,Z), not p1(_,_), c(X).
+p5(Z,Z) :- p2(Z,2), Z = Z*2.
+p6(Z) :- Z = X..3, gh(Y,X), W = #count{1 : s(Y); A : g(A)}.
+#show p0/1.
+
+### random-099
+% random program, seed 99
+n(1..4).
+e(1,4). e(2,1). e(2,2). e(2,4). e(3,4).
+s(g(2,b)). s(-1). s(g(1,a)). s("x"). s(f(2)). s(f(1)).
+c(-2). c(b). c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(W,X) :- c(X), c(Z), W = #count{B : s(B), not c(B)}, not s("q").
+1 { p1(A) : n(A) } :- not s(X), p2(Z,X), s(X), X = 1..3.
+:- Y = #inf, gh(Y,X), Z = Y..3, e(a,Y), n(Y).
+p2(1..2,Z+1) :- Y = #inf, gh(Y,X), Z = Y..3, e(a,Y), n(Y).
+:~ p4(Z), X = Y..3, p0(Z,Y), Z >= Z, #min{A : n(A), not c(A); B : s(B)} >= a. [Z@1]
+p3 :- p4(Z), X = Y..3, p0(Z,Y), Z >= Z, #min{A : n(A), not c(A); B : s(B)} >= a.
+0 <= { p4(A) : c(A) } 2 :- g(f(1)), p3.
+#show p0/2.
+
+### random-100
+% random program, seed 100
+n(1..3).
+e(1,1). e(1,3). e(2,1). e(2,3). e(3,2).
+s(h). s(f(1)). s(f(g(3,c))). s(f(2)). s(g(1,a)).
+c(1). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+-p0(Y) :- s(f(g(Y,X))), Y != X\2, p4(Y).
+{ p1(A) : n(A), A < 3 } <= 1 :- W = #count{A : gh(A,Z), not c(A)}, p0(b), p3(Z,Z), Z != Z*2, p6(2,Z).
+-p2(Y,X,1..2) :- 0 > #min{1 : s(Y); 1 : g(X)}, Y = 2..3, c(X).
+p3(-Y,Z+Y) :- Z >= Z, #count{3 : s(f(1)); B : gh(B,2), not c(B)} <= Z, not p4(Z), n(X+1), gh(X,2), p3(Z,Y).
+p4(W) :- p4(2), W = #count{A : g(A), not c(A)}, not p6(_,_).
+p5(W,W) :- not gh(2,_), #min{A : c(A); 1 : s(b)} = W, p3(Z,Z).
+p6(Y+1,Y\2) | p0(Y*2) :- not p4(Y), 1..Y = X, p0(Y), p1(Y), c(b), Y < Y**2.
+
+### random-101
+% random program, seed 101
+n(1..5).
+e(4,1). e(5,2). e(5,3).
+s("x"). s(f(g(3,c))). s(f(2)). s(g(1,a)).
+c(a). c(1). c(b). c(-2).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z**2) :- Y = Y**2, p7(Y), p0(Z), not p5(Z,Y).
+:- p1(Y,Z), p1(X,Z), p8.
+p1(Z,X) :- p1(Y,Z), p1(X,Z), p8.
+p2(3) :- s(f(g(Z,Y))), Z > Z.
+p3(W) | p5(Z,Z) :- Z > 3, n(Z), W = #sum{A : gh(Z,A); A : c(A), not c(A), A > 1}.
+p4(X*2,X,1..2) | p2("q") :- p4(0,X,Z), c(Z), W = 1..Z, g(Y), not #inf < #min{A : e(0,A), not c(A)}.
+p5(Z,Z) :- not n(Z), p5(Z,Z), p5(X,Y), p8.
+p6(X\2,1) | p5(X,X) :- p0(X), c(X), p8, not p6(X,X).
+:- n(X), Y = 2..3, p1(1,X), not X = #sum{A : g(A), A > 1; B : gh(B,X)}.
+p7(Y) :- n(X), Y = 2..3, p1(1,X), not X = #sum{A : g(A), A > 1; B : gh(B,X)}.
+p8 :- X = W..3, s(f(g(W,Y))), p8, Z = #count{A : s(A), A > 1}.
+
+### random-102
+% random program, seed 102
+n(1..3).
+e(1,2). e(2,1). e(2,3). e(3,1). e(3,3).
+s(g(1,a)). s(f(g(3,c))). s(g(2,b)). s(-1). s(f(2)). s("x").
+c(a). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(1..2,-1) } <= 1 :- s(g(W,3)), X = 2..3.
+p1(Z) :- not 0 < #count{A : g(A), not c(A); B : s(B), not c(B)}, p0(Z,a).
+{ p2(A,Y,Z) : n(A), A < 3 } :- Z = 1..Y, not p7(_,3), p2(_,_,X), p8(Y,"q").
+{ p3(A,Y) : n(A) } :- p2(1,Z,Y), p0(Z,Y), Y != a, s(g(Y,Z)).
+p4(2,X) :- not p4(X,Y), X = 2..3, gh(Y,Y).
+p5(Y+X) | p2(X..Y,1..2,X) :- X > 2, p9(X,Y,"q"), not s(Y), #sum{A : e(A,A)} <= 0.
+p6(X,Z) :- W = #max{3 : g(X); 2 : g(X)}, s(1), not p9(X,_,Z), p6(X,Z).
+{ p7(A,Z) : n(A), A < 3 } :- not e(f(1),1), p7(Z,X), p7(Y,Y), Y <= X, c(X).
+p8(Z,X) | p4(Y,W) :- p9(f(1),X,3), W = 2..3, p8(X,Z), p7(Z,Y).
+:~ Y = 2..3, p9(Z,X,Z), X > #sup, p6(Z,Z). [1@1]
+p9(1..2,X,Y) :- Y = 2..3, p9(Z,X,Z), X > #sup, p6(Z,Z).
+p10(X,Z) | p5(1..2) :- p0(Z,Z), not p9(_,_,Z), W = #sum{B : g(B), not c(B)}, p8(Z,X).
+
+### random-103
+% random program, seed 103
+n(1..5).
+e(2,1). e(2,2). e(3,1). e(4,1). e(4,4). e(5,1).
+s(f(1)). s("x"). s(f(2)). s(-1). s(f(g(3,c))). s(g(1,a)).
+c(b). c("q"). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0 | p3(X,Z) :- W = #max{2 : g(Z); 3 : gh(Z,X)}, p5(0,Z,X), X > #sup, p1(X), not p3(_,Z).
+p1(X\2) :- #min{B : gh(B,X)} = W, p1(X).
+:- p2(Y), Z >= Z+1, p4(Z), not p4(Y), p6(Y+1,Y).
+p2(-Z) :- p2(Y), Z >= Z+1, p4(Z), not p4(Y), p6(Y+1,Y).
+p3(X,X) :- not p3(-1,X), g(X), X = a, p0.
+{ p4(A) : c(A) } :- gh(X,Y), p6(Y,-Y), Y != X.
+p5(1,Y/0,f(1)) :- not gh(Z,_), p6(Z,"q"), p4(Y), Z > -Y.
+-p6(X,X) :- gh(X,X), X = -X, p1(X\2).
+#show p0/0.
+
+### random-104
+% random program, seed 104
+n(1..3).
+e(1,1). e(1,3). e(2,2). e(3,1).
+s(f(2)). s("x"). s(f(1)).
+c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(X) :- X < a, s(Z), n(Z\2), Z = 1..4, c(X).
+p1(X,X) | p0(1..2) :- X >= X\2, p3(X,1), not n(0).
+p2(X) | p3(X,Z) :- 3 != #sum{A : g(A), not c(A), A > 1}, e(Z,X).
+p3(1..2,Y) :- 2..3 = Y, X >= X\2, e(X,X), not n(Y), 0 < #sum{A : s(A)}.
+
+### random-105
+% random program, seed 105
+n(1..5).
+e(1,3). e(2,3). e(3,3). e(5,1). e(5,5).
+s(g(1,a)). s(f(1)). s(f(g(3,c))).
+c(1). c(b). c("q"). c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z,Z,X) | p2(-X,Z,2) :- not p5(f(1)), X = Z-1, gh(Y,-1), p9(Z).
+:~ c(X+1), Y != Y**2, e(Y,Z), p1(X). [Y@1,Z,Y]
+p1(Y..X) :- c(X+1), Y != Y**2, e(Y,Z), p1(X).
+{ p2(A,Z,Z) : n(A) } :- p5(Y), p4(X,Y/0), not p9(X), p0(Z,Z,"q"), not #sum{A : gh(X,A); 1 : g("q")} != X.
+p3(Y) :- p10(X,Y), not n(1), X..3 = Z.
+1 { p4(A,Y) : n(A), A < 3 } 2 :- not p9(Y), n(Y), Y >= Y/0.
+:~ p5(Y), X = Y..3, not n(0), p1(Z), Z < Y. [2@2,Z]
+p5(1..2) :- p5(Y), X = Y..3, not n(0), p1(Z), Z < Y.
+p6(X,X..X) :- X >= 2, not p6(X,X), #count{A : gh(A,A)} < 1, p5(a), gh(f(1),X).
+p7(X*2) :- X < X/2, #max{A : gh(X,A), A > 1} = W, p10(-1,X), not p6(_,X).
+p8 :- not #sum{2 : g(Z); A : c(A)} <= 2, gh(Z,2).
+p9(Z) | p5(Z) :- gh(Z+1,Z), p1(Z), p2(Z,Z,f(1)), not s(Z).
+{ p10(A,Y) : n(A), A < 3 } <= 1 :- p10(Y,X), X != Y+Z, p4(X,Z), p3(Y).
+
+### random-106
+% random program, seed 106
+n(1..5).
+e(1,2). e(1,3). e(1,5). e(4,3). e(4,4). e(5,4).
+s(g(2,b)). s(f(g(3,c))). s("x"). s(g(1,a)).
+c(-2). c(b). c(f(a)). c("q").
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z) :- e(Z,Z), g(X), X <= 2.
+:- X = 2..3, p4(Z).
+p1(Z) :- X = 2..3, p4(Z).
+:~ gh(_,X). [1@X,X]
+p2(X) :- gh(_,X).
+p3(X) :- X > 2, not p6(1,-1), g(X).
+p4(X) :- W = #count{2 : s(0); 2 : g(X)}, gh(X,Y).
+p5(Z) | p6(Z,1) :- Z = #inf, p3(f(1)), p3(Z).
+p6(Z,X) :- p1(X), p6(f(1),3), e(Z,X).
+0 <= { p7 } :- n(Y).
+0 <= { p8 } 2 :- Z = Z, not p5(2), #count{2 : g(Z)} <= 3, s(Z), p7.
+#show p0/1.
+
+### random-107
+% random program, seed 107
+n(1..3).
+e(1,2). e(2,2). e(3,1). e(3,2). e(3,3).
+s(f(g(3,c))). s(f(2)). s(-1). s(h).
+c(b). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y/2) :- p0(1), p0(Y), not #sum{3 : e(Y,"q")} > Y.
+:- c(Z), Z >= #sup.
+p1 :- c(Z), Z >= #sup.
+p2(Z/2) | p2(X) :- not p8(X), p4(X,X), 2 >= #min{1 : g(a)}, s(Z).
+0 <= { p3 } :- not gh(a,X), s(Y), p4(3,X), p5(Z), Z != X/2, not 3 = #max{B : c(B); B : n(B), not c(B)}.
+1 { p4(A,Y) : n(A), A < 3 } 2 :- c(Y), Y > a, not c(Y).
+p5(1..2) :- p5(1).
+p6(Y) :- Y != #count{B : s(B), not c(B)}, p6(Y), X = 2..3, Y != Y*2, p1.
+p7(X,X) :- s(a), not p7(_,_), X <= X-1, #count{A : g(A), not c(A); 2 : s(X)} != X, X = 1..3, p7(2,X).
+{ p8(A) : n(A) } :- not p8(Z), n(Z), X = Z..3, c(Z), n(1), Z = Z*2.
+
+### random-108
+% random program, seed 108
+n(1..3).
+e(2,1). e(3,2).
+s(h). s(f(2)).
+c(b). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ not p2(_,X), c(X), p5(Y). [Y@1,Y,X]
+p0 :- not p2(_,X), c(X), p5(Y).
+p1(X,X) :- not p6(Z,Y,X), 2..3 = Y, p6(Z,X,_), p6(Z,Z,3).
+:- e(2,Z), not gh(_,Z), c(Z).
+p2(Z..Z,Z) :- e(2,Z), not gh(_,Z), c(Z).
+p3 :- not p0, p4(Z,Z).
+p4(Z,Z) :- p2(3,Z), Z = 1..3, Z < #sup, not p5(_), #min{B : n(B), not c(B); 2 : g(1)} >= 3.
+:- p1(Y,2), n(Z), s(g(W,f(1))).
+p5(Y) :- p1(Y,2), n(Z), s(g(W,f(1))).
+p6(Y,W,Z) :- p6(Y,Y,Z), W = #count{A,B : gh(A,B)}, p5(Y), p6(Y,Z,Y).
+
+### random-109
+% random program, seed 109
+n(1..4).
+e(1,1). e(2,4). e(3,1). e(4,4).
+s("x"). s(h). s(g(1,a)).
+c(-2). c(b). c(1). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y/2) :- s(f(W)), p4, s(Y).
+{ p1(A,Y) : n(A) } :- p1(1,Y), Y > #sup, not #count{A,B : e(A,B); A : s(A), not c(A)} >= Y.
+-p2(W) :- #sum{B : s(B), B > 1} = W, X = 1..2, c(X).
+p3(X,X,Z) :- #count{1 : gh(Z,X)} = #inf, p7(Z,Z), not p6("q"), X = Z-1.
+p4 :- c(Z), g(Z), X = #sup, p2(X).
+p5(1..2,1..2,1..2) | p5(1..2,1..2,1..2) :- p6(2), not p7(_,1), #max{A : g(A); A : g(A)} > a.
+:- Z*2 = X, p3(Y,2,Z), not p5(X,-1,X), Z < #inf, 2 < #min{1 : c(X)}.
+p6(Y) :- Z*2 = X, p3(Y,2,Z), not p5(X,-1,X), Z < #inf, 2 < #min{1 : c(X)}.
+p7(Z,Z) | p5(X,Z,X..X) :- X != X/0, p8(X), not gh(X,_), p8(Z).
+p8(X) :- s(g(X,X)), not p2(_), gh(X,1), not #inf = #sum{B : g(B), B > 1}, X >= 2.
+
+### random-110
+% random program, seed 110
+n(1..4).
+e(1,1). e(1,4). e(2,4). e(3,1). e(4,3).
+s(g(2,b)). s(g(1,a)). s(-1). s(f(g(3,c))). s(h). s("x").
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(0,X,2) :- not g(_), p1(X), #max{B : c(B)} < #sup.
+p1(X-1) :- not n(X), p1(X).
+p2(Y) :- p0(X,3,Z), W = #sum{B : g(B), not c(B), B > 1}, n(Y), p2(X).
+:~ X = X\2, c(X), s(f(g(Y,Y))), p3(X). [Y@2,X,Y]
+p3(Y) :- X = X\2, c(X), s(f(g(Y,Y))), p3(X).
+p4(X+X,X) :- p7(Y), n(X), p2(Y), #count{A : gh(A,A)} = 2.
+p5(X,W) :- gh(X,f(1)), #count{1 : c(a)} = W, p3(X).
+p6(W) :- W = #sum{A : gh(A,Y)}, p6(-Y), Y >= a, p6(Y), p7(1).
+p7(X+1) :- p1(X), not p3(X).
+
+### random-111
+% random program, seed 111
+n(1..3).
+e(2,1). e(2,2). e(3,1). e(3,2).
+s(g(2,b)). s(f(2)). s(f(g(3,c))). s("x"). s(h). s(-1).
+c("q"). c(b). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(1..2) :- gh(Z,1).
+p1(Z,X,X) | p7(X,X) :- not #sum{B : s(B)} != 1, e(X,Z), n(X), p6.
+p2(Z) :- not gh(X,Z), p1(1,Z,X), p2(Z).
+p3(X,Y..X) :- p4(Y,X).
+p4(Z,Z..Z) :- not s(_), p2(Y), gh(Z,Y), p7(Z,Y).
+p5(X,Y) | p4(Y,X) :- Y = X..3, p4(X,b), X >= X+1.
+p6 | p2(1..2) :- not n(_), p6, n(2).
+p7(Y,Y) :- p7(X,2), not p1(_,X,_), e(Y,X), c(X).
+p8(2,X) | p2(Z) :- not e(_,Z), X = 2..3, p3(Z,Z), Z = 1..2, Y = 3, c(Y), p7(Z,b).
+
+### random-112
+% random program, seed 112
+n(1..4).
+e(3,2). e(3,3). e(3,4). e(4,1). e(4,2). e(4,4).
+s(g(2,b)). s(f(g(3,c))). s(h).
+c(-2). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y,W) | p8(W) :- not p7(Y), p0(Y,2), W = #min{A : s(A), A > 1}.
+p1(Y,Y+X) | p7(X+Z) :- Y >= 2, not p5, p9(X,Z), g(X), n(Y).
+p2(X/2) :- p8(X), p6(Z,Y,X), not p8(Y).
+{ p3 } :- X = 1..Z, not g(_), p0(Z,2), p8(Z), p4.
+:~ not p1(_,_), p4. [1@1]
+p4 :- not p1(_,_), p4.
+{ p5 } <= 1 :- p0(0,1).
+p6(X,Y,Y) | p3 :- p6(Z,Z,X), s(Z), p1(Y,Z).
+p7(Y) :- #min{A : n(A), A > 1; B : gh(Y,B), B > 1} > #inf, p1(X,0), c(Y), Y = 1..3, X = 3, not p9(Y,3), p2(a).
+p8(X) :- g(X), #min{B : g(B), B > 1} != #inf.
+{ p9(A,Y) : n(A) } 2 :- c(1), s(f(Y)), not p7(Y), p9(X,"q").
+
+### random-113
+% random program, seed 113
+n(1..3).
+e(1,1). e(1,2). e(2,1). e(3,2).
+s(h). s(g(2,b)). s(g(1,a)). s(f(g(3,c))). s(-1). s(f(2)).
+c(b). c("q"). c(f(a)). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+{ p0(A) : n(A), A < 3 } :- 1..X = Y, p4(X), p1(X*2,X), X <= X*2, not p4(3).
+p1(X,X) :- p0(Y), s(f(X)), not #sum{B : s(B); B : g(B), B > 1} = X, Y < Y*2, not p1(1,X).
+p2(f(1)) | p5(1..2,X,X) :- p3(Z-1,2), p2(Z), not n(_), Y = Z..3, X > Z/2, p3(Z,X).
+p3(X,X*2) :- Y < 3, p3(Z,X), g(Y).
+p4(Z+1) | p3(Z,Z+Z) :- Y = 1..4, #count{A : g(A)} < Z, p0(Y), p3(Z,Y).
+p5(X..Y,X,Y/0) :- X >= a, p3(X,Y), not p2(Y).
+p6(1,-1) :- Z < Y+1, p6(Z,Y).
+:- gh(Z,Y), g(Z), Y >= #inf.
+p7(Z*2,Y,Z) :- gh(Z,Y), g(Z), Y >= #inf.
+-p8(X*2,Y..X) :- g(Y), X < X+1, not p1(X,2), g(X).
+#show p0/1.
+
+### random-114
+% random program, seed 114
+n(1..3).
+e(1,1). e(1,2). e(2,3). e(3,1). e(3,3).
+s(f(g(3,c))). s(g(1,a)).
+c(a).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+-p0(Y,Z) :- not e(X,X), p3(2), p4(Z,a), Y = 1..1, e(Y,Z), Y..3 = X.
+p1(3,Z) :- #count{A : g(A)} = Z, p3(Z), not p2(Z).
+p2(X\2) :- n(Z), not p4(_,_), Z >= Z-1, 1..Z = X.
+p3(Z) | p0(Z,Z) :- e(0,-Z), p3(Z), Z = Z**2, n(Z\2).
+p4(X,3) | p0(X,-X) :- p0(X,"q"), gh(2,X).
+#show p0/2.
+
+### random-115
+% random program, seed 115
+n(1..4).
+e(1,1). e(3,3). e(4,1).
+s(g(1,a)). s(f(2)). s(f(1)). s("x"). s(-1). s(g(2,b)).
+c(b). c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+-p0(Z) :- c(Z), #min{A : g(A), not c(A), A > 1; A : g(A), A > 1} >= #inf, c(Z*2), p5(Z,Z,Z).
+{ p1(A,Z,Z) : n(A), A < 3 } <= 1 :- g(Z), not p2(a,Z,Z), Z >= #inf, p4.
+p2(X,1,X..X) | p0(1) :- p4, X != X+1, c(X).
+:- s(Y), #max{A : c(A), not c(A); A : e(A,A)} = W, gh(Y,1).
+p3(W,2) :- s(Y), #max{A : c(A), not c(A); A : e(A,A)} = W, gh(Y,1).
+p4 :- W = #min{B : g(B)}, n(Z), c("q").
+p5(Z,Z-1,Y) | p4 :- p5(Y,Y,Z), p6(Z), not p6(Y), c(X).
+p6(Z) | p0(Z) :- c(Z), gh(X,2).
+
+### random-116
+% random program, seed 116
+n(1..5).
+e(1,1). e(2,4). e(3,4). e(4,2). e(5,1). e(5,3). e(5,4).
+s(f(2)). s(g(1,a)). s(h). s(-1). s(g(2,b)).
+c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,X) | p8 :- p6(b,Z), X = 2..3, Z = Z-1, not #count{B : g(B), not c(B); A : g(A), not c(A)} >= 2.
+p1(Y) | p9(Y,Y) :- not p3(Y,Y), not #sum{B : g(B); A : g(A)} >= Y, p3(Y,Y).
+:~ p6(Z,1), gh(Z,X). [X@Z,X]
+p2(Z,X**2,Z) :- p6(Z,1), gh(Z,X).
+-p3(Y,1..2) :- not p9(X,W), W = 2..3, p3(Y,X), p3(Z,Y), p9(X,Y), 0 < #count{B : g(B); A : e(A,A), not c(A)}.
+p4(X) :- Z = X..3, gh(1,Y), p9(X,Y+1).
+p5(X) :- n(X), X = 1..1, X > #sup, p5(X).
+0 <= { p6(A,Y) : n(A) } 2 :- p6(Y,Y), p7(f(1),Y).
+p7(Y,W) :- #min{A : s(A)} = W, e(f(1),Y), p5(Z).
+p8 :- Y/2 = X, p4(2), p1(Y), not p0(_,X), p8.
+p9(1..2,1..2) :- p8.
+
+### random-117
+% random program, seed 117
+n(1..3).
+e(1,1). e(2,1). e(3,1). e(3,2).
+s(f(g(3,c))). s(g(1,a)). s(g(2,b)). s(f(1)). s(f(2)). s("x").
+c(a). c(b). c("q"). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0 :- Y < Z**2, e(Y,Y), not p8(_,2,-1), p4(1,Z,Y-1), p8(X,X,X).
+p1(Y..Y) :- p5(Z), p2(Y,Z,Z), #sup >= #count{1 : n(Y); B : gh(B,Y)}, p1(Z).
+p2(Y,Y,Y) | p8(Y,1..2,1) :- gh(f(1),1), p1(Y), p0.
+{ p3(A,Z) : c(A) } :- X != X*2, Z = 1..3, p0, p8(f(1),Z,X).
+p4(Y,Y,X) :- s(Y), not p1(_), s(f(g(Z,X))), #count{B : g(B); 3 : gh(Y,0)} < Y, Y <= Y*2, p3(Z,Z).
+p5(X) :- X = 2, p6(X,X), not g(_).
+p6(Y\2,f(1)) :- p4(X,Y,X), X < X*2, Z = X*2, #count{A : g(A); 2 : g(Z)} <= 2.
+p7(W,Z,Y) | p1(W+1) :- W = Y/2, Y <= X, p7(X+Z,Y,1), p6(X,X), e(Z,_), not #sum{B : c(B); 1 : e(Y,W)} >= 2.
+p8(Y..Y,W,Y) | p9(W+1) :- W = #count{2 : g(1)}, Z < Y, not p9(_), p4(Y,Z,Y\2), p0, p5(Y).
+-p9(Z) :- not s(_), 2 = #count{A : gh(1,A)}, p0, p9(Z), p6(Z,Z), X = 2..3.
+
+### random-118
+% random program, seed 118
+n(1..5).
+e(1,3). e(3,1). e(3,3).
+s("x"). s(h). s(-1). s(g(1,a)). s(f(2)). s(f(g(3,c))).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0("q") | p8(Y+1,Y) :- s(f(Y)), Y > Y, p0(Y).
+p1 :- not g(1), p7(1).
+:- X = Y+1, p8(Y,_), X = 1..4, not g(Y), a < #min{2 : g(-1); A : gh(A,a)}.
+p2(X,1..2) :- X = Y+1, p8(Y,_), X = 1..4, not g(Y), a < #min{2 : g(-1); A : gh(A,a)}.
+p3 :- n(Y), X = Y/2.
+p4(X,X) :- p8(X,1).
+:~ W = #count{B : gh(B,a), not c(B); A : gh(-1,A)}, not p3, X != 2, 2..3 = Y, p0(X). [Y@2,Y]
+p5(W..Y,W..W,X) :- W = #count{B : gh(B,a), not c(B); A : gh(-1,A)}, not p3, X != 2, 2..3 = Y, p0(X).
+{ p6(A) : n(A) } 2 :- X >= 3, p4(X,X), X..3 = Y, not p2(Y,Y).
+p7(X*2) :- p9(Z,Z), Z != Z/0, not p1, 1 >= #max{3 : g(X)}, X = 2..3, p5(Z,Z,1).
+1 { p8(A,Y) : c(A) } <= 1 :- X = 3, Y = X+1, p6(X), p3.
+p9(Z,X/2) :- not n(b), p9(Z,2), p2(Z**2,X).
+
+### random-119
+% random program, seed 119
+n(1..4).
+e(1,4). e(2,2). e(3,3). e(4,1).
+s("x"). s(h). s(f(1)).
+c(-2). c(1). c("q"). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+0 <= { p0(A) : n(A), A < 3 } :- 1..Z = X, c(Z), not p3.
+p1(1..2) :- p1("q"), g(b).
+p2(Z\2,W) | p0(a) :- W = #sum{1 : g(0); 1 : c(Z)}, p4(Y,Z), not p7(-1,Y), s(Y), Y < Y\2.
+:~ Y >= Y, p2(Y,X). [X@2,Y]
+p3 :- Y >= Y, p2(Y,X).
+p4(Y,Y+1) :- p4(Y,Z), Y != Y, n(Z*2).
+p5(X,Z) :- p2(Z,X), s(Z), Z >= a, p5(2,Z).
+:~ not gh(Z,2), Z <= Y*2, p6(3,Z,Y). [1@2]
+p6(Z..Y,Y,Z) :- not gh(Z,2), Z <= Y*2, p6(3,Z,Y).
+p7(Y,X) :- n(X), X = Y\2, p2(Y,X), s(Y).
+p8(X,Y) :- X > Z, p2(Z,b), n(Y), p0(X), #min{A : c(A); A,B : e(B,A)} < #sup.
+
+### random-120
+% random program, seed 120
+n(1..5).
+e(2,3). e(2,5). e(3,2). e(4,1).
+s(f(g(3,c))). s("x"). s(f(2)). s(f(1)).
+c(1). c(b). c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+-p0(1..2) :- p0(b), not p5(_,-1).
+p1(Y-1,Y) :- not p2(_,Y), p5(Y,a), not #min{A : e(Y,A)} < Y, Y != 3, p1(Y,b).
+p2(Z,Z..Y) :- n(Y), not s(1), p4, #sup = #count{3 : g(1)}, Y = #inf, p1(Z,Y).
+p3(Y..Y,1..2,Y) :- Y > #sup, e(Y,Z).
+:~ n(X), not p3(Z,_,Z), X = X+1, g(Z-1), p0(Z). [Z@1,X]
+p4 :- n(X), not p3(Z,_,Z), X = X+1, g(Z-1), p0(Z).
+p5(X,Z+1) :- p5(Y,Y), gh(Y,Z), X = 1..2, p1(Z,X), X = #sup.
+p6(Z) :- p5(Y,Y), c(X), e(Y,Z), Y != #inf.
+
+### random-121
+% random program, seed 121
+n(1..3).
+e(1,2). e(3,1). e(3,2). e(3,3).
+s(g(1,a)). s(-1). s(f(g(3,c))). s(g(2,b)).
+c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) | p6(X,Y) :- Y = X..3, p4(X).
+p1 :- X..3 = Y, X <= #sup, W = #min{A : g(A); 3 : c(X)}, p9(X).
+p2(X,X) :- not p0(X), p2(X,Z), not #sum{3 : s(X); B : e(B,Z), not c(B)} <= Z, Z = #sup.
+p3(Y,Z) :- n(Z), p6(a,Y), p6(X,Z).
+p4(Z) :- gh(Y,Z), X = Y\2, Y = 1..2, p4(2).
+p5(Y,X) :- X+1 = Z, c(2), p5(X,Y), p2(Y,X).
+:- Y = X/0, p6(Z,X), not p4(X).
+p6(1..2,Y) :- Y = X/0, p6(Z,X), not p4(X).
+p7(-Z) :- Z = a, not e(Z,X), not #count{3 : g(2)} >= X, p9(Z), e(Z,-Z), gh(X,X).
+p8(W) | p1 :- g(X), p1, W = #sum{A : gh(A,A)}, p0(b).
+p9(1) :- not e(X,X), s(f(g(Z,X))), p9(Z).
+
+### random-122
+% random program, seed 122
+n(1..5).
+e(1,3). e(2,4). e(5,2). e(5,3).
+s(h). s(g(2,b)).
+c(f(a)). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y*2) :- gh(Y,X), p0(Y).
+1 { p1(A) : n(A) } 2 :- not p1(_), n(Y).
+:~ p5, not p3, p3, p0(X), X = 3. [1@1]
+p2(X,X) :- p5, not p3, p3, p0(X), X = 3.
+p3 :- X = Y+1, Y < Y*2, p4(Y,2).
+p4(X,X) :- p4(Y,X), c(Y), Y > 2, e(X,Y).
+p5 :- c(Y), s(f(X)), c(Y), not p0(3).
+#show p0/1.
+
+### random-123
+% random program, seed 123
+n(1..3).
+e(1,2). e(2,1). e(2,2). e(3,3).
+s(g(1,a)). s(f(2)).
+c(f(a)). c(1). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(1..2) :- g(f(1)).
+-p1(Y/0,Z) :- p0(Y), n(Z).
+p2(Y,Y\2) :- p2(Y+1,X), p6("q",Y,"q"), p2(X,Y), not p8.
+p3 :- not g(X), X < X+1, Y = X..3, X = 1..4, c(X).
+p4 :- g(Z), p6(X,Z,X), not n(Z).
+0 <= { p5(A) : c(A) } 2 :- p5(Z), p0(Y), p1(Z,X), 1..Z = W.
+p6(X,X..X,1) :- p1(X,f(1)), p9.
+-p7(Z+1,Y) :- not p5(Z), p6(Z,X,2), p2(Y,Y), X >= a.
+p8 :- e(2,X), p4, g(f(1)).
+p9 :- p2(1,Y), Y != a.
+#show p0/1.
+
+### random-124
+% random program, seed 124
+n(1..4).
+e(1,2). e(1,3). e(1,4). e(2,4). e(3,3). e(3,4).
+s(-1). s(f(1)). s(f(2)). s(f(g(3,c))). s("x"). s(h).
+c(b). c(-2). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(W,Z/2) :- p0(Y*2,Z), e(2,Y), p1(Z), W = #count{B : g(B)}.
+{ p1(W) } <= 1 :- p1(X), not s(Z), Z != X*2, p0(Y,Z), W = X+1.
+p2(Z..Z,X) :- not p2(3,"q"), s(X), p1(Z).
+:~ p2(Y,3), not p4. [2@1]
+p3(Y) :- p2(Y,3), not p4.
+:- Z >= #sup, p7(Z,X).
+p4 :- Z >= #sup, p7(Z,X).
+:- p5(X,Z), X = X\2.
+p5(1..2,X) :- p5(X,Z), X = X\2.
+p6(Y,W,X) | p5(W,X) :- s(f(X)), W = #min{B : c(B), not c(B), B > 1}, Y > a, p2(Y,X).
+p7(Z,Y) | p3(1..2) :- p6(Z,X,X), p7(Y,Z), p1(X).
+p8(X,X**2) :- X >= 3, s(X).
+#show p0/2.
+
+### random-125
+% random program, seed 125
+n(1..3).
+e(1,2). e(1,3). e(3,2). e(3,3).
+s(f(1)). s("x"). s(f(g(3,c))). s(f(2)).
+c(f(a)). c("q"). c(a). c(b).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ gh(Z,_), W = #max{A : g(A), not c(A); B : gh(X,B), not c(B)}, not p10, p5(X,Z,Y), p6(Z,Z). [1@1]
+p0(X) :- gh(Z,_), W = #max{A : g(A), not c(A); B : gh(X,B), not c(B)}, not p10, p5(X,Z,Y), p6(Z,Z).
+{ p1(A,W) : n(A) } 2 :- p4(0), p7(Z,Y,Y), Y+Y = X, s(f(g(Z,W))), W <= Z\2.
+p2(X) | p2(X) :- #max{2 : e(X,1)} < 3, p3, p2(X).
+{ p3 } :- s(Z), p10, p7(Y,1,2).
+p4(Z) | p4(Z) :- p4(Z), not p0(Z), p1(f(1),Z).
+p5(X,X/0,X-1) :- not e(_,_), p4(X).
+p6(Z,2) :- not g("q"), p3, p7(Z,Z,Y), W = #max{2 : g(Y); A,B : gh(A,B), not c(A)}.
+:- #max{A : g(A); 2 : c(Y)} != W, p1(2,Z), X = #sup, 2..3 = W, p7(X,Y,X), c(Z).
+p7(X,Z,X) :- #max{A : g(A); 2 : c(Y)} != W, p1(2,Z), X = #sup, 2..3 = W, p7(X,Y,X), c(Z).
+{ p8(A,X) : n(A) } :- Z <= 2, gh(3,X+1), p9(X,Z), not gh(X,X).
+p9(Z*2,Z) | p3 :- gh(2,Y), gh(Y,Z), not p4(2), Z = -Z, #count{3 : g(Z)} = W.
+:- c(2).
+p10 :- c(2).
+
+### random-126
+% random program, seed 126
+n(1..5).
+e(2,4). e(4,2). e(5,5).
+s(g(2,b)). s(f(2)). s(f(g(3,c))). s(-1). s("x").
+c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y..Y) :- g(Y), p1(2), Y = 1..2, Y >= a, not p4.
+0 <= { p1(A) : c(A) } :- p0(1), 3 > #min{2 : g(X); A : gh(A,X)}, gh(X,X).
+-p2(X+1,X) :- c(Z), X = 1..3, p0(X), p4.
+p3(a,Y) | p0(Y) :- not gh(Y,X), X = X, p0(X), -X = Y, W = #max{1 : c(Y)}.
+p4 :- p4, #max{A : n(A), not c(A), A > 1} != #inf.
+p5(Z,Z) | p2(Z,Z) :- Z < #sup, p1(Z).
+
+### random-127
+% random program, seed 127
+n(1..3).
+e(1,1). e(1,2). e(2,2). e(3,3).
+s(f(g(3,c))). s(g(1,a)).
+c("q").
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X..Z) :- Z = Z-1, p0(Z), 1..Z = X, not p0(3).
+p1 | p4(Z,Z,Y) :- p0(b), g(Z), n(Y).
+p2(X,b) :- c(3), Z = 1..1, Y > 2, gh(Y,Z), W = 1..Y, p2(X,Z/2).
+p3(Y) :- not #sum{A,B : gh(A,B), A > 1; A : g(A), not c(A)} > 3, p5(Y,Y).
+p4(Z,Y\2,Y) | p4(1..2,X,Y) :- p0(Z), p8(X,Z), not p1, Y = -Z.
+p5(1..2,Z+1) | p7(Z) :- p5(Z,a), Z <= #sup.
+p6(X,-Z,Y) :- W = 1..Z, p6(X,Y,Z), p5(Y,Z).
+p7(X..X) :- X = X, c(X).
+p8(Y+1,Y) :- p8(Y,Y).
+
+### random-128
+% random program, seed 128
+n(1..3).
+e(1,1). e(1,2). e(2,3). e(3,2). e(3,3).
+s(h). s(f(1)). s(-1). s(f(g(3,c))). s(g(1,a)). s(f(2)).
+c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y,Y) :- p0(Z,3), p0(Y,Y), Z != Y, not p2(Z).
+:- p1(Y,X), p4(Z), p1(X,f(1)).
+p1(Z,Y/2) :- p1(Y,X), p4(Z), p1(X,f(1)).
+p2(Z) :- n(Z*2), e(Z,Y), g(Z).
+p3(Y**2,Y) :- c(X), c(Y), not s(1).
+p4(Z) :- e(Y,Y), p5(Z,Z), Y >= #inf, #sum{B : g(B)} = X, p4(X).
+p5(Y,-1) :- n(2), p2(Y), Z > Y+Z, p1(Z,b).
+#show p0/2.
+
+### random-129
+% random program, seed 129
+n(1..5).
+e(1,5). e(2,2). e(3,1). e(3,2). e(3,5). e(4,2).
+s("x"). s(f(2)). s(f(1)). s(g(1,a)). s(f(g(3,c))).
+c(-2). c(a). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z-1) | p3 :- #sum{3 : g(1)} < 3, X = Z..3, not p4(1), gh(2,Z), Z <= 2.
+:~ g(Z), not c(Z), #max{A : g(A); B : g(B)} != #sup, gh(Z,Y). [Z@1,Z]
+p1(Y) :- g(Z), not c(Z), #max{A : g(A); B : g(B)} != #sup, gh(Z,Y).
+p2(Y/2,Y) :- n(Y), Y < #inf, n(b).
+p3 :- p5(X,Y), p2(Y,a).
+p4(Y) :- X = 1..1, X = Y-1, 0 < #max{A : g(A); A : e(A,Y)}, p5(Y,Y).
+1 { p5(A,X) : n(A) } <= 1 :- c(X), not n(X), X = 1..3, p5(X,X).
+
+### random-130
+% random program, seed 130
+n(1..5).
+e(2,3). e(3,2). e(3,4). e(4,1). e(5,1). e(5,3).
+s(g(2,b)). s(-1). s(g(1,a)). s(f(1)). s("x"). s(h).
+c(b). c(a). c("q").
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y**2,Y,Y) :- not p5, g(Y), s(g(a,Y)), Y >= Y\2, 1..Y = X, g(3).
+{ p1(A,Y) : c(A) } :- 3 = #count{1 : n(X)}, not p7(Y,_), p1(X,2), Y = X-1.
+-p2(1,Z) :- Z > 3, p1(Y,Z), W = #count{A : gh(a,A), A > 1}.
+p3 | p1(W,Z) :- W = #sum{A : g(A), not c(A); 3 : n(Z)}, not p10(Z,Z,Z), p2(Z,Z).
+p4(Y,Y,Y) :- c(Y), 0 > #max{A : e(f(1),A); B : c(B), B > 1}, not p6(-1,Y), p5.
+p5 :- not s(Z), p0(Z,"q",0).
+:~ p7(Y,Y), p9(X,Z), Y != Y, p8(Y,Z). [1@1,X,Y]
+p6(X,1..2) :- p7(Y,Y), p9(X,Z), Y != Y, p8(Y,Z).
+p7(X,X/0) | p2(2,3) :- X >= X, 2 = #max{A : g(A)}, p6(X,X), c(2).
+p8(Z,Z) :- not p0(X,X,_), X = a, gh(Z,X\2), p8(X,1).
+-p9(X..Z,X) :- p2(X,Z), not p3, p9(Z+1,Z).
+p10(X,X..X,X) | p1(1,-1) :- p10(1,X,X), X < 3.
+
+### random-131
+% random program, seed 131
+n(1..4).
+e(1,4). e(2,2). e(3,1). e(4,1).
+s("x"). s(g(2,b)). s(f(g(3,c))). s(f(2)). s(h). s(g(1,a)).
+c(-2).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:- p0(Z,f(1),X), not p5, g(X), #min{B : n(B), B > 1} >= 3.
+p0(Z,X..Z,a) :- p0(Z,f(1),X), not p5, g(X), #min{B : n(B), B > 1} >= 3.
+p1(W,Y..W) | p4 :- p0(X,Y,X), s(X), Y >= X+1, p1(X,X), #max{3 : c(X); A : s(A)} = W, not p1(X,_).
+p2(Z,Z,Z) :- p4, p2(X,Z,Z).
+p3(X,Y,1) :- not p6(X,X,_), X = 1..3, p6(X,Y,X), X >= #sup.
+0 <= { p4 } <= 1 :- X != Y/2, p0(X,Z,X), gh(Y,-Z).
+p5 :- Y/2 = Z, W = #count{B : g(B); B : e(B,B), not c(B), B > 1}, gh(Y,X), Y <= Y.
+:- p5, W = #min{2 : s(a); A : c(A)}, p6(X,Z,Z), p6(X,_,2).
+p6(Z+1,Z,W) :- p5, W = #min{2 : s(a); A : c(A)}, p6(X,Z,Z), p6(X,_,2).
+
+### random-132
+% random program, seed 132
+n(1..4).
+e(1,2). e(2,1). e(3,1). e(4,1).
+s(h). s(f(2)). s(g(2,b)). s(-1). s(f(g(3,c))).
+c(-2). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+{ p0(A,X) : n(A), A < 3 } :- p0(X*2,X+Y), p4(Y,Y,X), Y < X/2, not #sum{2 : s(X)} >= Y.
+p1(X..X,X-1) :- p0("q",X), X <= X/0, p6(X,3).
+p2(Y) :- gh(Z,Y*2), p2("q"), Z = 1..1, not p5, p2(Y).
+p3(X**2) :- p3(X), not 0 <= #count{3 : g(1); B : gh(B,X)}.
+p4(-1,X..Z,X..Y) :- p4(Y,2,Y), p6(Z,Z), X = 1..2, 2..3 = X.
+p5 :- W = #count{B : gh(Z,B)}, p6(b,Z), n(Y).
+p6(Y,Y) :- p7, p8(Y,-1), p2(Y), #inf < #min{B : g(B)}.
+p7 :- e(Z,Y), Z != Z*2, c(Z).
+p8(1..2,1..2) :- not e(_,_), c(f(1)), g(-1).
+
+### random-133
+% random program, seed 133
+n(1..4).
+e(1,3). e(2,1). e(3,1). e(3,3). e(4,3).
+s(-1). s(f(2)). s(f(1)). s(g(1,a)). s("x").
+c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1) :- e(X,2), X > a, p2(Y,Y), not p2(Y,Y).
+p1 | p4(X..X,-X) :- p3(X), X = 2, W = #min{B : g(B), not c(B); A : e(A,A)}.
+p2(Z,X) | p2(Z,Z) :- X = 1..3, Z < #inf, not c(X), p2(Z,Z), X = Z..3.
+p3(Z) :- gh(Z,X), c(Z), p0(X), not p5.
+p4(1..2,1..2) :- c(f(1)), not gh(_,_).
+p5 | p3(Y) :- p1, not s(2), c(Y), Y > Y/0.
+#show p0/1.
+
+### random-134
+% random program, seed 134
+n(1..4).
+e(1,1). e(1,4). e(2,2). e(2,4). e(3,3).
+s(f(2)). s(f(g(3,c))). s(h). s(g(1,a)).
+c(-2). c(1). c(f(a)). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X,X,X\2) :- Y > #sup, g(Y), X = 1..Y.
+p1(X..X,X..X) :- p7(a,X), p5(a,X), X <= #sup.
+1 { p2(A) : n(A), A < 3 } :- Z > X, p3(Z,X,Z\2), p2(Z), not p0(-1,X,_).
+p3(Z,W,X) :- p3(0,X,X), W = #count{B : gh(B,B)}, p9, p2(Z).
+p4(f(1)) | p9 :- X < 3, p9, p4(Z), p1(Z,X).
+p5(W,X) :- W = 1..Z, p5(Y,Z), p7(Z,Y), #count{A,B : gh(B,A), A > 1; A : g(A)} != 2, p5(X,Z), X >= Y+1, not p0(_,W,Z).
+p6(X**2) :- p6(X).
+:~ not p5(_,Z), e(Y,Z). [Z@2,Z]
+p7(Z,Y-1) :- not p5(_,Z), e(Y,Z).
+0 <= { p8 } :- e(Z,X), Y <= #sup, p0(Y,Y,Y), not p8.
+{ p9 } <= 1 :- c(Z), not p6(Z), Z < #inf.
+#show p0/3.
+
+### random-135
+% random program, seed 135
+n(1..5).
+e(1,4). e(3,1). e(4,3). e(5,2). e(5,3).
+s(h). s(g(1,a)). s(-1). s(f(g(3,c))).
+c(f(a)). c(1). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z**2) | p1 :- p4, Z = Z/0, 2..3 = X, #sum{A : e(A,A); A : s(A), not c(A)} = W, e(Z,f(1)).
+p1 :- s(X), X = 1..2, p2(f(1)), gh(Y,Z).
+p2(1..2) :- p1, not p2(_), #max{A : gh(A,2); A : g(A)} >= 3.
+p3(1..2,1..2) :- s(2).
+:~ p1, W = #sum{3 : gh(a,b)}. [1@1,W]
+p4 :- p1, W = #sum{3 : gh(a,b)}.
+p5(0) :- p5(1).
+:~ Z = a, p6(Z), not g(1), p0(Z). [Z@2,Z]
+p6(Z) :- Z = a, p6(Z), not g(1), p0(Z).
+#show p0/1.
+
+### random-136
+% random program, seed 136
+n(1..5).
+e(2,1). e(2,2). e(2,4). e(4,1). e(4,4). e(5,1).
+s(f(1)). s(f(2)). s(-1). s(h). s(g(1,a)). s(g(2,b)).
+c("q"). c(-2). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z,Z) :- p6(Z), g(Z), Z = 1..2.
+1 { p1 } 2 :- p5(0,Y,2), not p1, Y > a.
+p2(1..2,1..2,1..2) | p0(1..2,b) :- gh(f(1),_), not n(_).
+{ p3 } <= 1 :- 3 != #count{B : gh(X,B)}, p4(X).
+:- s(Y+Z), Z > 3, p2(1,Y,Z), not p7(Y,1).
+p4(a) :- s(Y+Z), Z > 3, p2(1,Y,Z), not p7(Y,1).
+p5(W,a,W..Z) :- c(Z), p1, #count{A : g(A), not c(A); A : g(A)} = W, Z = Z+1, p5(3,2,Z).
+:- n(X), #count{3 : g(X)} <= #sup.
+p6(1..2) :- n(X), #count{3 : g(X)} <= #sup.
+:- W = #sum{A,B : gh(A,B), A > 1}, p7(Z,Y), Y = 1..4.
+p7(Y,Z) :- W = #sum{A,B : gh(A,B), A > 1}, p7(Z,Y), Y = 1..4.
+
+### random-137
+% random program, seed 137
+n(1..3).
+e(1,1). e(1,2). e(2,2).
+s(f(g(3,c))). s(g(2,b)). s(h). s(-1). s(f(2)). s("x").
+c(a). c(f(a)). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z,X**2) :- X = Z..3, e(-1,Z), #max{B : gh(Z,B)} = a, gh(Z,Z).
+p1(Z) :- not n(_), Z > #inf, p3(X), p5(Z,Z).
+p2(Y) :- gh(Y,-1), p2(1), not gh(_,Y), Y <= Y, s(g(Y,W)).
+p3(Y) :- Y > 2, p3(Y), p4(b).
+p4(Z) :- g(Y), Z != #count{1 : g(Z)}, p5(Z,Y), c(Z), not p4(Y).
+p5(X,Z+1) :- p3(Y), #count{3 : g(Z); 2 : g(1)} != 1, Z+1 = X, e(Y,Z), X = 1..1, not p0(Z,Z), Y = a.
+
+### random-138
+% random program, seed 138
+n(1..3).
+e(1,1). e(1,2). e(2,1). e(2,3). e(3,2).
+s(f(2)). s(f(g(3,c))). s(g(2,b)).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(a) | p5(X) :- p3(b,X,Z), W = #count{A : n(A), not c(A); B : n(B), not c(B), B > 1}, n(X), not p4(0).
+p1 :- g(Y), p3(Z,Z,Y).
+p2(1..2,X..Y,X) :- not p2(Y,Y,Z), p2(Y,Y,Y), -Y = Z, e(X,3).
+p3(1..2,X,1..2) :- p2(Z,X,X), Z > X*2, not p0(0), #sum{A : gh(A,A)} >= 1, e(X,1).
+p4(f(1)) :- p2(X,Z,"q"), not p1, X > X.
+p5(X) :- X < a, p5(X), p1.
+
+### random-139
+% random program, seed 139
+n(1..3).
+e(1,3). e(2,2). e(2,3). e(3,2). e(3,3).
+s(g(2,b)). s(h). s(g(1,a)). s("x").
+c(1). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+{ p0(A) : n(A) } :- c(Z), p0(X), Z > #inf, W = #max{B : e(X,B), B > 1; A,B : gh(A,B)}, not p0(Z), p0(Z).
+p1(X,X) :- Y >= Y**2, Y = 1..4, g(Y), p1(X,Y), 3 = #sum{1 : g(Y)}.
+p2(X+Y) :- Y = 2..3, #count{2 : g(Y); B : g(B), not c(B)} < 0, p1(X,X), not e(_,X), p2(X), X = X/2.
+p3 :- n(Z), s(b), p3.
+p4 :- #min{B : g(B)} = W, g(f(1)).
+:- p5(X,X), p2(X), X = 1..1.
+p5(X,X) :- p5(X,X), p2(X), X = 1..1.
+
+### random-140
+% random program, seed 140
+n(1..3).
+e(1,3). e(2,1). e(3,3).
+s(f(1)). s(h). s(f(2)).
+c(-2). c("q"). c(1). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,Z,Y) | p3(Z-1,X) :- c(X), Z != -Z, s(Z), Y = X..3.
+p1(2,X+1) :- X = X, p3(-1,b), 0 != #min{2 : g(X)}, e(X,-1).
+{ p2(Z,W,f(1)) } :- s(-Z), not p6(Y,_), Y <= Z+1, p2(Z,Y,Z), W = #min{A : e(A,Y)}.
+p3(Y,b) :- #min{A : s(A); 1 : s(1)} >= X, p4(X), Y != X+1, p3(Z,Z), p6(Y,X).
+:- p6(Y,Y), g(X), g(b).
+p4(Y) :- p6(Y,Y), g(X), g(b).
+-p5 :- p6(Z,X), e(Z,X), e(X,Z), not p2(Z,Z,X).
+p6(Z,Z) :- Z != a, s(Z), X = 1..Z.
+
+### random-141
+% random program, seed 141
+n(1..5).
+e(2,5). e(4,1). e(5,4).
+s(f(1)). s(f(g(3,c))). s(g(1,a)). s(g(2,b)).
+c(1). c(f(a)).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- p8(Y,Z), X < X-1, p9(X,X,Z), W = -Y, p9(X,_,Z).
+p1(W) :- W = #min{A : e(A,A); A : gh(A,b), not c(A)}, gh(Z,"q"), gh(a,X).
+p2(X..Z) :- #max{A : g(A), not c(A); A : e(Z,A)} = W, Z..3 = X, e(Z,Z), p1(2).
+p3(1..2,1..2,2) | p0(1..2) :- n(2).
+p4(X\2) | p7(Y) :- X != Y+1, p8(Y,X), g(Y).
+p5(X**2) :- p4(X), not gh(X,3).
+1 { p6(A,X) : n(A), A < 3 } <= 1 :- p10(Y,X), gh(X+X,X), Z = Y*2, a <= #max{A : c(A), not c(A)}, p7(Y).
+-p7(Z+1) :- not p5(2), g(Y), W = #count{B : g(B); A : gh(A,X)}, p3(X,X,Z), c(X).
+p8(Y,Y..Y) :- Y > Y\2, p8(Y,-1), Y = 1..1.
+-p9(Z,Z,a) :- not p8(Z,Z), p3(Z,Z,Z), a = #count{3 : gh(2,"q")}, Z = Z-1.
+-p10(Z..Z,Z**2) :- e(Z,Z), Z >= Z**2, not p7(Z).
+#show p0/1.
+
+### random-142
+% random program, seed 142
+n(1..5).
+e(1,1). e(2,4). e(3,2). e(3,3). e(5,5).
+s(f(1)). s(g(2,b)). s(f(2)).
+c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+:~ W = #min{1 : n(X)}, p7(X,1,Y), p6(Y), Y = 1..3, not n(1). [X@1,W,X]
+p0 :- W = #min{1 : n(X)}, p7(X,1,Y), p6(Y), Y = 1..3, not n(1).
+p1 :- p0, p5(X), p4, 1..X = Y.
+p2(W,Z) :- W = #sum{A,B : gh(A,B), A > 1}, p6(2), p3(Y,Y,Z), X = 2..3, Z <= Z+Y.
+p3(X,2,X) :- Y != 2, n(Y), p0, p0, 2..3 = X, not p6(-1), #min{2 : g(Y); A : g(A)} = a.
+p4 | p3(1..2,1..2,1..2) :- p8, not p4.
+:- p5(Y), Y = #inf, p5(X).
+p5(Y..Y) :- p5(Y), Y = #inf, p5(X).
+p6(Z) | p1 :- s(Z).
+p7(2,X,Z) | p0 :- gh(a,Z), 2..3 = X, p4, 3 < #sum{B : n(B), not c(B)}.
+{ p8 } :- p8, X = Y+1, p7(Y,Y,"q"), p0.
+
+### random-143
+% random program, seed 143
+n(1..3).
+e(1,1). e(1,3).
+s("x"). s(f(2)). s(h). s(-1). s(f(1)).
+c("q"). c(a). c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+0 <= { p0(A,X,X) : c(A) } 2 :- p4(X).
+{ p1(A,X) : c(A) } <= 1 :- p1(X,X), g(3), p8(Y), not p8(X).
+p2 :- g(-1).
+p3(X,W*2,Z) | p0(W,W,Z/0) :- Z > a, W = #min{2 : gh(0,2); B : g(B), B > 1}, not p0(Z,X,Z), X = 1..Z, p3(Z,Z+1,Z), s(f(g(Z,Z))).
+p4(Z) :- p4(Z), p4(Z), p0(Z/2,X,Z+1), Z >= 3.
+-p5(Z-1) :- Z < 3, gh(3,Z), 2 <= #min{A : e(Z,A), not c(A), A > 1; 3 : gh(Z,Z)}.
+p6(Y) | p9(Y,a) :- X < X*2, p6(1), gh(X,Y), not c(Y).
+0 <= { p7(A,Z) : n(A) } 2 :- p8(Z), p0(Z,Z,1), Z != #sup.
+p8(X/0) :- p8(Y), p5(X), e(X,X), Y <= a.
+p9(Y,Y..Z) :- gh(Y,X), p4(Z), n(Y).
+
+### random-144
+% random program, seed 144
+n(1..4).
+e(1,4). e(2,4). e(4,1).
+s(g(2,b)). s("x"). s(f(g(3,c))). s(f(2)). s(h).
+c(a). c("q"). c(-2). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z+1,X,Z-1) | p0(X,"q",X) :- c(Y), p0(Y,X,Z), p1(Z), X = #sup, not p4(b,Z,X).
+p1(Y) :- g(Y).
+p2 :- Y >= 2, e(-1,Y), #min{2 : c(Y)} >= 1, not p6(1,Y).
+p3(1..2,Y) :- p3(Z,X), p3(X,Y), p0(Z,Y,X).
+1 { p4(A,Y,X) : n(A), A < 3 } :- e(Y,X), p5, X > Y/2, p4(Y,f(1),2), not p2.
+p5 | p3(1..2,Z) :- X > 2, gh(Y,X), n(Y), Z = X..3.
+p6(X,X) | p0(X-1,-X,Y) :- Z < X\2, p4(2,Z,Y), W = #count{A,B : gh(B,A); 3 : s(a)}, p6(Y,X), e(Y,Z), not p6(Y,_).
+
+### random-145
+% random program, seed 145
+n(1..4).
+e(1,3). e(1,4). e(2,1). e(3,4). e(4,3).
+s(h). s(g(2,b)). s(f(2)). s(g(1,a)).
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 | p0 :- p5(Y,X,Y), p0.
+:~ Y = 1..4, W = #count{2 : n(1)}, not gh(_,Y), p2(Y). [1@1,W]
+p1(2,W) :- Y = 1..4, W = #count{2 : n(1)}, not gh(_,Y), p2(Y).
+p2(1..2) :- p2(Z), p5(Z,X,0).
+p3 :- X <= #count{B : e(B,B), B > 1; 1 : gh(1,2)}, W = 2..3, p2(X), c(Z), gh(Y,Z).
+:~ not p4(Z,X), p3, X = 1..3, Y = Z+X, p4(Z,0), p2(X). [X@1,X,Y]
+p4(X,b) :- not p4(Z,X), p3, X = 1..3, Y = Z+X, p4(Z,0), p2(X).
+p5(Y,Y,X) :- X >= X+1, g(X), c(X), Y = X+1.
+
+### random-146
+% random program, seed 146
+n(1..3).
+e(1,1). e(1,2). e(3,2).
+s(g(2,b)). s(f(g(3,c))).
+c(1). c(f(a)). c("q"). c(a).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0 :- p3, p1, p0, not p1.
+0 <= { p1 } :- c(Y), not s(_), Y != Y-1.
+p2(0,1..2) :- Y >= a, g(Y), not s(2).
+p3 :- p1, s(f(X)), c(X).
+p4(Y,X) :- 2..3 = Y, X <= #inf, c(X).
+
+### random-147
+% random program, seed 147
+n(1..5).
+e(2,3). e(4,4). e(5,4).
+s("x"). s(g(1,a)).
+c("q").
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+-p0(1..2,Z,Y) :- e(X,Y), not p5(0), Z = 1..2, Z = Y..3, p6, c(X).
+p1(2,Y,0) :- p5(X), g(Z), g(Y), X+Y = W, Z <= 3, not g(Y).
+p2(1..2,Z) :- not g(Z), s(g(Z,a)), Z >= Z+1.
+p3(X) :- not p4(f(1)), X <= 2, p3(Z), p4(Y), p8(X,Z).
+-p4(Y*2) :- not c(Y), X = Z..3, p4(Y), c(Y), p1(Z,Y,Y), Y < #inf.
+p5(W) :- Z >= #inf, #min{2 : s(a); 2 : g(0)} = W, p4(Y), p5(Z).
+p6 | p1(X,Y,X) :- c(X), p0(Y,X**2,Z), p4(X), not s(Y).
+p7(1..2,X,X) :- g(a), e(Y,Z), p0(X,Y,Y).
+:~ p1(X,0,X), p3(Z), X != Z+1, not n(Z). [X@1,Z,X]
+p8(Z,X) :- p1(X,0,X), p3(Z), X != Z+1, not n(Z).
+
+### random-148
+% random program, seed 148
+n(1..4).
+e(1,2). e(3,3). e(4,3).
+s(f(2)). s(g(1,a)). s(h). s(f(g(3,c))). s("x").
+c(1). c("q"). c(a). c(b).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0 | p0 :- Z..3 = X, c(0), p5(-1,1,Z), Z < Z/2.
+p1(Y..Y) | p5(Y..Y,Y,Y..Y) :- not e(Y,"q"), Y > Y/0, 1 > #count{A : gh(Y,A)}, c(Y), c(Y*2), Y = 1..3.
+1 { p2 } :- X < Z+1, p1(X), p1(Z), Z <= #max{A,B : e(B,A); 2 : g(X)}, g(Y), not p0.
+:~ W = X+1, #min{A : g(A), A > 1} = Y, p5(Y,X,Z). [1@1,Z]
+p3(X) :- W = X+1, #min{A : g(A), A > 1} = Y, p5(Y,X,Z).
+:~ p3(X\2), n(X). [2@1,X]
+p4(X,X+1) :- p3(X\2), n(X).
+:- Z != Z+1, p5(Y,X,Z), p4(X,X), p5(X,b,X), W = 1..Y, not p7(_).
+p5(Z,Y,Z) :- Z != Z+1, p5(Y,X,Z), p4(X,X), p5(X,b,X), W = 1..Y, not p7(_).
+:~ p6(Z,2), not p7(Z), p1(Z), p2. [1@2]
+p6(Z,Z+1) :- p6(Z,2), not p7(Z), p1(Z), p2.
+p7(1..2) | p1(1..2) :- n(a), not p5(_,_,0).
+
+### random-149
+% random program, seed 149
+n(1..3).
+e(1,1). e(2,2).
+s(f(1)). s(g(2,b)). s("x").
+c(1).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z) | p3 :- W = #sum{1 : c(Z)}, n(Z), not c(_), p0(Y), p0(Y).
+:- #count{2 : g(0); A : n(A), not c(A)} <= #inf, p3, c(Z), Z > a, p10(X).
+p1 :- #count{2 : g(0); A : n(A), not c(A)} <= #inf, p3, c(Z), Z > a, p10(X).
+p2(1..2,1..2) :- g(1), #sum{A : c(A), not c(A); A : s(A)} < 2.
+p3 :- p3, p1, not p5.
+p4(X) :- p4(Y), X = Y..3, Y > #min{A : g(A), not c(A); B : g(B)}, Y > 3.
+p5 | p0(Z+Y) :- X = Y..3, g(Z), W = #sum{1 : g(X)}, e(f(1),Y), p4(Z).
+:~ p6(Y,Z+1), W = #min{A : c(A); A : g(A), not c(A)}, p4(Z). [2@W]
+p6(Y..Z,Y) :- p6(Y,Z+1), W = #min{A : c(A); A : g(A), not c(A)}, p4(Z).
+:- Z < Z/2, p8(X,Z), W = #sum{A : gh(A,A), not c(A); B : n(B), not c(B)}, not p6(X,X).
+p7(W) :- Z < Z/2, p8(X,Z), W = #sum{A : gh(A,A), not c(A); B : n(B), not c(B)}, not p6(X,X).
+p8(Y,X) :- p9(Y,X), not p9(Y,Z), Z = 2..3, Y != a, p8(1,b).
+{ p9(A,Y) : c(A) } :- X < #sup, X..3 = Y, p6(X,2), not #sum{A : gh(A,A); B : gh(1,B)} >= 2, not p2(Y,Y).
+{ p10(A) : n(A), A < 3 } <= 1 :- #count{B : g(B); B : g(B)} > a, p9(X,Z), Z >= Z+1, not p4(X).
+
+### random-150
+% random program, seed 150
+n(1..4).
+e(2,2). e(3,3). e(3,4). e(4,1).
+s(f(1)). s(-1). s(f(2)). s(f(g(3,c))). s(g(2,b)).
+c(a). c(1). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:- Z <= Z+1, p3(Z,Z), Z = 1..2, p1, not e(Z,Z), W = #min{1 : s(Z); 3 : g(Z)}.
+p0 :- Z <= Z+1, p3(Z,Z), Z = 1..2, p1, not e(Z,Z), W = #min{1 : s(Z); 3 : g(Z)}.
+p1 :- W = #min{1 : c(2); 2 : n(X)}, X = 1..Y, n(Y), not p0, n(Y\2).
+0 <= { p2(A) : c(A) } <= 1 :- Y < Y*2, X = Y..3, g(Y).
+p3(X,X) :- X != X+1, c(X).
+
+### random-151
+% random program, seed 151
+n(1..5).
+e(2,3). e(3,3). e(4,1). e(4,4). e(5,1).
+s(h). s(f(g(3,c))). s(f(2)). s("x"). s(g(1,a)).
+c(b).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A,Z,Z) : n(A), A < 3 } <= 1 :- Z = a, p4(Z,Z), not c(X), X = Z..3, e(Z,Z).
+p1(Z) :- Y = 3, g(Z), p1(Y), n(X).
+p2(Z) :- p2(Y), X = 1..Y, not gh(Y,a), p2(Z).
+:- p4(0,X), not gh(X,X), X > X+1, #min{B : g(B), B > 1} = #inf, n(a).
+p3(X) :- p4(0,X), not gh(X,X), X > X+1, #min{B : g(B), B > 1} = #inf, n(a).
+-p4(W,W) :- p4(Y,X), #count{1 : g(Z)} = W, Z != Z+1, p1(Z), p5.
+p5 | p1(1..2) :- g(2).
+
+### random-152
+% random program, seed 152
+n(1..4).
+e(1,1). e(1,3). e(4,2).
+s(g(1,a)). s(-1). s(g(2,b)). s(f(2)). s(h).
+c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y,Y) :- not c(a), Y = X-1, p0(X*2,X), c(X).
+p1(W) :- p3(1), #max{A,B : e(A,B), not c(A)} = W.
+p2(W,X) :- p1(X), W = #count{A,B : gh(A,B)}, not g(X).
+:- p2(Z,3), s(f(W)), #sum{A : gh(A,Z)} <= #inf, not p3(Z), p3(Z/2), Z >= #sup.
+p3(W..Z) :- p2(Z,3), s(f(W)), #sum{A : gh(A,Z)} <= #inf, not p3(Z), p3(Z/2), Z >= #sup.
+
+### random-153
+% random program, seed 153
+n(1..4).
+e(1,3). e(4,2). e(4,3).
+s(f(g(3,c))). s("x"). s(h). s(f(2)). s(-1). s(f(1)).
+c(-2). c(f(a)). c(a). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z,Z,Z) :- #sum{B : gh(B,f(1)), not c(B); B : gh(B,Z)} < #sup, Z <= Z-1, p3(Z).
+:~ p1(Z), p1(Z), Z = #sup. [2@Z,Z]
+p1(1..2) :- p1(Z), p1(Z), Z = #sup.
+p2 :- X != X/0, p2, not gh(X,3), g(X).
+p3(X) :- p1(Z), p3(X).
+p4(X,X,X) :- not gh(2,Z), p4(Z,X,Z), #sum{A : c(A)} > 2.
+p5(-Z,Y) :- p4(3,-1,Z), not p7(_,_), g(Y), p2.
+p6(Z,Z,Z) | p7(Z+1,Z) :- g(Z), Z >= a, 1..Z = X.
+:~ p4(1,Z,Y), Y = Z/2, not p2, #min{A : gh(Y,A)} > Y. [Z@Z,Y]
+p7(Z,Z) :- p4(1,Z,Y), Y = Z/2, not p2, #min{A : gh(Y,A)} > Y.
+p8(Y,-1,X) | p2 :- not p4(X,Y,X), X = X+X, p2, e(b,Z), p6(Y,X,Y), #sum{3 : e(Y,f(1))} != X.
+
+### random-154
+% random program, seed 154
+n(1..3).
+e(1,2). e(2,1). e(2,2). e(2,3). e(3,3).
+s("x"). s(h).
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(-1,Y,Y/2) :- Y < Z*2, c(Z), p2(Y,2).
+:- p7(0), #sum{3 : c(a); 3 : s(-1)} > 2.
+p1(1..2,1..2) :- p7(0), #sum{3 : c(a); 3 : s(-1)} > 2.
+p2(1..2,1..2) :- p8, g(a).
+p3(X,3) :- p1(X\2,X), p3(X,Z).
+p4 :- p2(b,Y), p6(f(1)), not p5(a).
+p5(Z..Z) :- p5(Z), not 3 != #count{A : gh(-1,A)}, Z = Z+1.
+p6(Z) :- p0(Z,Z,X), Y = X..3, not p3(_,_), p1(X,f(1)).
+p7(Y) :- Y..3 = X, p7(Y), not gh(X,b).
+p8 :- not p8, W = #max{B : gh(B,B), not c(B)}, p6(1).
+p9(1..2) :- p4, not g(Z), Z >= Z, 3 = #max{B : n(B)}, p5(1), p2(Z,Z).
+
+### random-155
+% random program, seed 155
+n(1..5).
+e(2,1). e(4,5). e(5,1). e(5,3). e(5,4).
+s(g(1,a)). s(f(2)). s(f(g(3,c))).
+c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y) :- p0(X), 2..3 = Y.
+p1 :- W = #count{B : gh(B,B)}, p1, c(Z), not p5.
+{ p2(A,Y,Z) : n(A), A < 3 } <= 1 :- p2(Y,Y,2), p2(2,Z,2), n(Z/0), Z > 3.
+-p3(Z,Z) :- Y != #inf, not p5, p6(Y,_), g(Z), gh(Y,"q").
+p4(Z) :- p2(Z,Z,Y).
+p5 | p2(Y,Y\2,Z) :- e(Z,X), not #sum{A,B : gh(B,A); A : s(A), A > 1} > a, p6(0,Y), g(Y).
+p6(Z,Z*2) :- not gh(X,_), p5, c(X), p6(Z,Z).
+
+### random-156
+% random program, seed 156
+n(1..4).
+e(1,2). e(2,2). e(2,3). e(3,2). e(4,4).
+s(f(1)). s(g(2,b)). s("x").
+c("q"). c(a). c(1). c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+0 <= { p0(A,Y,Y) : n(A) } :- 2..3 = Z, p0(Y,X,Y).
+p1(Z,Z) :- g(Z), p3(X,f(1)), p0(Y,"q",Z).
+p2(Y) :- p0(Y,Y,Z).
+p3(3,Z) :- e(Z,X), Z != X/0.
+#show p0/3.
+
+### random-157
+% random program, seed 157
+n(1..5).
+e(1,1). e(2,1). e(2,2). e(2,3). e(3,3).
+s(f(1)). s("x").
+c("q"). c(-2). c(1). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X,X**2) :- gh(a,X), X < X+1, not s(_).
+:- g(Y), not s(_), X = Y..3.
+p1(Y,X) :- g(Y), not s(_), X = Y..3.
+:- p2(b), e(X,Z), Z <= #sup.
+p2(X) :- p2(b), e(X,Z), Z <= #sup.
+p3 | p0(X,X) :- gh(X/2,X*2), X != X, n(X).
+p4(Z,Z/0,1..2) | p2(Y+1) :- s(Z), p4(Z,Y,Z), not p3, #sum{B : g(B), not c(B), B > 1} = 1.
+
+### random-158
+% random program, seed 158
+n(1..5).
+e(1,1). e(3,4). e(4,5).
+s(f(1)). s(h).
+c(a). c(-2). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0 :- s(X), p6(Z), p5(Z,Z+1,Y).
+p1(X..Y) :- p2(Y,X,X), Z = X..3, p0, p1(f(1)).
+{ p2(A,Y,Y) : c(A) } :- Y >= #sup, e(a,_), p6(Y), not p5(_,_,Y).
+p3 :- not gh(Y,f(1)), s(Y), Y = 1..3.
+0 <= { p4(A,Y) : n(A), A < 3 } :- p4(Z+1,X), n(Z), n(Y).
+p5(Z,Y+1,Z) :- Y = 1..3, p5(Y,Z**2,Z), Y <= 2, #count{B : gh(B,Y), not c(B)} <= #inf, p2(Z,Z,Y), p5(Z,Y,Y).
+:- p0, not #max{A : s(A)} > 1, n(2).
+p6(1..2) :- p0, not #max{A : s(A)} > 1, n(2).
+{ p7 } :- #min{A : gh(A,A)} = W, n(Y), p5(1,Y,Y).
+
+### random-159
+% random program, seed 159
+n(1..4).
+e(1,4). e(2,2). e(4,1). e(4,2).
+s(-1). s(f(2)). s(g(2,b)). s(f(g(3,c))).
+c(1). c(-2). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y..Y) :- W = 2..3, p2(Z,Y), p0(X), not p3(Z,_,_).
+1 { p1(A,W) : n(A) } :- W = #sum{3 : g(Z)}, Z != X, not c(_), p1(Z,X).
+:~ s(X), c(X). [1@2]
+p2(X,1..2) :- s(X), c(X).
+:- p1(Y,Z), g(X), p3(X,Y,X).
+p3(Z,Y,X/2) :- p1(Y,Z), g(X), p3(X,Y,X).
+p4 :- Z >= Z+1, not g(Z), gh(X,Z), Y = 2..3, p0(Z).
+:~ X >= #sup, p4, s(3), not p2(X,1), gh(a,X). [2@1]
+p5 :- X >= #sup, p4, s(3), not p2(X,1), gh(a,X).
+-p6(X,Y,X) :- Y = X*2, c(X), #max{1 : g(Y); B : c(B)} = 3, X <= X+1, e(X,X).
+
+### random-160
+% random program, seed 160
+n(1..3).
+e(1,3). e(2,1). e(2,2). e(2,3). e(3,1). e(3,2).
+s(f(2)). s(g(1,a)). s(f(1)). s("x").
+c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X-1,X-1) | p1(X) :- s(1), not n(0), X > #sup, s(X).
+p1(1..2) :- s(0), p8(0,3,Z), e(0,Z).
+p2(X) :- p5(Z,Y,Y), p4(Y+Z,Y,X), Z <= X, Y = 1..2.
+{ p3(W) } <= 1 :- X < 2, p5(Z,Y,X), not p0(_,0), p3(b), W = 1..Z.
+p4(W..W,W,Z) :- p0(Z,1), W = #count{3 : s(Z); 2 : c(f(1))}, c(a).
+p5(X,Z,Z) :- X > Z+1, p5(Z,Z,b), p0(X,Z).
+p6(1..2) | p2(Y..Y) :- X = 2..3, g(Y).
+p7 :- p1(Y), e(Z,1), p3(X).
+:~ p1(X), p8(X,2,Z), X < a. [X@1]
+p8(Z,X+Z,X) :- p1(X), p8(X,2,Z), X < a.
+
+### random-161
+% random program, seed 161
+n(1..5).
+e(2,5). e(4,1). e(4,4). e(5,2).
+s("x"). s(f(g(3,c))).
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ p0(Z,Z,1), p2, p8(Y,Y). [Z@2]
+p0(Z,Y,-Y) :- p0(Z,Z,1), p2, p8(Y,Y).
+p1 :- s(Y), p1, X = 1..Y, not #min{A : s(A), not c(A), A > 1} = a.
+p2 :- g(2), p6(X,X,0), s(X/2), not c(X).
+:- p6(Z,X,Z), not #count{B : e(3,B), B > 1} = X, g(Y), not s(X), Z <= #inf.
+p3(X) :- p6(Z,X,Z), not #count{B : e(3,B), B > 1} = X, g(Y), not s(X), Z <= #inf.
+p4(Y,Y) :- Y < 2, not #max{A : g(A), not c(A); 2 : s(Y)} > 1, not n(_), p10(Y).
+p5(Z) | p5(X+1) :- p6(Y,Z,Z), not #max{A : g(A); 2 : g(Y)} > W, p7(-1,X,X), Z*2 = W, not p2.
+p6(Z,X,Y) :- p1, p10(Y), p6(X,Z,X).
+:~ p3(Y), Y = #sup, not p6(Y,Y,Y), Y = 1..2. [2@2,Y]
+p7(Y,Y,Y) :- p3(Y), Y = #sup, not p6(Y,Y,Y), Y = 1..2.
+:- gh(X,Y), g(Y), X >= X, Y..3 = Z, p10(X).
+p8(X,X) :- gh(X,Y), g(Y), X >= X, Y..3 = Z, p10(X).
+p9(Z,X) :- p0(Y,X,Z), p9(Y,Z), Y <= 3, p7(Z,Z,Y\2).
+p10(Y) :- p7(_,Y,"q"), e(Z,2), p1.
+
+### random-162
+% random program, seed 162
+n(1..3).
+e(2,2). e(3,1). e(3,2).
+s(g(1,a)). s(f(1)).
+c(1). c(f(a)). c(a). c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:- Y = 2..3, g(X), p7(Z/2,X+1,_), W = #max{2 : g(Y); B : s(B)}, n(Z).
+p0 :- Y = 2..3, g(X), p7(Z/2,X+1,_), W = #max{2 : g(Y); B : s(B)}, n(Z).
+:~ not #count{A : s(A); A,B : gh(B,A), A > 1} <= 2, p4, W = Z+1, p3(Y,Z), c(X). [Y@2,Y]
+p1(Z) :- not #count{A : s(A); A,B : gh(B,A), A > 1} <= 2, p4, W = Z+1, p3(Y,Z), c(X).
+p2(Y,Y) | p0 :- X = #inf, gh(X,Z), s(Y), p6(Y).
+p3(1..2,1..2) | p3(1..2,1..2) :- p4, #sum{A : g(A)} < 2, not p6(_).
+p4 | p5 :- n(X), not p7(X,X,_), X <= 3.
+-p5 :- p0.
+{ p6(A) : n(A), A < 3 } :- s(Y), Z = 1..4, p2(X,Z).
+p7(Z,Z,Z) :- p7(0,Z,"q").
+
+### random-163
+% random program, seed 163
+n(1..5).
+e(2,2). e(2,4). e(3,2). e(4,5). e(5,1).
+s(f(g(3,c))). s(f(2)).
+c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X,X) | p4(3) :- s(Z), X < Z/2, p1, p5(Z+1,X).
+:- Y = 1..2, n(Y), #min{A : gh(A,Y); B : c(B), not c(B)} != 3.
+p1 :- Y = 1..2, n(Y), #min{A : gh(A,Y); B : c(B), not c(B)} != 3.
+p2(Y,1) :- p5(Z,X+1), p2(X,Y), p8(1,Y).
+p3(Y,1..2) :- X = 2..3, gh(Y,b), #min{B : g(B), not c(B), B > 1; 2 : c(3)} <= X.
+-p4(X) :- p2(a,X), p6(X), Z = 2..3, not p0(b,Y), p7(Y).
+-p5(1..2,1..2) :- p1.
+:- Z = 1..Y, p3(X,_), X != -X, not n(Y), p8(Y,X).
+p6(Z) :- Z = 1..Y, p3(X,_), X != -X, not n(Y), p8(Y,X).
+:~ #sum{B : g(B); A : gh(0,A)} != 0, p7(X), X > X+1, p1. [1@1]
+p7(X) :- #sum{B : g(B); A : gh(0,A)} != 0, p7(X), X > X+1, p1.
+-p8(X,1..2) :- not s(Y), p8(X+1,Y), X > #inf, n(X).
+p9(Z+1,Z,Y) :- p9(Y,X,Z), p10(2,Y,1), not p7(Y), p8(Y-1,Y), X > a, #inf <= #sum{2 : n(Z); 1 : c(Y)}.
+p10(Z,Y*2,1) :- p2(Z,1), Z > a, p2(Y,Y).
+#show p0/2.
+
+### random-164
+% random program, seed 164
+n(1..3).
+e(1,2). e(2,1). e(2,2). e(2,3).
+s(g(2,b)). s(f(2)). s(g(1,a)). s(f(g(3,c))). s(f(1)). s(-1).
+c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y) :- e(Y,X), c(1).
+p1(X) :- Y <= #sup, s(Y), X = Y..3, e(Y,Y), not e(_,_).
+p2 | p0(Y) :- p0(Y).
+p3(X) :- X = Z-1, p0(Z), not p0(Z).
+p4(Z*2,Z,X) :- Z**2 = X, p1(Z), p2, not #count{B : c(B)} != 3.
+
+### random-165
+% random program, seed 165
+n(1..3).
+e(1,1). e(1,2). e(3,2).
+s(f(g(3,c))). s(h). s(g(2,b)). s(f(1)). s(f(2)).
+c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X,Y+1) :- not g(f(1)), e(Y,X).
+-p1(b,f(1)) :- not p5(-1,X), g(Y), Y+1 = X.
+p2 :- n(Y), not p1(_,Y).
+p3(1,Y,X..Y) :- Y/2 = X, c(Y), not 3 = #max{1 : g(a)}.
+{ p4(A,Y) : c(A) } <= 1 :- p4(Z,Y), s(f(g("q",Y))), W = #sum{A,B : gh(A,B), A > 1}.
+:~ g(Z), X = Z..3, Z <= a. [Z@1]
+p5(2,Z+X) :- g(Z), X = Z..3, Z <= a.
+
+### random-166
+% random program, seed 166
+n(1..3).
+e(1,2). e(1,3). e(2,2). e(3,1). e(3,3).
+s("x"). s(-1).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z) | p4(Z,Z..Z,Z) :- Z = 1..4, p2(Z), s(1), not p4(Z,Z,Z), g(-Z).
+p1(Y) :- e(X*2,Z), not n(_), Y = 2..3, X < #sup, p0(X), c(X).
+1 { p2(A) : c(A) } :- Y < 2, p0(Y), not c(0), p2(Z).
+p3(Z+1,Z) :- n(Z).
+:- p4(X,X,X), X >= X, X..3 = Y, p2(3).
+p4(X,Y,Y**2) :- p4(X,X,X), X >= X, X..3 = Y, p2(3).
+#show p0/1.
+
+### random-167
+% random program, seed 167
+n(1..3).
+e(2,2). e(2,3). e(3,1).
+s(f(1)). s(g(2,b)). s(h). s(-1). s(f(2)). s("x").
+c(a).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0 :- s(Y), Z = Y+Y, not p0, g(X), Z = 1..1.
+p1(Z,Z) :- p4(Z).
+:~ p5, not gh(X,X), W = #min{A : n(A), not c(A); A : c(A), A > 1}, p2(X,f(1),1), c(Y). [1@1,W]
+p2(X,1..2,X) :- p5, not gh(X,X), W = #min{A : n(A), not c(A); A : c(A), A > 1}, p2(X,f(1),1), c(Y).
+p3(Z) :- e(X,Z), X >= Z\2, p8.
+p4(X) :- g(X), Y = X/2, X <= X+1, p8, X = 1..3.
+p5 :- Y <= 2, g(Y), p6, X = Y..3.
+p6 :- p7.
+-p7 :- p5, s(3), not p2(_,1,_).
+p8 :- p9(X,Y), n(Y), p4(X), not g(f(1)), Z = Y*2.
+p9(1..2,1..2) | p9(1..2,1..2) :- p5.
+#show p0/0.
+
+### random-168
+% random program, seed 168
+n(1..5).
+e(2,5). e(4,2). e(5,3).
+s(g(2,b)). s(-1). s(h).
+c(f(a)). c(b). c("q"). c(a).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A) : n(A) } :- gh(Y,X), p4(Z,Y), not p0(2), W = #max{A : g(A), not c(A); A : g(A)}.
+p1(Z) :- X > 3, p2(X,Z), p1(Z), p6(X).
+p2(1..2,1..2) :- not p8, p2(2,1).
+p3(1..2) | p5(1..2,1..2) :- e(-1,f(1)), s("q").
+:~ not s(_), p2(a,a). [1@1]
+p4(1..2,1..2) :- not s(_), p2(a,a).
+p5(Z,X) :- p4(X,Z), not g(X), p5(Z,Z), c(X), #max{B : gh(Z,B), B > 1} != 2.
+p6(Y) :- W = #count{3 : n(Y)}, not g(a), c(Y).
+p7(1..2,1..2) :- not e(_,_), #max{B : gh(B,1)} < #inf, s(3), p1(a).
+p8 :- p4(Z,Z), p6(Z), Z != Z/2.
+
+### random-169
+% random program, seed 169
+n(1..4).
+e(1,1). e(1,2). e(2,1). e(2,4). e(3,3). e(4,2).
+s(g(2,b)). s(g(1,a)).
+c(f(a)). c(a). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(3) :- Y = X..3, p0(X), not p1.
+:~ X < Z*2, p2(f(1),X), e(X*2,Z), p5(X). [1@X,X]
+p1 :- X < Z*2, p2(f(1),X), e(X*2,Z), p5(X).
+p2(Y**2,b) :- e(-1,Y).
+p3(Y,1..2) :- p5(Y), Y > 2.
+0 <= { p4(A,Y) : n(A) } :- X = 1..Z, p6(Y+Y,Z,Y), p5(Y), Y > Z**2, p2(Z,1).
+p5(Z) :- p5(Z), not n(Z).
+p6(Z,Z**2,-Z) :- Z = #sup, g(Z), not p1, p0(f(1)), s("q").
+
+### random-170
+% random program, seed 170
+n(1..4).
+e(1,2). e(1,3). e(1,4). e(3,3). e(3,4).
+s(g(2,b)). s(f(1)). s(f(2)). s("x"). s(g(1,a)). s(-1).
+c(f(a)). c(b). c(-2). c("q").
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(W,Y,W) | p0(W,X,W) :- not gh(X,Y), W = #sum{A : g(A)}, Y = 1..1, gh(Y,X).
+p1(Z,X) :- p2(X,Z,Z), c(Z), X < Z, not p2(Z,Z,Z), s(-Z).
+-p2(Y,X,Y+1) :- c(Y), X = 1..Y.
+p3(Z,-Z) :- n(Z), X = Z/2, not #sum{B : gh(B,2), not c(B); 2 : g(-1)} > 3, n(Z**2).
+
+### random-171
+% random program, seed 171
+n(1..5).
+e(2,2). e(2,4). e(3,3). e(4,1). e(5,4).
+s(g(1,a)). s(-1). s(h).
+c(b). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- p2(Y/2), p1(Y,X), X <= a, c(X-1), W = #max{A : gh(A,A), not c(A)}, not p1(X,_).
+p1(Z,X) :- Y < a, p1(Y,X*2), Z = 1..X, not e(X,Y), #sum{1 : g(3); A : gh(A,X), A > 1} = W, n(X).
+-p2(2) :- p2(X), p2(X/0), s(f(Z)), W = #max{A : n(A), A > 1; 2 : c(X)}.
+p3(1,Z) :- not p3(Y,Z), Y > #inf, p7(Y,Y), not Y > #min{3 : c(X)}, p0, e(2,Z), Y..3 = X.
+p4 :- gh(Y,X), W = #sum{1 : g(Y)}.
+:- Y = 1..3, s(f(Y)), p0, not #sum{1 : g(Y)} < #sup.
+p5(Y,Y,Y+1) :- Y = 1..3, s(f(Y)), p0, not #sum{1 : g(Y)} < #sup.
+p6(1..2,Y,Y/2) | p6(Z,Y,Y+1) :- p6(Z,Z,1), c(Y), Z = #sum{B : e(Z,B), not c(B); A : g(A), not c(A), A > 1}.
+p7(Y,Y) :- e(Z,Y), gh(Z,Z), Y < #inf, not p4, not #min{A,B : e(B,A); A : g(A)} <= a.
+-p8(X..X) :- #min{B : s(B), B > 1} > 2, p7(X,Y), W = Y..3, Y >= #inf, p3(Z,Y+1).
+#show p0/0.
+
+### random-172
+% random program, seed 172
+n(1..4).
+e(2,3). e(3,1). e(4,2). e(4,4).
+s(f(1)). s(g(2,b)). s(g(1,a)). s(h). s("x"). s(f(2)).
+c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(2) :- p7, W = #sum{3 : g(3); B : g(B), not c(B)}, not p7, p9(1,"q").
+p1(Z) :- not c(b), p10(Y,Y,X), c(Z).
+p2(Y) :- p2(Y), Y <= 2, X = Y..3, not gh(X,Y), n(Y).
+p3 :- not p1(Z), g(Z).
+:- p4(Y), not p2(Z), #count{1 : g(2)} >= 3, p4(X), p6(Z,Y,X).
+p4(Y) :- p4(Y), not p2(Z), #count{1 : g(2)} >= 3, p4(X), p6(Z,Y,X).
+p5(Z,Z) :- p0(Z), not p8(Z,Z,Z), Z = #sup.
+p6(Z+1,X,X..Y) :- Z < 2, not p1(Z), p6(X-1,Z,Z), p6(Y,Z,Y), p10(b,X,X).
+0 <= { p7 } :- #max{3 : g(X)} != a, p8(1,Y,X), not g(1), p10(Y,Y,X).
+1 { p8(A,Y,Y) : n(A) } :- W = #sum{2 : c(Y); B : n(B), not c(B), B > 1}, Y < Y-1, c(Y).
+-p9(a,1..2) :- p3, p9(Y,X).
+1 { p10(A,1,1) : c(A) } 2 :- c(f(1)).
+
+### random-173
+% random program, seed 173
+n(1..4).
+e(2,2). e(2,4). e(3,1). e(3,2). e(4,1).
+s(f(1)). s(g(2,b)).
+c(1). c("q").
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:- p1, not p3(_,b), 2 >= #min{1 : g(2); B : gh(B,2)}.
+p0(1..2) :- p1, not p3(_,b), 2 >= #min{1 : g(2); B : gh(B,2)}.
+p1 :- p0(2), gh(Z,Z), not e(_,_), p2(X).
+p2(X..X) :- c(X), X = 3.
+p3(W,X) :- not p2(X), X < X*2, p1, W = #count{B : e(B,0), not c(B)}, p0(X).
+:- not #max{A : gh(A,-1), not c(A), A > 1} <= X, gh(Z**2,X), Z <= 2, not c(X), c(Z), p0(Z), -Z = Y.
+p4(Y,Y) :- not #max{A : gh(A,-1), not c(A), A > 1} <= X, gh(Z**2,X), Z <= 2, not c(X), c(Z), p0(Z), -Z = Y.
+p5(1,W) :- not n(W), p6, W = 1..1, s(f(W)).
+:~ c(Y), n(Y), Y != Y, X = 2..3. [1@1,X]
+p6 :- c(Y), n(Y), Y != Y, X = 2..3.
+
+### random-174
+% random program, seed 174
+n(1..3).
+e(1,1). e(1,2). e(1,3). e(2,1). e(2,2). e(3,2).
+s(f(2)). s(f(g(3,c))). s(g(1,a)). s(-1). s(h). s(g(2,b)).
+c(a). c(f(a)). c(-2). c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- not n(X), p0(1), #sup = #sum{B : s(B); A : s(A)}, n(X).
+p1(X+1,2) :- g(a), e(Z,X), Z <= 3, not p2(Z,Z), n(X).
+1 { p2(A,X) : n(A) } :- p2(X,X), not p3(f(1)), X != 3.
+p3(Y) :- not p3(X), Y = X..3, #min{B : c(B), not c(B)} > 2, n(X).
+
+### random-175
+% random program, seed 175
+n(1..4).
+e(1,2). e(3,1). e(4,1). e(4,4).
+s(g(1,a)). s(-1). s(h). s("x").
+c("q"). c(f(a)).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z,Z) :- p5(Z), not p2(Z,_).
+p1(X..X) :- p3(Z), Z..3 = X.
+p2(X,X) | p7 :- p5(Z), X = 1..3, gh(Y,Z), p3(X).
+p3(-X) :- c(Z), not #max{A : e(A,W), not c(A)} >= 2, Z = 1..1, p0(X,Z), g(Y), W = 1..Y.
+1 { p4(A,X) : n(A) } :- Z >= #count{B : g(B); 2 : g("q")}, p4(Y,X), p2(Z,Z).
+p5(Z) :- Z <= Y*2, p0(Y,Z), p2(Z,Y).
+-p6("q",Z) :- Z = Y/2, p8(X,Y), p2(Y,X).
+p7 :- p1(Z), not p0(Z,Z), g(1).
+p8(Z,Y*2) :- p1(Y), W = #count{2 : gh(Z,b); A : n(A), not c(A), A > 1}, Z = 2..3, p4(X,Y/2), Y != 2.
+#show p0/2.
+
+### random-176
+% random program, seed 176
+n(1..3).
+e(1,1). e(2,3).
+s("x"). s(f(1)). s(-1). s(f(g(3,c))). s(g(1,a)). s(g(2,b)).
+c(1). c("q"). c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2,Y) :- p6(Y,Y,Y), not g(Y), X > Y, p0(X,Y).
+p1(Z,Z,X) :- not n(Z), Z = 1..Y, Y < #inf, gh(X,Y).
+:~ X = Y, W = #sum{A : g(A); A : e(A,A)}, p7(Z,Y,X), p8(Y,X). [X@1,X]
+p2 :- X = Y, W = #sum{A : g(A); A : e(A,A)}, p7(Z,Y,X), p8(Y,X).
+p3(-1) :- p0(X,1), p3(X/2), not c(X).
+p4(Y,X) :- p1(Z,Y,Z), p4(X,Z), p4(Z,Z), X = Z+1, not p6(Z,1,Y).
+p5(Y..Y) :- Z = Z*2, not p3(Y), s(f(Y)), p4(2,Z).
+1 { p6(A,Z,X) : c(A) } <= 1 :- s(g(1,X)), p4(Y,Z).
+{ p7(A,X,X) : n(A), A < 3 } :- p7(X,X,X), not p4(X,_), p8(X,X).
+{ p8(A,X) : n(A), A < 3 } 2 :- c(X), g(Y), X > X-1, g(X+X).
+p9 :- #sup <= #min{A : g(A)}, not p6(Y,_,Y), p4(X,Y), Y = a.
+
+### random-177
+% random program, seed 177
+n(1..3).
+e(1,3). e(2,1). e(2,3). e(3,3).
+s(f(2)). s(-1). s(f(1)). s(f(g(3,c))).
+c("q"). c(1). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y) :- e(3,Y), #max{B : g(B)} > X, gh(X,Y).
+:~ g(Z), #max{A,B : gh(B,A); A,B : gh(B,A)} <= #inf, p1(Z,X), n(Z). [X@1,X]
+p1(Z,X\2) :- g(Z), #max{A,B : gh(B,A); A,B : gh(B,A)} <= #inf, p1(Z,X), n(Z).
+p2(X) :- p2(X), p2(Y), #max{B : g(B), not c(B)} != Y, X >= 3.
+p3(X,Z,Z) :- p4(X+Z), not n(2), p0(X), Y != X\2, p3(Y,Z,X).
+p4(f(1)) :- Z = Y/2, X < 3, p1(X,Y).
+#show p0/1.
+
+### random-178
+% random program, seed 178
+n(1..3).
+e(1,2). e(1,3). e(2,1). e(2,3). e(3,2).
+s(g(2,b)). s(-1). s(f(2)). s(h). s("x").
+c(a). c(-2). c(b). c(1).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z,a) | p3 :- p7(X,X), c(Z), not p5(X,X).
+1 { p1(A,Y,X) : n(A) } :- p4(X,Y,b), p3, not p3, p2.
+p2 | p3 :- not p6(Y,Y), Y = 1..3, Y >= Y+1, s(Y).
+p3 | p4(X..X,X,X) :- not e(b,3), gh("q",X), X <= -X.
+:~ #min{B : gh(B,f(1)); B : g(B)} < 3, p3. [1@1]
+p4(1..2,-1,1..2) :- #min{B : gh(B,f(1)); B : g(B)} < 3, p3.
+p5(Z**2,Y) | p2 :- p1(Y,Z,Z), not #min{3 : s(Z); B : n(B)} > #inf.
+p6(W/0,X) :- Y > W+1, p6(3,Y), X = 2..3, s(f(W)).
+p7(Y,X) :- Z != #sup, p7(Y,Y), not p5(Y,_), gh(Z,Y+1), n(X).
+
+### random-179
+% random program, seed 179
+n(1..3).
+e(1,1). e(2,1). e(3,2).
+s(h). s(f(2)). s("x"). s(-1). s(g(1,a)). s(f(g(3,c))).
+c(-2). c(b). c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+{ p0(A) : c(A) } :- X != #inf, g(Z), p7(X/2,Z), p0(X).
+p1(f(1)) :- not p4(Y), e(Y,X), not #sum{B : g(B), B > 1; 3 : c(X)} <= Y, p1(X).
+p2(Z) | p2(Z) :- p2(Z), #min{A : s(A); A : g(A)} != a.
+{ p3 } :- gh(Z,Z), p5, p1(Z), #count{A : g(A)} = 2.
+p4(X+1) :- not p7(X,_), p4(Z), p3, p3, Z <= #inf, X = 2..3.
+p5 :- not p7(-1,X), p7(X-1,X), p1(X), #sum{2 : g(2); A,B : gh(B,A)} <= X.
+p6 | p3 :- p1(a), p0(1).
+:~ e(-1,X), not e(Y,Y), Y = 2..3, #sum{A : e(A,0), A > 1; 3 : n(3)} > 1. [Y@1,Y,X]
+p7(X,Y+1) :- e(-1,X), not e(Y,Y), Y = 2..3, #sum{A : e(A,0), A > 1; 3 : n(3)} > 1.
+
+### random-180
+% random program, seed 180
+n(1..3).
+e(1,3). e(3,1). e(3,2).
+s("x"). s(f(2)). s(h). s(f(1)). s(-1). s(f(g(3,c))).
+c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- e(X,Y), gh(X,Z), p5(Y,X+1,X).
+-p1(X) :- 3 < #max{A : g(A); B : c(B)}, Y <= Y-1, p2(Y,X).
+p2(Y,Y) :- #max{A : g(A); 1 : g(Y)} = 0, Y != a, p2(Y,Y).
+:- not n(X), W = #sum{B : n(B); B : g(B)}, p3(2,Y), p6(Z,Z,X).
+p3(1..2,W+1) :- not n(X), W = #sum{B : n(B); B : g(B)}, p3(2,Y), p6(Z,Z,X).
+p4(W,1..2) :- Y < Y*2, #count{A,B : gh(A,B)} = W, p0, p1(Y).
+p5(Z,X,X) :- n(X), s(3), X = 1..1, gh(X,Z), Z <= a, #min{A : c(A); A : g(A)} = a, not p5(2,"q",Z).
+p6(Z,Z,X) :- p0, X = #inf, not p4(Z,Y), p6(X,Z,a), p6(X,Z,X), not #sup = #min{A,B : e(A,B); B : gh(X,B), B > 1}, Y = 1..X.
+#show p0/0.
+
+### random-181
+% random program, seed 181
+n(1..5).
+e(1,3). e(3,2). e(3,3).
+s("x"). s(g(2,b)). s(f(g(3,c))).
+c(a). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(W+1) :- #min{B : g(B); 3 : s(1)} = 2, p5(X,Y), c(Z), W = 1..Z.
+p1(Z) :- not p1(X), 2..3 = W, Z != Y+1, p1(Y), g(Z), Y = 1..3, #inf <= #max{A : g(A); A : n(A), not c(A), A > 1}, p1(X).
+{ p2(Z) } 2 :- Z >= Z**2, not p2(Z), s(g(0,Z)), p0(b).
+p3(Z/0) :- gh(a,Y), #min{B : n(B); 1 : g(Z)} <= #inf, e(Y,Z), Z >= Y, not p1(a).
+p4(Y,Y-1) :- p0(Y), n(X), p0(Y).
+:~ not p3("q"), s(-1). [1@2]
+p5(1..2,1..2) :- not p3("q"), s(-1).
+p6(X) :- n(X).
+:~ p7(X,Y), Y != a, W = #sum{A : g(A), not c(A)}. [X@2,W]
+p7(2,X) :- p7(X,Y), Y != a, W = #sum{A : g(A), not c(A)}.
+
+### random-182
+% random program, seed 182
+n(1..4).
+e(2,2). e(3,1). e(3,3). e(4,3).
+s(f(2)). s("x").
+c(a). c(-2). c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+:~ Y >= #sup, p0(Z), p2(X,Y), not p0(_). [X@Y]
+p0(Z) :- Y >= #sup, p0(Z), p2(X,Y), not p0(_).
+p1(Y) :- p3(Y,Z,-X), Z < 3, n(Y), p3(X,Z,Z), W = 2..3, Y = 1..2.
+:- X != #sup, p2(1,X), W = #max{A : g(A), not c(A), A > 1; B : s(B)}.
+p2(W,X-1) :- X != #sup, p2(1,X), W = #max{A : g(A), not c(A), A > 1; B : s(B)}.
+:- not g(Z), #min{A : n(A), A > 1; B : c(B)} > 3, gh(Z,2), Z != a.
+p3(Z,Z*2,Z) :- not g(Z), #min{A : n(A), A > 1; B : c(B)} > 3, gh(Z,2), Z != a.
+p4 :- #min{1 : e("q",1); B : g(B), not c(B)} >= 3, n(1), g(0).
+p5(Z+Y,f(1),Z) :- Y != Y+1, p2(Y,Z), not #count{A : s(A)} >= 2, not p4, p5(Y,Z,3), p1(Y).
+#show p0/1.
+
+### random-183
+% random program, seed 183
+n(1..3).
+e(1,1). e(2,2). e(3,1).
+s(f(2)). s(f(1)). s(f(g(3,c))). s(-1). s(h). s("x").
+c(f(a)). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ not g(2), p3. [1@1]
+p0(1..2,1..2,1..2) :- not g(2), p3.
+p1(Y,Y) :- not p1(_,Y), p2(Z,Y), gh(Z,1), Y > Z*2.
+p2(W,W) :- W = #max{2 : n(a)}, p2(1,Z).
+p3 | p2(Y,b) :- c(Z), W = #count{A : gh(A,Y), A > 1; A : gh(Y,A)}, gh(0,Y).
+
+### random-184
+% random program, seed 184
+n(1..4).
+e(2,3). e(2,4). e(3,3).
+s(f(1)). s(f(2)). s(h). s(g(1,a)). s(f(g(3,c))). s("x").
+c(b). c(a). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y,Z**2) :- p3(Y), X = 1..Z, gh(Z,Z), Y = Y+Y, not p0(_,Z).
+-p1 :- e(X,Z-1), Y = 1..Z, p1, not p1, g(Z).
+-p2(Y,Y) :- p2(Y,Z\2), p2(Y,Z).
+p3(Z) :- p3(Z), e(Y,Z+1), not c(Y).
+p4 :- Y <= #inf, p0(3,Y\2), not #sum{B : g(B)} <= a, not gh(Y,Y), e(Y,1).
+
+### random-185
+% random program, seed 185
+n(1..3).
+e(1,2). e(2,1). e(2,3). e(3,2).
+s(g(2,b)). s(-1).
+c("q"). c(f(a)). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ p0(b), p6(X), not p2(X,X), W = #sum{1 : g(X)}, X = X-1, p0(X). [1@1,W]
+p0(X) :- p0(b), p6(X), not p2(X,X), W = #sum{1 : g(X)}, X = X-1, p0(X).
+p1(Z,Z) :- Z >= Z\2, p3(Z).
+:~ 1 = #sum{B : gh(B,X), not c(B); A : g(A)}, not gh(_,Z), p7(Z,Y,X*2), p4(Y,3), p9(X,Z). [2@1]
+p2(X..Z,X) :- 1 = #sum{B : gh(B,X), not c(B); A : g(A)}, not gh(_,Z), p7(Z,Y,X*2), p4(Y,3), p9(X,Z).
+:- Z <= 3, p3(2), p7(Z,Y,Z-1), not p4(Z,_), p9(X,Z).
+p3(Z/2) :- Z <= 3, p3(2), p7(Z,Y,Z-1), not p4(Z,_), p9(X,Z).
+p4(X,X) :- s(X), p4(Y/0,Y**2), p8(X,Y), not p0(Y).
+{ p5(A,Z,Z) : n(A), A < 3 } :- not p6(Z), Z > Z/0, p9(1,Z), p3(Z*2).
+:~ e(X,Z), W = #sum{B : gh(B,b); 1 : n(b)}, X = -Z. [1@2,W]
+p6(1..2) :- e(X,Z), W = #sum{B : gh(B,b); 1 : n(b)}, X = -Z.
+p7(b,X,0) | p8(X,X) :- W <= 3, e(W**2,X), s(g(W,1)).
+:- p5(X,Z,Y), #sum{A : e(A,A)} > Z.
+p8(Y*2,X) :- p5(X,Z,Y), #sum{A : e(A,A)} > Z.
+1 { p9(Y,-1) } :- gh(X,X), p9(X,Z), p8(a,Y).
+#show p0/1.
+
+### random-186
+% random program, seed 186
+n(1..4).
+e(1,2). e(1,4). e(3,1). e(4,1). e(4,3).
+s("x"). s(f(g(3,c))). s(g(2,b)). s(f(2)). s(f(1)).
+c(-2). c(a). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+:~ p4(Y). [1@2]
+p0(Y) :- p4(Y).
+:- p3(X,Z,Y), gh(X,Y), p2(X+1,Y,X).
+p1(X,3) :- p3(X,Z,Y), gh(X,Y), p2(X+1,Y,X).
+:~ X..3 = Y, #max{3 : n(Y); B : c(B)} >= 0, X != X/2, n(X). [X@1,Y]
+p2("q",X,Y) :- X..3 = Y, #max{3 : n(Y); B : c(B)} >= 0, X != X/2, n(X).
+p3(W,W,1..2) :- e(Y+1,1), W = #min{A : e(A,A), not c(A)}, Y != Z+1, p3(Y,Z,Z), e(Y,Z).
+p4(1..2) | p0(Z) :- p1(X,Z), W = 1..Z, gh(Y,Z), not Z > #count{2 : n(X); 3 : e(Y,2)}, Y >= X, p0(Z).
+
+### random-187
+% random program, seed 187
+n(1..4).
+e(2,1). e(2,3). e(2,4). e(4,2). e(4,3).
+s(f(g(3,c))). s(g(2,b)). s(f(1)). s(g(1,a)). s(-1). s(f(2)).
+c(b). c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- Y**2 = X, p0(Y), 2 <= #count{2 : n(Y); A : g(A)}, Y != Y/0, not gh(X,Y), p5, p0(Y).
+{ p1(A,Y) : c(A) } :- p1(X+1,Y), p1(Y,Y), Y <= Y, c(X), Z = 2..3, Y >= #min{A : g(A), A > 1}.
+p2(Z,X,Z) :- X >= 3, e(Z,X).
+p3(X) :- p3(X), X = 2, s(Z), X = 1..1, c(Z).
+p4(Z) | p3(0) :- p4(Z).
+p5 :- p2(X,X,X), not c(X).
+
+### random-188
+% random program, seed 188
+n(1..5).
+e(2,1). e(3,1). e(3,3). e(3,4).
+s(h). s(f(1)). s(-1). s(f(g(3,c))).
+c("q"). c(1). c(a). c(-2).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(1..2) | p0(1..2) :- not g(_), p7.
+p1(Z) :- X < Z\2, p5(Z,_,X), #count{2 : e(X,Z)} <= X, c(Z).
+{ p2(A,Z) : n(A) } :- p2(Z,Z/2), p6(Z,0).
+p3(1..2,1..2) | p4(b,b,1..2) :- p3(2,0), not p0(a), p2(3,"q"), p7.
+p4(Y,Z,1..2) :- e(X,Z), p5(Z,X,Y), s(f(g(X,2))).
+p5(W,W,Y) :- W = #min{B : n(B), not c(B)}, p2(1,Y), s(Y), e(Y,3), X = Y..3, Y != a, not p1(1).
+p6(-1,X) :- Z = Y*2, X >= X/2, c(X), p6(Y,Y), not p8(_).
+p7 :- p6(X,X), e(Z,Y).
+p8(Z*2) :- g(Z), p3(Y,3), p6(_,Z).
+
+### random-189
+% random program, seed 189
+n(1..4).
+e(1,1). e(2,1). e(2,2). e(3,3). e(4,1).
+s(-1). s(f(g(3,c))).
+c(f(a)).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:- p6(Z,X,Z), p1(Y,X), not p6(X,Y,Y), p0(X), X <= Y.
+p0(Y) :- p6(Z,X,Z), p1(Y,X), not p6(X,Y,Y), p0(X), X <= Y.
+p1(f(1),X\2) :- X = a, not e(_,2), p6(-1,Z,X).
+p2(Y*2) :- e(X,X), g(Y), p5(a), Y > Y, W = #count{A : gh(A,Y); B : g(B), not c(B)}.
+:~ not p0(_), p5(-1), W = #sum{A : gh(A,a), not c(A), A > 1}. [2@2]
+p3(W,W,W) :- not p0(_), p5(-1), W = #sum{A : gh(A,a), not c(A), A > 1}.
+{ p4(A) : c(A) } 2 :- #count{A : c(A), not c(A); B : n(B)} = W, s(f(f(1))), g(X), X < #sup, p2(3).
+p5(X*2) :- X > X+1, p5(X), not n("q"), X = 1..1.
+p6(-1,Z,0) :- e(Y,Z), #min{B : n(B)} = 3.
+
+### random-190
+% random program, seed 190
+n(1..3).
+e(1,1). e(2,2).
+s(f(1)). s(h).
+c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z,W*2) | p7(Z,W) :- p5(Z), p1, Z != #inf, #sum{A : s(A); A,B : gh(A,B), not c(A)} = W.
+{ p1 } :- not n("q"), W = Z..3, p3(Y,Z,X), p3(Y,X,Y).
+-p2(X,X+1,X) :- not p6(X), p7(X,2), p7(X/0,0), p5("q").
+p3(1..2,Y,1) :- Y = Y*2, p2(Y/2,b,Y), p7(Y,Y).
+p4(Y*2,Y..X,Z..W) :- p7(Z,X), W = 2..3, #sum{A : c(A); B : g(B)} < 3, p7(Y,Y), not p7(X,3).
+p5(Z) :- p5(2), p0(Z,b), p3(Y,Y,0).
+p6(X) :- not e(X,X), p6(X), p1, g(b).
+0 <= { p7(X,X) } :- Z < a, Y = Z..3, c(X), p2(Z,Z\2,Z), c(Z).
+
+### random-191
+% random program, seed 191
+n(1..5).
+e(1,4). e(2,4). e(4,1). e(4,3). e(5,1). e(5,5).
+s(f(2)). s(f(g(3,c))).
+c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+:~ c(Y), c(Z), Y <= 2, p6(Z+1). [Y@1,Y,Z]
+p0 :- c(Y), c(Z), Y <= 2, p6(Z+1).
+p1("q") | p4(X..Y) :- Y > #inf, p1(Y), c(X), p0.
+p2(Z) :- Z = 1..1, not c(Z), p4(Z), p2(1).
+p3(1..2) :- p1(-1), not g(3).
+-p4(1..2) :- p6(1), W = #count{B : g(B)}, not gh(-1,_), p0.
+p5 | p8(X,-X,X) :- p1(2), #min{A : n(A); A : gh(2,A), not c(A), A > 1} < 2, c(X).
+p6(W) :- W = X\2, p6(X), 0 >= #min{B : gh(Z,B)}, p8(Y,Z,Y), not p8(Z,Y,Y), s(Z).
+p7(Z,Z,Z) :- p7(X,Z,Z), not p6(_), X != a, p2(X).
+0 <= { p8(A,X,Z) : n(A) } :- p8(Z,Z,X), #max{A : g(A), not c(A); A : c(A), A > 1} >= 1, p1(X), p0.
+
+### random-192
+% random program, seed 192
+n(1..4).
+e(1,4). e(3,2). e(3,4).
+s(-1). s(f(2)). s(f(g(3,c))).
+c(1). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1) :- g(X), not p0(X), X = 2.
+p1(1..2,X,Z) :- p0(X), s(Z), 1..X = Y.
+p2(Y) :- #sum{A : g(A), not c(A); A,B : gh(A,B)} = 2, p2(Y).
+:~ not g(0), p0(Y), p0(Y), p5(Y,Y), X = 2..3. [Y@1,X,Y]
+p3("q",Y+1) :- not g(0), p0(Y), p0(Y), p5(Y,Y), X = 2..3.
+-p4(Y,Y,X) :- p5(X,Y), p1(Y,Y,Y).
+:~ not p1(X,X,X), gh("q",Z), Z != Z-1, X = 2..3. [X@2]
+p5(-X,0) :- not p1(X,X,X), gh("q",Z), Z != Z-1, X = 2..3.
+{ p6(A,Z,X) : n(A) } :- #sum{B : n(B); A : c(A)} = W, p5(Z,Z), p0(X).
+p7(X/2) :- not #min{B : g(B)} != 3, p7(X).
+
+### random-193
+% random program, seed 193
+n(1..5).
+e(1,3). e(2,3). e(2,4). e(5,2). e(5,3). e(5,5).
+s(g(2,b)). s(-1). s("x").
+c(-2). c(1). c(f(a)).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z) :- p2(X), g(Z), gh(Y,Y).
+{ p1(A,Y,Y) : n(A), A < 3 } :- p6(Y), not gh(-1,_).
+p2(Y) | p0(Y) :- c(Y).
+p3(X+W) :- W = 2..3, p1(X,2,Z), Y >= #max{1 : g(Z); A : g(A)}, not p6(a), p3(Y).
+p4(Y,X) :- #min{3 : g(X)} > a, s(X), not p5(f(1),X,X), X..3 = Y.
+p5(Z+1,1..2,Z) :- gh(X,Z), not #max{B : c(B), B > 1; B : gh(X,B), not c(B)} > X, p3(1), not p0(Z), X = 1..3, X < X\2, p0(Z+1).
+p6(Z) :- Z < Z**2, p0(Z), not p0(X), p1(Z\2,Y,X).
+
+### random-194
+% random program, seed 194
+n(1..5).
+e(3,4). e(5,2).
+s(-1). s(g(2,b)). s(g(1,a)). s(f(2)). s(f(1)).
+c(-2). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- c(X), X <= 2.
+p1 | p0(Y) :- Y >= #inf, p5(Y), p0(Y).
+p2(Z,Z,Z) :- Z = 1..1, e(Z,Z).
+{ p3(A,Z) : n(A) } :- X = a, p0(X), p1, p3(X,Z).
+p4(Z) :- p4(Y), Z = Y+X, p5(X), p1.
+p5(X) :- W = #count{2 : c(b)}, g(Z), not p2(_,Z,Z), p5(X), p5(X).
+:- Z > a, p6(Z,X), 1 <= #sum{A : s(A)}, p6(X,X), p5(X*2).
+p6(1,Z) :- Z > a, p6(Z,X), 1 <= #sum{A : s(A)}, p6(X,X), p5(X*2).
+
+### random-195
+% random program, seed 195
+n(1..5).
+e(1,2). e(1,3). e(2,3). e(2,4). e(3,2). e(5,5).
+s(-1). s("x").
+c(-2). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0 :- gh(X,Z), p2, p4(Y), not p4(Z).
+p1(1..2,Y) | p2 :- p4(f(1)), W = #max{B : g(B)}, p1(Z,Y), gh(Z,X).
+p2 :- p4(Z), not p3, Z >= 3.
+p3 | p2 :- not p0, g(X), X > 3, Y = X..3, #max{A : g(A)} > #inf.
+p4(1..2) :- c(f(1)), p2.
+#show p0/0.
+
+### random-196
+% random program, seed 196
+n(1..5).
+e(1,2). e(1,3). e(2,5). e(3,5). e(4,3). e(5,3).
+s(h). s(f(g(3,c))). s(g(1,a)). s("x"). s(g(2,b)). s(f(1)).
+c(f(a)). c(-2). c(1). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(W,Y) :- W = #count{3 : c(b); B : g(B), B > 1}, p8(Y,Z,Z), not p6(X), X = Z-1.
+-p1(Y,W+W,W+1) :- gh(X,X), p5(Y), W = #count{B : gh(0,B), B > 1; 1 : g(Y)}.
+1 { p2 } :- p1(Z,Z,3), p5(Z).
+-p3(Z,Z) :- p0(Z,a), Z != #inf, p0(-Z,Z), c(3).
+1 { p4(A) : c(A) } :- n(X+1), p9(Z,Y,Z), X < Y, W = #max{A : c(A), not c(A)}, p7(X,Z).
+p5(X*2) :- Y = -X, p6(X), p3(X,X), g(X).
+{ p6(A) : n(A) } :- e(Y,Y), p0(Y,Y).
+p7(Z,-Z) :- W = #sum{3 : g(Y); A,B : gh(B,A)}, c(Y), Y > 2, g(Z).
+p8(Z,1..2,Z) :- p9(Z,Z**2,Z), p8(1,3,Z), p7(Z,"q").
+:- X = Z+1, e(Z,X), p1(0,Y,Y), p9(X\2,Z,Z+1).
+p9(X,Z,Z) :- X = Z+1, e(Z,X), p1(0,Y,Y), p9(X\2,Z,Z+1).
+
+### random-197
+% random program, seed 197
+n(1..5).
+e(1,2). e(2,2). e(5,1).
+s("x"). s(g(2,b)).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2,1,X) :- p2(X), not g(Y), Y != X-1, c(Y), c(Y).
+p1(X,X) :- p0(X,Z,a), not p2("q"), p3(1), X = Z+1.
+p2(W+1) | p1(1..2,Y) :- W = #sum{A : gh(A,A), not c(A); A : c(A), A > 1}, p3(Y), p2(Y), p3(Y).
+p3(Z) :- p5(Z,1,X), #count{1 : n(b); B : c(B)} < 2, not p2(Z).
+p4(Z,Z) :- p4(Z,Z), p4(X,Z), not n(_), c(X).
+:~ not g(_), n(a), s(2). [1@2]
+p5(1..2,1..2,1..2) :- not g(_), n(a), s(2).
+p6(X,Z) | p3(Y) :- p6(Z,Y), p3(X), X > a, p1(Y,Z).
+
+### random-198
+% random program, seed 198
+n(1..3).
+e(1,2). e(1,3). e(2,1). e(3,2).
+s("x"). s(h).
+c(1). c(-2). c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(W,W,Y) :- Y = 3, X = 1..Y, W = #count{A : c(A); B : g(B), not c(B), B > 1}, p2(Y,Y).
+p1 | p4(Z) :- n(Z), gh(a,b), Z..3 = X, Z > a.
+p2(Y+1,Y) :- not p3(_,Z,Z), p2(Z,Y), Y <= #sum{A : s(A)}.
+p3(Z,X,Y) :- s(f(X)), Y >= 2, p4(Y), Z = 2..3.
+{ p4(A) : n(A) } <= 1 :- Y <= #inf, p4(Y), n(Z), W = #count{A : c(A)}.
+
+### random-199
+% random program, seed 199
+n(1..4).
+e(1,4). e(2,3). e(3,3). e(4,1). e(4,4).
+s(g(2,b)). s("x"). s(f(2)). s(h). s(g(1,a)). s(f(g(3,c))).
+c("q"). c(1). c(a).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y) | p3 :- not p6(f(1),b), p0(Y), W = #count{B : g(B); A,B : gh(A,B)}, p2, p3.
+p1(X..X) :- p0(X), gh(Z,Z).
+:- not p0(_), g(X), p3.
+p2 :- not p0(_), g(X), p3.
+p3 :- not p7(Z,Z,Z), Z > a, n(Z).
+p4 :- p0(Z), not #sum{1 : g(Z); B : g(B), B > 1} < a.
+p5(Z-1,X-1,Z) | p1(1..2) :- Z != X-1, e(X,Z).
+p6(f(1),1..2) :- g(2), not p2.
+p7(X,Z,Z) :- X = Z/0, not c(b), p0(Z), p4.
+#show p0/1.
+
+### random-200
+% random program, seed 200
+n(1..3).
+e(1,1). e(1,3). e(3,2). e(3,3).
+s(g(1,a)). s(f(g(3,c))). s(f(1)). s(g(2,b)). s("x").
+c("q"). c(b). c(f(a)). c(1).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A) : c(A) } :- not p0(_), p6(Z,Y,X/2), g(X), p1(a,_,0).
+p1(X/0,X..X,X) :- X >= X, n(Y), p0(Y), p1(2,Y,X), 2 < #min{A : g(A)}, not p3(_,1).
+p2 :- p9(Z,Z,X), not e(X,X), X < Z/2, p7(Z*2,Z).
+p3(Y,Y+1) :- g(Z), p6(Y,X,Z*2).
+p4(Z/0,Z) | p2 :- Z > Z/2, not #sum{B : gh("q",B); 1 : s(Z)} = 1, p4(Z,Z), Z = 1..3, p5(Z), g(Z-1).
+p5(Z) :- #max{A : e(A,A); A : gh(A,1), not c(A), A > 1} >= 1, Z <= a, n(Z).
+:- not gh(_,-1), p8(2).
+p6(1..2,1..2,1..2) :- not gh(_,-1), p8(2).
+p7(Y*2,Y) :- p4(X,X+1), X != 3, p7(f(1),X), p7(Y,3).
+p8(1..2) | p3(X,X) :- g(a), p1(X,0,X), p2, X != X**2.
+1 { p9(A,X,Y) : n(A), A < 3 } :- Z = 1..Y, c(Y), #max{B : g(B)} > Z, p9(X,Y,X).
+
+### random-201
+% random program, seed 201
+n(1..3).
+e(2,1). e(2,2). e(3,2). e(3,3).
+s("x"). s(-1). s(h). s(f(g(3,c))). s(g(2,b)).
+c(f(a)). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+:~ p4(Z). [2@2,Z]
+p0(Z*2) :- p4(Z).
+p1(Y,Z,Y) :- not gh(Z,X), Y < Y*2, p1(Y*2,Z,X), p5, p0(Y).
+p2(Y) :- Y > Y, n(Y).
+p3 :- p0("q").
+p4(Z) :- #max{3 : e(Z,X); A,B : gh(A,B), not c(A)} = 0, p2(X), n(X), Y = 2..3, p2(Z).
+p5 | p5 :- s(Y), not n(Y), p2(Y), #count{A : n(A), not c(A); A,B : gh(B,A), A > 1} <= #sup.
+p6(Y) :- Z = Y..3, not #sum{A : s(A), A > 1; A : e(A,A), A > 1} >= 2, p0(Y), g(X).
+
+### random-202
+% random program, seed 202
+n(1..4).
+e(1,3). e(1,4). e(2,2). e(2,4). e(4,2). e(4,4).
+s(g(2,b)). s(-1). s("x"). s(g(1,a)). s(f(g(3,c))).
+c("q"). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(X,Z) | p2(2) :- not c(Z), p0(X,X), #min{3 : gh(1,1); 2 : g(Z)} < #sup, g(Z).
+:~ s(Y), p1(X), Z = 2..3, n(Y). [2@2,X]
+p1(X+Y) :- s(Y), p1(X), Z = 2..3, n(Y).
+p2(W) :- p2(X), p3(Z/2,X), Z != #inf, e(X,Z), W = #max{3 : g(Z)}, not c(_).
+p3(X+1,X) :- X >= X, not s(_), e(X,2).
+
+### random-203
+% random program, seed 203
+n(1..3).
+e(1,1). e(2,3). e(3,2).
+s(g(2,b)). s(f(g(3,c))). s(f(1)). s(f(2)). s(g(1,a)). s("x").
+c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ p3(Y,3), #count{B : g(B)} < 1, Y > #sup, X = 1..Y, c(0). [Y@2,X,Y]
+p0(Y,Y-1) :- p3(Y,3), #count{B : g(B)} < 1, Y > #sup, X = 1..Y, c(0).
+p1(Z,Z,X) :- not s(X), p1(Z,X,0), X < a.
+-p2(W) :- p4(Z), W = 1..Z, p0(X,Y), X <= 3.
+:~ g(X), p1(Z,Y,Z), W = Z..3. [Z@2]
+p3(Y,Z\2) :- g(X), p1(Z,Y,Z), W = Z..3.
+:- n(Y), p2(Y), Z..3 = X, not g(3), n(Z), not #sum{A : gh(1,A), A > 1; A : gh(A,A), not c(A)} < 1.
+p4(f(1)) :- n(Y), p2(Y), Z..3 = X, not g(3), n(Z), not #sum{A : gh(1,A), A > 1; A : gh(A,A), not c(A)} < 1.
+
+### random-204
+% random program, seed 204
+n(1..4).
+e(2,2). e(3,1). e(4,4).
+s(g(1,a)). s("x"). s(g(2,b)). s(f(1)). s(f(g(3,c))). s(h).
+c(-2). c(f(a)). c(1). c(a).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A) } :- p7(f(1)), p0(Y), n(Y), 1..Y = X.
+p1(2) :- p7(Z), not p3(_).
+p2(Z) :- c(Z), Y = 1..1, not #max{B : gh(1,B); 1 : g(Z)} <= #inf, gh(1,Y), not p1(2).
+{ p3(A) : n(A), A < 3 } 2 :- 3 > #min{B : e(Y,B), B > 1; A : g(A)}, gh(Z,Y), gh(Z,Z), Y != #inf, p3(Y).
+-p4(X-1,X) :- n(X), X < #inf.
+:- not p3(f(1)), g(Z), #sum{1 : n(Z)} >= 1.
+p5(0,Z) :- not p3(f(1)), g(Z), #sum{1 : n(Z)} >= 1.
+:- p5(Z,Y), g(Y\2), c(Z).
+p6(Y) :- p5(Z,Y), g(Y\2), c(Z).
+p7(Z+1) :- n(Y), gh(X,Z), n(Z).
+#show p0/1.
+
+### random-205
+% random program, seed 205
+n(1..4).
+e(1,4). e(2,1). e(2,2). e(3,1). e(4,2).
+s(h). s(g(1,a)). s(f(g(3,c))). s(-1). s("x"). s(f(1)).
+c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2) | p0(1..2) :- e(2,2), p0("q").
+:- gh(Y,Y), #max{B : gh(B,B)} = W.
+p1 :- gh(Y,Y), #max{B : gh(B,B)} = W.
+p2(Z,Y..Z,Y) :- Z = Y-1, p2(X,1,Y).
+p3(Z,Z) :- p2(Z,Y,Z+1), c(Z), not gh(Z,Y).
+p4(1..2,1..2,1..2) | p1 :- p0(2), not s(1).
+p5(X) :- n(-1), X = #sup, p4(X,X,3), g(0).
+1 { p6(A) : n(A), A < 3 } <= 1 :- p2(Z,X,Y), p5(Z), p6(Z), #count{B : gh(B,B)} >= Z.
+#show p0/1.
+
+### random-206
+% random program, seed 206
+n(1..3).
+e(1,1). e(2,3).
+s(f(g(3,c))). s(g(1,a)). s(h).
+c(-2). c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ p5(X), n(X), p4(a,Z,Z), Z = 1..3. [X@1]
+p0(1..2) :- p5(X), n(X), p4(a,Z,Z), Z = 1..3.
+p1(Y,Y+1,Y) :- p1(Y,Z-1,Z), p4(Z,Y,1), g(Y).
+:~ X < #sup, #count{A : g(A); 3 : g(a)} = 0, Y = 1..X, not e(X,Y), gh(X,f(1)). [Y@1,X]
+p2(Y,X) :- X < #sup, #count{A : g(A); 3 : g(a)} = 0, Y = 1..X, not e(X,Y), gh(X,f(1)).
+p3(Y,Y+X,Y) :- p2(X,X), #count{B : gh(B,B); A : n(A), not c(A)} < 3, p5(Y), Z = 1..X, not gh(X,X).
+{ p4(A,Z,Y) : n(A), A < 3 } :- W = #count{B : n(B), not c(B)}, p6(Z,Y), p4(-1,Z,Z*2), p5(Z), not p1(_,Z,_), X = Z..3.
+1 { p5(A) : c(A) } 2 :- #sum{A : e(A,Y); 2 : gh(0,b)} = #inf, Y < 3, p0(Y).
+p6(Z/2,1..2) :- Y = 1..2, Y..3 = W, p1(Z,Y,X), n(2), Y >= Y\2.
+
+### random-207
+% random program, seed 207
+n(1..5).
+e(1,1). e(1,3). e(2,2). e(2,4). e(3,3).
+s("x"). s(f(2)). s(g(2,b)). s(f(g(3,c))). s(-1). s(g(1,a)).
+c(a). c(1).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z,Z,Y) :- p0(Z,Z,Y).
+:- p3(Y,-1,Z).
+p1 :- p3(Y,-1,Z).
+p2(W) | p3(Y,W,W) :- W = #count{A : e(2,A)}, g(Y).
+p3(3,1..2,X) | p2(X) :- X < #sup, p4(X).
+p4(Y) :- e(X,Z), Z < Y, p0(Y,X,X), p4(Y), W = X*2.
+0 <= { p5(A,Y) : n(A), A < 3 } :- e(Y,Y).
+
+### random-208
+% random program, seed 208
+n(1..4).
+e(2,1). e(2,2). e(2,3). e(2,4). e(3,4).
+s(-1). s(g(1,a)). s(h). s(f(2)).
+c(f(a)). c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y) | p6(Y,Y+1) :- p0(Y), not p2(Y,Y).
+1 { p1 } :- Z = X*2, p9(Z,X,X).
+p2(X,Y) :- p9(Y,Y,X), not g(Y), #min{2 : g(X); A : gh(Y,A)} = 3, p5(Y+1), p2(Y,X).
+p3(Z,-1) :- Z < Z/2, c(Z).
+:- p4(Z), e(Z+1,X).
+p4(Z) :- p4(Z), e(Z+1,X).
+p5(Z) | p1 :- X = Z-1, c(Z), not p7(X,"q",_), p5(1), 1 > #max{3 : g(X); B : g(B)}, p0(Z), Z <= 2.
+p6(Y,Z..Y) :- p3(X,Y), X < Z\2, not p7(2,X,Z), p6(a,3), p6(Z,Z).
+{ p7(A,X,Z) : n(A), A < 3 } <= 1 :- p4(X), not #max{A : n(A)} = 1, p3(Y,X+1), p7(X/2,Y,Y), Z = Y..3.
+p8(Z,Y,Y*2) | p8(Y,Y,Y) :- Z >= 2, p3(3,Y), not #sum{A : s(A); B : g(B)} < 3, p6(Y,Z), p3(Z,Y).
+p9(X,X,Z) :- X != a, p7(Y,X,X), 1..X = Z.
+
+### random-209
+% random program, seed 209
+n(1..5).
+e(2,1). e(2,5). e(3,1).
+s(g(1,a)). s(f(g(3,c))). s(f(2)). s(g(2,b)).
+c(b). c(-2). c(1).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(X) | p9(W,f(1),X..W) :- W = #min{2 : c(b)}, Z <= Z*2, not e(0,_), g(Z), e(Z,Z), X = 1..Z.
+p1 :- not 1 < #sum{B : gh(Y,B); A : e(A,A)}, c(Y), p1, p8(Z), not p6(Z,2).
+:- #max{A : gh(A,Z), not c(A), A > 1} = W, p4(Z), e(Y,X), g(X), X < 2.
+p2 :- #max{A : gh(A,Z), not c(A), A > 1} = W, p4(Z), e(Y,X), g(X), X < 2.
+p3(Y) :- Y = #sup, X = 2..3, g(Y), Y = 1..1.
+p4(X) | p3(X) :- n(X), p2, p4(Z), Y = 1..X.
+p5(X,X/0) | p1 :- g(X), p2, s(X), X <= 3.
+0 <= { p6(A,X) : n(A) } 2 :- p7(Y,Y,X), Y > Y+1, Z = 1..Y, #count{A : e(Y,A)} <= a.
+p7(X,1..2,X) :- p7(3,Z,X), p7(X,X*2,Z), not s(X).
+p8(Z) :- gh(Z,X), p8(Y).
+:- s(Z), not g(_), Z = Z\2, X = 2..3, not #sum{B : gh(X,B)} > 3.
+p9("q",Z,X) :- s(Z), not g(_), Z = Z\2, X = 2..3, not #sum{B : gh(X,B)} > 3.
+p10 | p8(Z) :- Z != Z+1, p1, not p0(Z), 3 > #sum{2 : e(3,X); A : e(A,f(1))}, X = 1..Z, p0(Z).
+
+### random-210
+% random program, seed 210
+n(1..4).
+e(1,3). e(2,1). e(4,2).
+s(f(2)). s(h). s(f(g(3,c))).
+c(-2). c(a). c(f(a)). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+{ p0(A) : n(A) } 2 :- n(Y), n(X).
+{ p1(A) : n(A) } <= 1 :- g(X), g(Z), Z > 2.
+p2(X,X+1) :- p2(X,0), not #max{3 : g(2)} >= X, p2(X,X-1).
+p3 :- p7(X), X <= #sup, X = 1..2.
+p4 :- not #sum{3 : s(X); A : c(A), A > 1} <= 3, X >= #sup, p5(X), not p4, p9, p5(-X).
+p5(Y) :- p3, Z = 1..3, p5(Z), p5(Y), Z <= #sup.
+-p6(1..2,2) :- not c(_), g(3).
+p7(W) :- Z <= Z\2, W = #min{A : s(A), A > 1}, p7(Z).
+:~ p8(Z), s(f(g(-1,0))), c(a). [1@2]
+p8(Z+1) :- p8(Z), s(f(g(-1,0))), c(a).
+:~ Z != Z+1, not p9, p1(Z), Z = 1..3, X = Z..3. [1@2]
+p9 :- Z != Z+1, not p9, p1(Z), Z = 1..3, X = Z..3.
+
+### random-211
+% random program, seed 211
+n(1..5).
+e(2,1). e(2,4). e(3,5). e(5,3). e(5,5).
+s(g(1,a)). s("x"). s(f(2)). s(h). s(f(g(3,c))).
+c(f(a)). c(b). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+-p0(Y) :- p0(Z), p0(Y), #sup = #sum{B : g(B); A,B : e(A,B), not c(A)}, not p2(2,b).
+p1(X+1,X,X) :- not p2(X,_), c(X*2), p3(1,X,1), X >= 3.
+-p2(Y,Y) :- s(g(Y,Z)), W = Y*2, not #sup > #sum{1 : g(2)}, e(Y,Z-1), p2(X,Y), Z >= -Y.
+0 <= { p3(A,X,Z) : n(A) } <= 1 :- #min{1 : g(X)} = W, Y <= Z-1, not c(Y), Y..3 = X, gh(Z,Y), p0(0).
+1 { p4(Z,Z) } :- X >= X-1, not n(Z), Z = 1..1, p0(Z), p4(0,X), s(Z).
+p5(-Y,1..2) :- #min{A : c(A), A > 1} <= 3, p1(X,Z,Y), X = X+1, W = Y+1, p0(2), c(3).
+{ p6 } 2 :- p3(Y,Z,b), p6, Y > #sup.
+
+### random-212
+% random program, seed 212
+n(1..4).
+e(1,1). e(1,4). e(2,1). e(3,2). e(3,4).
+s(h). s(-1).
+c(b).
+{ g(X) : n(X) }.
+{ gh(X,Y) : e(X,Y) } 2.
+:~ p3(X/2), p4(f(1)), not p6(Y,f(1)), #sum{B : s(B)} = W, p2(X), X <= X/2, Y = X..3. [X@1,W,X]
+p0(X) :- p3(X/2), p4(f(1)), not p6(Y,f(1)), #sum{B : s(B)} = W, p2(X), X <= X/2, Y = X..3.
+{ p1(A) : n(A), A < 3 } <= 1 :- X = 2..3, not s(X), g(Y).
+-p2(Z) :- n(Z), Z < Z\2.
+1 { p3(A) : c(A) } <= 1 :- p1("q"), not p3(_), p7(b,"q"), W = #count{A,B : e(B,A), not c(A)}.
+p4(X) :- Y != X/0, not p7(f(1),_), gh(Y,X), #count{A : g(A)} <= 0, c(X-1).
+p5(Z,1..2) :- s(Z), gh(2,f(1)), 1 >= #min{B : n(B); A,B : e(B,A)}, Z >= Z.
+p6(Z/2,Z) :- e("q",Z), W = #count{B : gh(f(1),B); 3 : c(Z)}, not c(Z), Z < 3.
+:- not p5(Z,_), p0(Y), e(b,Z), #sum{B : g(B), not c(B)} >= 2, X = 2..3.
+p7(1..2,Z) :- not p5(Z,_), p0(Y), e(b,Z), #sum{B : g(B), not c(B)} >= 2, X = 2..3.
+
+### random-213
+% random program, seed 213
+n(1..3).
+e(1,1). e(1,2). e(2,3). e(3,2).
+s(f(g(3,c))). s(h). s(g(2,b)).
+c(-2). c(b). c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Y,Y,f(1)) :- s(f(g(3,Y))), not Z >= #min{3 : n(Z); A,B : gh(B,A), not c(A)}, n(Z), Y <= -Y.
+p1(Z) :- p4(X,Y), p5(X+1), X..3 = Z.
+p2(1..2,X..Y) :- p2(Y,2), not s(f(1)), Y\2 = X, #sum{3 : g(a)} = 2.
+p3(Y,Z) :- gh(Z,Y), X <= #sup, p1(X).
+p4(X,X) :- #inf >= #max{B : n(B), not c(B), B > 1; A,B : e(B,A)}, Y = 2..3, p8(X), not p0(2,1,_).
+p5(1..2) :- p6.
+{ p6 } 2 :- X >= X, X+1 = W, p3(X,Y), p8(X), e(X,Z).
+p7(b) | p5(W) :- W = #sum{1 : g("q"); A : e(A,A)}, not g(_), X != X\2, p2(X,Y), p7(X), n(1).
+p8(1..2) :- c(0), not #sum{2 : g(f(1))} <= 1.
+
+### random-214
+% random program, seed 214
+n(1..5).
+e(1,3). e(2,2). e(2,4). e(4,3). e(5,4).
+s(g(1,a)). s("x").
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+:- p0(X), e(Z,X).
+p0(Z) :- p0(X), e(Z,X).
+p1(X,X/0,X) :- s(X), X = -X.
+p2(Y) :- n(Y), Y != Y\2, X = Y+1.
+p3(Z..X,Z,X) :- not gh(_,_), p2(X), Z..3 = Y, p2(Z), Z <= a, gh(Z,X).
+#show p0/1.
+
+### random-215
+% random program, seed 215
+n(1..3).
+e(1,1). e(1,2). e(2,3). e(3,1). e(3,2).
+s(f(2)). s(h).
+c(1). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+p0(Z) :- Y\2 = Z, p9(X,Y), p0(Y), Y >= a.
+p1(Y-1) | p6(Y..W,X) :- W = 1..Y, p4(X,Z,Y), p4(a,Z,X), p3(Z,Z).
+p2(X,W,Y..Z) :- p2(X-1,Z,Y), p2(X,Y,X), W = Z*2.
+1 { p3(X,X) } :- p5(Z,Y), X = 1..Z.
+1 { p4(Y,1,Y) } 2 :- p2("q",a,Y), W = #max{A : gh(Y,A), A > 1}, Y > 2.
+p5(Z,W*2) | p6(a,Z) :- Z < 2, n(X), n(Y), p7(X*2,Z), X..3 = W.
+0 <= { p6(Y..Y,X) } 2 :- s(f(Z)), p6(Z,X), p6(Y,-Z).
+p7(Y,Y+Y) | p8(2) :- p1(Y\2), p6(X/2,X), p5(X,Y), Y = 1..4, X > 2.
+p8(Y) :- not p3(Z,_), p3(Y,1), p6(Z,0).
+1 { p9(A,Z) : c(A) } :- n(Z), not #max{1 : c(Z)} >= #sup.
+#show p0/1.
+
+### random-216
+% random program, seed 216
+n(1..3).
+e(2,1). e(3,1). e(3,2).
+s(f(g(3,c))). s("x"). s(h). s(g(2,b)).
+c("q"). c(-2).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2) :- #min{B : c(B); B : g(B)} > a, p0(b).
+p1 | p3(Z*2,Z) :- e(X,Y), X >= 2, Z = X..3.
+0 <= { p2(A,X,X) : n(A) } :- p5(Z,X), Y >= #sup, s(Y), 1..Z = W.
+p3(1..2,Z) :- p2(Y,Y,Y), gh(X+1,f(1)), Z = 2..3, p0(X).
+p4 :- g(0).
+{ p5(A,X) : n(A) } :- n(Y), Z = 1..Y, p0(X), p0(f(1)).
+
+### random-217
+% random program, seed 217
+n(1..4).
+e(2,1). e(2,3). e(3,2). e(3,3).
+s(g(2,b)). s(f(1)). s(-1). s(g(1,a)). s(f(g(3,c))).
+c(f(a)).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A) } <= 1 :- p3(1).
+p1(Y) | p0(Y) :- p1(Y).
+p2(Y,0) :- p2(Z,0), not p3(0), p2(Y,X), c(Z).
+p3(1..2) :- X = Z..3, Z >= #inf, p0(Z), gh(Z,Z), not p7(Z,Z).
+-p4(0) :- W = #min{A : s(A); A : gh(A,Z), A > 1}, p1(Z), n(Y).
+-p5(1..2,1..2) :- p5(2,a).
+{ p6(A,X) : c(A) } :- p7(Z,X), Z != Z+1.
+{ p7(X+1,Y) } :- p3(a), p4(Y), p3(X).
+
+### random-218
+% random program, seed 218
+n(1..4).
+e(1,3). e(3,2). e(4,2).
+s(f(g(3,c))). s(h). s(f(2)). s("x").
+c("q"). c(b). c(f(a)). c(1).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+{ p0(A) : c(A) } :- s(X\2), not s(_), p4(Y,X).
+p1(Z,Z,Y) | p5 :- a < #count{2 : c(Y); A : c(A), A > 1}, gh(Z,Z), s(Y), Y > 3.
+p2(W) :- p5, W = #count{A : g(A); B : c(B)}.
+p3(Z) :- p4(Y,Y), W = Z/2, p1(Y,Z,X), c(X), Z > #sum{B : s(B)}.
+p4(a,0) :- p1(Y,X,X), not n(_), Y = X*2, p2(Y), not 2 < #sum{B : c(B); A : g(A)}.
+p5 :- X >= X\2, p1(f(1),0,X), not s(X), p0(X+1).
+
+### random-219
+% random program, seed 219
+n(1..5).
+e(3,1). e(3,3). e(3,4). e(4,1). e(5,1).
+s(f(1)). s(f(g(3,c))). s(g(2,b)).
+c(f(a)). c(b). c(-2).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(X-1) :- gh(Y-1,"q"), Z <= #inf, e(Z,Y), p5(X,1), not n(X).
+{ p1(Z,Y) } <= 1 :- p0(_), X = Z+1, not p6(Z,Z,Z), p3(Z,X), p7, Y = X/0.
+p2(Z) :- not p4, p7, p3(Z,_), W = #count{2 : g(a)}, Z <= Z+1.
+-p3(Y,Z..Y) :- Y..3 = Z, not gh(2,Y), e(Y,X).
+p4 :- p4, X = 1..3, X <= X-1, p3(X,b), not n(_).
+:~ g(1), p5(Y,Z), e(Y,2). [Z@1,Z,Y]
+p5(Z,Z) :- g(1), p5(Y,Z), e(Y,2).
+p6(X,X+1,1) | p7 :- not p3(X,1), p5(X,Y), p4, p1(Y,Z).
+p7 :- X = 2..3, c(Y), c(Y**2).
+
+### random-220
+% random program, seed 220
+n(1..5).
+e(2,3). e(2,4). e(3,4). e(4,4).
+s("x"). s(f(2)). s(g(2,b)).
+c("q"). c(f(a)). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(X) :- p0(X), not e(b,f(1)), Y = 1..X.
+p1 :- p2(0,2,2), p1, W = #count{A : g(A)}.
+p2(1..2,1,1..2) :- g(-1).
+0 <= { p3(A,Z,X) : n(A) } :- gh(Y,X), p3(X,X,Z), p3(X,Z,0).
+p4(Z,Z) :- p0(Z), not gh(1,Z), X = Z..3.
+#show p0/1.
+
+### random-221
+% random program, seed 221
+n(1..3).
+e(1,2). e(2,3). e(3,1). e(3,2). e(3,3).
+s(h). s(f(g(3,c))).
+c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Y) | p5 :- p2(Y), g(Z), Y >= a, p0("q").
+p1(X,X,Y-1) :- not p7(Y,_), Y = Y, p0(X), p5, p1(Y,Y,Y).
+1 { p2(Y) } 2 :- p5, Y != 3, gh(0,Y), g(Y-1).
+p3 :- s(g(Z,Y)), Z > Z+1.
+1 { p4(X) } 2 :- p7(Z,Z), p4(X), Y = 2..3.
+0 <= { p5 } 2 :- g(Z), W = 1..Y, X = 2, p2(X), gh(X,Y), not W != #sum{1 : c(Y)}.
+p6(X) :- gh("q",Z), p6(Y), 2..3 = X.
+{ p7(A,Z) : c(A) } 2 :- X != X+1, p7(X,Z).
+1 { p8 } :- not p0(_), Z >= Z, p6(Z), X = Z**2, p5, p9(Z,-Z).
+p9(X,1..2) | p0(Z..Z) :- p9(X,X), Y = Z**2, p9(Z,X/0), e(X/2,X), X >= X.
+
+### random-222
+% random program, seed 222
+n(1..3).
+e(1,1). e(2,1). e(2,2). e(2,3).
+s("x"). s(f(1)). s(-1). s(f(g(3,c))). s(g(2,b)).
+c("q").
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z) :- X = Y..3, e(Y,Z).
+p1(b,Y,Y+1) :- p6(Z*2,Z), p1(Y,Z,Y), p5(Y,Y).
+p2(1..2) :- p2(2).
+:- s(Y), p5(Y,Z), n(X).
+p3(Z,Z) :- s(Y), p5(Y,Z), n(X).
+p4(Y) | p6(a,1..2) :- p2(Y), Y > #max{A : g(A); B : n(B), not c(B)}, Y >= -Y, Y = 1..2.
+p5(Z/0,Z*2) | p5(Z,b) :- Z >= 3, e(Z,Z).
+p6(X,Z) :- g(a), c(X), e(Z,Z), Y = 1..X.
+
+### random-223
+% random program, seed 223
+n(1..4).
+e(1,1). e(1,3). e(4,1). e(4,2).
+s(h). s(g(2,b)). s(g(1,a)). s(f(1)).
+c(-2). c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+:~ gh(Z,f(1)), p3(X,Z,Z), p2. [Z@2,Z,X]
+p0(Z) :- gh(Z,f(1)), p3(X,Z,Z), p2.
+p1(1..2) | p5(1..2,1..2) :- not p2, p4.
+p2 :- s(-1).
+p3(Y,X,Z*2) :- not p5(_,X), p3(Z,Z,X), p3(Y,X,Z).
+p4 :- X = 1..4, p6(X).
+p5(X,Y) | p0(X) :- Y >= a, #min{A : e(A,A); B : gh(B,b)} != #inf, p5(f(1),X), c(Y).
+p6(3) | p3(Y,Z,Y) :- Y != Y**2, not g(Z), n(Z), e(Y,Z).
+p7("q",Z) :- Y != X+1, p0(X), not s(Z), X..3 = Z, #max{A : e(f(1),A)} != #inf, p0(Y).
+
+### random-224
+% random program, seed 224
+n(1..3).
+e(1,2). e(2,1). e(3,1). e(3,3).
+s(f(1)). s(g(1,a)). s(-1).
+c(a). c(b).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+0 <= { p0(Y,Z) } :- p0(Y,X), n(Y), p0(Z,2).
+p1(Y) :- Y = 2..3, p6, g(X), p6, X > X-1.
+p2(Y,Y) :- X >= X-1, Y = 2..3, c(X).
+p3(X,Y) :- not p4(_), 1 = #max{B : gh(B,B)}, n(1), p5(Y,Y,X).
+p4(W) :- p4(Y), p2(Y-1,X), Y >= #sup, p1(Z), W = 2..3.
+p5(Y-1,Y,Y) :- e(Y,X), not p1(Z), n(X), Z = 1..X.
+p6 | p6 :- not p2("q",Y), Y <= 2, g(Y).
+
+### random-225
+% random program, seed 225
+n(1..5).
+e(1,5). e(2,2). e(2,5). e(3,2).
+s(f(1)). s(h). s(f(g(3,c))).
+c(f(a)). c(b). c(-2).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+-p0 :- gh(Y,Z), p4(a), p4(Y).
+p1(Y,Y..Y) :- 2..3 = Y, not p2(Y,Y), c(X).
+{ p2(A,X) : n(A) } 2 :- X = 1..4, Z <= 2, not #min{B : e(B,Y)} <= 0, 1..Y = W, p3(X,Z,Y).
+p3(Y,Y,X) :- #count{B : gh(B,B), B > 1} = W, p7(Z), p3(Z,Y,X).
+p4(Y) :- Y <= 2, c(Y).
+p5(1..2,1..2) :- s(2), 1 = #max{A : gh(A,A), not c(A); B : g(B)}.
+p6 :- p5(X,Z), p0, not gh(X,Z).
+p7(1..2) | p6 :- p0, s(b).
+
+### random-226
+% random program, seed 226
+n(1..4).
+e(1,2). e(3,3). e(4,4).
+s(f(g(3,c))). s("x"). s(f(1)). s(h). s(g(1,a)). s(g(2,b)).
+c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(W) | p3 :- #sum{2 : s(Y)} = W, p6(Y,X), Y != X, p2(0,X).
+:~ not e(Z,Y), Y = X-1, c(X), p1("q",2), p7(2,Z). [1@2]
+p1(X,Z) :- not e(Z,Y), Y = X-1, c(X), p1("q",2), p7(2,Z).
+p2(3,Y) :- p4(1,X), not c(X), Y = X-1, p4(X,Y).
+:~ p4(X,Z), p0(a). [Z@1]
+p3 :- p4(X,Z), p0(a).
+p4(X..X,X) :- not s(0), X != -X, gh(f(1),X), c(-1).
+p5(1..2) :- not p7(_,_), p3.
+p6(Z,Z) :- s(Z).
+{ p7(A,X) : n(A) } :- g(Z), X = 2..3, W = #max{B : n(B); A : gh(A,A)}, p6(Z,b), not gh(Z,Z).
+p8(1..2,2,Z/2) :- p1(X,1), not p8(Z,X,X), p0(Y), p8(X,Z,X-1), X >= X\2.
+
+### random-227
+% random program, seed 227
+n(1..4).
+e(1,3). e(1,4). e(2,2). e(2,4). e(4,1).
+s(g(2,b)). s("x").
+c(b).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+p0(1..2,1..2,1..2) :- g(1).
+p1(X) :- not #count{A : c(A), not c(A); A : c(A), not c(A)} = #sup, g(X\2), s(-1), p4(X).
+p2(X,Y*2) | p7(Y,0) :- not gh(_,_), p8(Y,X), p9(X), X <= Y, Z = 1..X, not #max{1 : c(X)} = 3.
+0 <= { p3(A,X) : c(A) } :- p10, p3(X,Z).
+p4(Z) :- p3(Z,X), #min{A : g(A); B : s(B)} != Z, not p7(1,0), Z > X.
+:~ p8(X,0), X <= 2, Y = X..3. [1@1,X,Y]
+p5(Y) :- p8(X,0), X <= 2, Y = X..3.
+:- p1(f(1)), #sum{3 : c(1)} > #inf.
+p6 :- p1(f(1)), #sum{3 : c(1)} > #inf.
+:~ gh(Y,Z), #min{B : n(B); 3 : g(X)} != 3, Z..3 = X, not s(0), p8(Y,3), Z != 2. [X@X,X,Y]
+p7(Y,Y) :- gh(Y,Z), #min{B : n(B); 3 : g(X)} != 3, Z..3 = X, not s(0), p8(Y,3), Z != 2.
+p8(X,X) :- c(X).
+1 { p9(A) : n(A) } <= 1 :- g(X), p8(X,X), X..3 = Y, X >= X, not #count{2 : n(X)} < #inf.
+p10 | p7(X,1..2) :- p1(Z), X = Z..3.
+
+### random-228
+% random program, seed 228
+n(1..5).
+e(2,4). e(4,2). e(5,2). e(5,5).
+s(g(1,a)). s(-1).
+c(-2). c("q"). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2,1..2) :- p4.
+1 { p1(A) : c(A) } :- p3(Y,Z,Z), not p3(Z,b,Z), Y > Y-1.
+p2(Z,Z) :- p9(Z,X+1), Z <= Y, p7(-X,Y), p2(-1,X), W = Z..3.
+0 <= { p3(A,Z,Y) : n(A) } 2 :- W = #count{1 : g(X); A : c(A), A > 1}, 2..3 = X, p9(Y,Z), p6(Z,Z).
+p4 :- p8(Y,Z,X), s(f(g(W,X))), not #inf <= #min{B : e(B,B); A : gh(-1,A), not c(A)}, X >= X+1.
+{ p5(Y,Y) } 2 :- p2(b,Y), p5(Y+1,X), #min{A,B : gh(A,B); A,B : e(A,B), not c(A)} > #sup, p5(Y,Y).
+{ p6(A,Z) : n(A), A < 3 } :- p9(Z,Z), Z <= #sup, not p4, g(Z).
+p7(Y,Y..Y) | p2(Z,Y) :- p0(2,Y), p2(Z,Z), p2(Z,Z**2).
+p8(Z..X,Y-1,Z) | p9(Z*2,1..2) :- p8(Y,X,Z), p5(2,Y), p5(Y,X).
+p9(Z,1) :- not p5(Y,X), p9(X,Z), p0(Z,Y), p3(a,Z,Y).
+
+### random-229
+% random program, seed 229
+n(1..5).
+e(2,5). e(4,3).
+s(h). s(f(1)). s("x"). s(-1). s(f(2)).
+c(a). c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A), A < 3 } :- p0(Z), Z > 2, Y..3 = X, p1(Y,1,-Y), g(Y).
+p1(X,Z..Z,Y) :- not c(_), p1(Z,X,Z), p1(X,X,Y), Z = X+1.
+-p2(X,Y) :- gh(Y,"q"), not e(_,_), e(Y*2,X), X <= Y-1.
+:- s(f(Y)), gh(Z,Y), Y = #inf, e(Z,Z).
+p3(3,Y-1,Z) :- s(f(Y)), gh(Z,Y), Y = #inf, e(Z,Z).
+#show p0/1.
+
+### random-230
+% random program, seed 230
+n(1..5).
+e(1,4). e(3,5). e(4,4).
+s(h). s("x"). s(f(1)). s(g(1,a)). s(f(2)). s(f(g(3,c))).
+c(-2). c(1). c(b).
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Y,Y) | p5(2) :- p1(Z,Y), p0(X,Y+Y), W = 1..Z, Z <= X+1.
+p1(Y,Y) :- -X = Y, not a >= #min{B : g(B), B > 1}, p9(X).
+p2(X**2,Y) :- Y = 1..3, 2..3 = Y, p2(X,2), not p3(Y,Y).
+:~ p8, a > #sum{2 : g(b); A : gh(A,3), not c(A), A > 1}. [1@2]
+p3(1..2,1..2) :- p8, a > #sum{2 : g(b); A : gh(A,3), not c(A), A > 1}.
+:~ p0(X,Z), X = Z. [X@1]
+p4(X) :- p0(X,Z), X = Z.
+{ p5(A) : c(A) } :- #count{A : g(A)} > #inf, p3(Z,1).
+p6 :- p0(Z,X), s(g(W,a)), Z = X, n(f(1)).
+0 <= { p7 } :- p5(f(1)), Z > X\2, p10(Z,Z,X).
+p8 :- #max{B : gh(Y,B); B : n(B)} = W, p4(X), p9(a), Y = 1..3, X\2 = Y.
+:~ not e(_,a), p2(X,Y), p9(Z), Z <= -X, p6. [Y@Z]
+p9(-Y) :- not e(_,a), p2(X,Y), p9(Z), Z <= -X, p6.
+p10(Y+1,Y/2,Y**2) :- n(X), g(Z), p10(Y,Z,X).
+
+### random-231
+% random program, seed 231
+n(1..3).
+e(1,3). e(2,2). e(3,1).
+s(f(g(3,c))). s("x"). s(h). s(g(1,a)). s(g(2,b)).
+c(f(a)).
+{ g(X) : n(X) }.
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0(Z) :- W = #min{2 : g(X); B : gh(B,B), not c(B), B > 1}, n(X), Z >= #sup, p0(Z), p4.
+1 { p1(A) : n(A), A < 3 } :- p5, not gh(_,_).
+p2(1..2) :- s(g(-1,"q")), not p2(_).
+p3(3) | p0(1..2) :- #max{B : gh(B,B), B > 1; 1 : s(b)} < a, p5.
+p4 | p4 :- p3(Y), not p5, s(a), Y > Y+W, s(g(-1,W)).
+p5 :- X > X**2, p5, p2(X), W = #count{A : s(A), not c(A); A,B : e(B,A), not c(A), A > 1}.
+
+### random-232
+% random program, seed 232
+n(1..4).
+e(1,3). e(2,1). e(3,2).
+s(g(1,a)). s(h). s(f(1)). s("x"). s(-1).
+c(1). c(a). c(b).
+{ g(X) } :- n(X), X > 1.
+{ gh(X,Y) : e(X,Y) } 2.
+-p0(1..2,1..2,1..2) :- p8.
+p1(Y) | p8 :- p4(Y,Z), X = 1..Y, Z = 3, #sup > #max{A,B : gh(B,A)}, not p8.
+:~ p2(Z,Y,Y), p2(Z,Z,1), X = 1..Z. [2@1]
+p2(Y,Y,Z) :- p2(Z,Y,Y), p2(Z,Z,1), X = 1..Z.
+p3(Z,Z) | p4(Y-1,Z) :- not #count{B : e(0,B); B : gh(Z,B)} = #inf, s(g(Y,"q")), p5(Z,Y,Y).
+:- gh(Z,X), X <= 3, p8.
+p4(Z\2,"q") :- gh(Z,X), X <= 3, p8.
+p5(X,X,X) :- p10, n(X), not p6(X,X).
+p6(Z,Y) | p0(-Z,Y**2,b) :- p5(Z,Y,Z), Y >= Z+1, not p6(_,b), #min{1 : g(Z)} != 2.
+-p7(Z,X) :- X < Y-1, X..3 = Z, p7(X,Y), p7(Y,X**2), not n(_).
+p8 :- p5(Y,Y,Z), W = #count{1 : c(Y)}, p1(Z), p1(Y), Z = 1..3.
+1 { p9(A) : n(A) } :- e(2,b), Y > #inf, not p1(Y), p8, p6(Y,Z).
+:~ Z != #sup, p2(Z,X,Y), W = 1..X. [X@2,X,Z]
+p10 :- Z != #sup, p2(Z,X,Y), W = 1..X.
+
+### random-233
+% random program, seed 233
+n(1..5).
+e(1,3). e(2,1). e(4,5). e(5,2).
+s(f(1)). s("x"). s(f(g(3,c))).
+c(f(a)). c(b).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+{ gh(X,Y) : e(X,Y) } 2.
+:- Z < Z+1, c(Z), p0(X,X), s(f(Z)).
+p0(1,Z) :- Z < Z+1, c(Z), p0(X,X), s(f(Z)).
+p1(Z) :- p1(X), Z >= Z, p1(Z).
+1 { p2(A) : n(A), A < 3 } 2 :- Z <= Z/2, p3, p2(Z), p2(Z).
+p3 :- p3.
+:- #count{A : c(A)} > 3, c(Z), not p0(Z,3).
+p4(Z) :- #count{A : c(A)} > 3, c(Z), not p0(Z,3).
+
+### random-234
+% random program, seed 234
+n(1..4).
+e(1,3). e(1,4). e(3,3). e(3,4). e(4,2).
+s(-1). s(h). s(f(g(3,c))). s(f(1)). s(g(2,b)).
+c(-2). c(1). c(f(a)). c("q").
+{ g(X) : n(X) }.
+gh(X,Y) :- e(X,Y), g(X).
+:- X = 1..2, #max{A,B : e(A,B); B : g(B), B > 1} < 0, p5(Y,X), gh(X,X).
+p0(X\2) :- X = 1..2, #max{A,B : e(A,B); B : g(B), B > 1} < 0, p5(Y,X), gh(X,X).
+{ p1 } <= 1 :- p2, c(1).
+p2 :- not p8(_), n(X), p9(1).
+0 <= { p3(A,X,X) : c(A) } <= 1 :- Y < X, p3(Z,X,Z), p4(X\2,Y,1), p6(Y,X,Y), not p6(Y,b,X).
+p4(Z,1,Z) :- s(1), Z < -Z, p4(Z,Y,Z), gh(0,Y).
+:- Z >= Z, c(Z), not p8(Z), p2.
+p5("q",Z) :- Z >= Z, c(Z), not p8(Z), p2.
+p6(Y-1,1..2,Y) | p5(Y+1,Y) :- p5(Y,Y), 2 > #min{3 : g(2); A : n(A)}, e(Y,a).
+p7(Y,Y/2,Y) :- p8(Y), Y <= Y\2.
+1 { p8(A) : n(A), A < 3 } 2 :- p3(Y,-1,X).
+p9(1) | p7(Z,X+1,Z..X) :- p2, p5(Z,Y), not e(Y,1), n(X).
+#show p0/1.
+
+### random-235
+% random program, seed 235
+n(1..4).
+e(1,1). e(1,2). e(1,3). e(2,1). e(2,3). e(4,2).
+s(h). s(g(2,b)). s(f(g(3,c))). s(f(2)). s(f(1)).
+c(1).
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0 :- not #min{A : g(A), not c(A)} != #inf, p4(Z,b), c(Z), p6(Y).
+{ p1(A,Z) : c(A) } 2 :- not c(_), 1..Z = X, p7(Z,Z), Z < 2.
+p2(Z+1) :- Z != Z+1, p4(Z,Z).
+p3 :- p6(X), #max{A : n(A); B : n(B)} = W, p5, X >= Y**2, not p2(b), p6(Y).
+-p4(Z,Z*2) :- 2 >= #max{A : g(A); A : gh(A,2)}, s(f(Z)), Z < a, g(Z).
+p5 | p4(Z+1,Z) :- p2(Z), #min{3 : c(Z); A : g(A)} >= #sup.
+p6(Z..Y) :- #sum{B : gh(Y,B)} > Y, p9(b), p8(Y,Z).
+:~ Z = 1..X, p7(Y,Y), W = #min{A : g(A), not c(A); A : g(A)}, p7(Y,Y), not p3, p7(X,Y). [W@X,X]
+p7(X,2) :- Z = 1..X, p7(Y,Y), W = #min{A : g(A), not c(A); A : g(A)}, p7(Y,Y), not p3, p7(X,Y).
+0 <= { p8(a,X) } 2 :- c(X), X != X+1.
+p9(1..2) :- Y >= #inf, X = 2..3, p9(Y), e(1,"q"), 2 < #count{A : n(A); B : c(B)}.
+:~ s(f(g(Y,"q"))), gh(a,X), Z = X..3, p10(0), Z = 1..4, not gh(Z,0). [2@2,Z,X]
+p10(Z) :- s(f(g(Y,"q"))), gh(a,X), Z = X..3, p10(0), Z = 1..4, not gh(Z,0).
+
+### random-236
+% random program, seed 236
+n(1..5).
+e(1,4). e(2,5). e(3,5). e(4,3).
+s(f(g(3,c))). s("x"). s(-1). s(g(1,a)).
+c(b). c(-2). c(f(a)). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+p0 :- n(-1), p5, not p9(_,_).
+p1 :- p2, not g(_).
+p2 | p0 :- not p6(Z), c(Z-1), c(Z), s(Z), Z <= Z\2.
+p3(X,X,X) :- n(X), not n(X).
+p4(Y+1) :- n(Z), not n(a), not #count{B : gh(B,B); A,B : e(B,A), not c(A)} > #inf, Y = #inf, g(Y).
+p5 | p4(Y) :- Y = Z*2, p9(Z,1), p5, p7(X,X,Y).
+p6(X) :- p4(Y), c(X), Y..3 = Z.
+:~ p7(Z,0,1), Z >= #inf, n(2). [1@2,Z]
+p7(Z,Z+1,Z/2) :- p7(Z,0,1), Z >= #inf, n(2).
+p8 :- g(X).
+p9(X,Y) :- #count{B : g(B); B : g(B), not c(B)} >= 3, p1, e(0,X), Y <= X*2, p9(Y,Y).
+#show p0/0.
+
+### random-237
+% random program, seed 237
+n(1..5).
+e(1,4). e(2,2). e(2,5). e(4,1). e(4,5). e(5,1).
+s(f(g(3,c))). s(g(1,a)). s(g(2,b)). s(-1). s(f(1)). s(f(2)).
+c("q"). c(a). c(f(a)). c(1).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) :- e(X,Y), g(X).
+p0(1..2,Z) | p4(X,Z) :- Z >= 2, p1(Z), not gh(_,X), X = 2..3, W = #min{2 : c(-1)}.
+p1("q") :- gh(X,Z), p1(Z-1), Y = X-1, p1(Z), Z = 1..4.
+1 { p2(A) : n(A), A < 3 } <= 1 :- not gh(Z,_), p8(X,Y), p1(1), X <= #inf, n(Z).
+p3(Y) :- n(Y), p5(Y,2).
+p4(Y,1..2) :- p8(X,Y), p6(X).
+p5(X,Z) :- Z = 2, p4(Z,1), X = Z..3.
+p6(Z) :- X <= 2, e(X,Z+1), p6(X), p6(Z).
+:~ not g(Z), p6(Z), c(3), p7(Z). [2@2]
+p7(1..2) :- not g(Z), p6(Z), c(3), p7(Z).
+p8(Z,Z) | p6(Z) :- p8(Z,Z).
+
+### random-238
+% random program, seed 238
+n(1..4).
+e(1,2). e(2,1). e(4,1).
+s(f(1)). s("x"). s(f(2)). s(g(1,a)). s(h). s(f(g(3,c))).
+c("q").
+{ g(X) } :- n(X), X > 1.
+gh(X,Y) :- e(X,Y), g(X).
+p0(Z..Z) :- c(Z), W = #max{A : s(A)}, p3, p7(2).
+p1(X) :- X <= #inf, g(_), c(X).
+p2(Z+1,a) :- not p2(b,Z), n(Z), n(X).
+{ p3 } :- n(X*2), not p6, X > Z/2, p4(X), n(Z).
+:- p0(f(1)), not #inf != #min{2 : c(f(1)); A,B : gh(A,B)}.
+p4(1..2) :- p0(f(1)), not #inf != #min{2 : c(f(1)); A,B : gh(A,B)}.
+p5(Z,Z) :- Z < Z/0, 3 != #count{1 : n(-1); 1 : n(Z)}, g(Z).
+p6 :- s(X), not p6.
+{ p7(A) : c(A) } :- X = X+1, p2(Y,X), p3.
+
+### random-239
+% random program, seed 239
+n(1..3).
+e(2,1). e(2,2). e(3,1).
+s(h). s(g(1,a)).
+c(b). c(f(a)). c(a).
+g(X) :- n(X), not ng(X). ng(X) :- n(X), not g(X).
+gh(X,Y) | hg(X,Y) :- e(X,Y).
+1 { p0(A) : n(A), A < 3 } <= 1 :- p0(Y), X >= Y/2, e(X,X), s(Z).
+p1(W) :- W = #max{A : n(A); A : c(A)}, not p0(a), p0(X), X = 1..4, c(X-1), p0(Y).
+p2(X) :- p2(Z), not p2(Z), e(Z,Z), Z\2 = X.
+p3(W) :- not c(Z), e(Z,2), Z > Z\2, W = #count{B : g(B); B : e(Z,B)}, X = 2..3.
+:~ #sum{1 : c(3); 3 : n(X)} <= 1, p1(X), Y = 1..X. [1@2,X,Y]
+p4(X,X) :- #sum{1 : c(3); 3 : n(X)} <= 1, p1(X), Y = 1..X.

@@ -1,0 +1,2887 @@
+% Output of `kasp --ground` for each program in bench.cases (the error message if grounding
+% fails), recorded with the grounder of commit 0c04946, before it compiled rule bodies.
+
+### bench-closure
+node(1).
+node(2).
+node(3).
+node(4).
+node(5).
+node(6).
+node(7).
+node(8).
+node(9).
+node(10).
+node(11).
+node(12).
+node(13).
+node(14).
+node(15).
+node(16).
+node(17).
+node(18).
+node(19).
+node(20).
+node(21).
+node(22).
+node(23).
+node(24).
+node(25).
+node(26).
+node(27).
+node(28).
+node(29).
+node(30).
+edge(1,2).
+edge(2,3).
+edge(3,4).
+edge(4,5).
+edge(5,6).
+edge(6,7).
+edge(7,8).
+edge(8,9).
+edge(9,10).
+edge(10,11).
+edge(11,12).
+edge(12,13).
+edge(13,14).
+edge(14,15).
+edge(15,16).
+edge(16,17).
+edge(17,18).
+edge(18,19).
+edge(19,20).
+edge(20,21).
+edge(21,22).
+edge(22,23).
+edge(23,24).
+edge(24,25).
+edge(25,26).
+edge(26,27).
+edge(27,28).
+edge(28,29).
+edge(29,30).
+path(1,2).
+path(2,3).
+path(3,4).
+path(4,5).
+path(5,6).
+path(6,7).
+path(7,8).
+path(8,9).
+path(9,10).
+path(10,11).
+path(11,12).
+path(12,13).
+path(13,14).
+path(14,15).
+path(15,16).
+path(16,17).
+path(17,18).
+path(18,19).
+path(19,20).
+path(20,21).
+path(21,22).
+path(22,23).
+path(23,24).
+path(24,25).
+path(25,26).
+path(26,27).
+path(27,28).
+path(28,29).
+path(29,30).
+path(1,3).
+path(2,4).
+path(3,5).
+path(4,6).
+path(5,7).
+path(6,8).
+path(7,9).
+path(8,10).
+path(9,11).
+path(10,12).
+path(11,13).
+path(12,14).
+path(13,15).
+path(14,16).
+path(15,17).
+path(16,18).
+path(17,19).
+path(18,20).
+path(19,21).
+path(20,22).
+path(21,23).
+path(22,24).
+path(23,25).
+path(24,26).
+path(25,27).
+path(26,28).
+path(27,29).
+path(28,30).
+path(1,4).
+path(2,5).
+path(3,6).
+path(4,7).
+path(5,8).
+path(6,9).
+path(7,10).
+path(8,11).
+path(9,12).
+path(10,13).
+path(11,14).
+path(12,15).
+path(13,16).
+path(14,17).
+path(15,18).
+path(16,19).
+path(17,20).
+path(18,21).
+path(19,22).
+path(20,23).
+path(21,24).
+path(22,25).
+path(23,26).
+path(24,27).
+path(25,28).
+path(26,29).
+path(27,30).
+path(1,5).
+path(2,6).
+path(3,7).
+path(4,8).
+path(5,9).
+path(6,10).
+path(7,11).
+path(8,12).
+path(9,13).
+path(10,14).
+path(11,15).
+path(12,16).
+path(13,17).
+path(14,18).
+path(15,19).
+path(16,20).
+path(17,21).
+path(18,22).
+path(19,23).
+path(20,24).
+path(21,25).
+path(22,26).
+path(23,27).
+path(24,28).
+path(25,29).
+path(26,30).
+path(1,6).
+path(2,7).
+path(3,8).
+path(4,9).
+path(5,10).
+path(6,11).
+path(7,12).
+path(8,13).
+path(9,14).
+path(10,15).
+path(11,16).
+path(12,17).
+path(13,18).
+path(14,19).
+path(15,20).
+path(16,21).
+path(17,22).
+path(18,23).
+path(19,24).
+path(20,25).
+path(21,26).
+path(22,27).
+path(23,28).
+path(24,29).
+path(25,30).
+path(1,7).
+path(2,8).
+path(3,9).
+path(4,10).
+path(5,11).
+path(6,12).
+path(7,13).
+path(8,14).
+path(9,15).
+path(10,16).
+path(11,17).
+path(12,18).
+path(13,19).
+path(14,20).
+path(15,21).
+path(16,22).
+path(17,23).
+path(18,24).
+path(19,25).
+path(20,26).
+path(21,27).
+path(22,28).
+path(23,29).
+path(24,30).
+path(1,8).
+path(2,9).
+path(3,10).
+path(4,11).
+path(5,12).
+path(6,13).
+path(7,14).
+path(8,15).
+path(9,16).
+path(10,17).
+path(11,18).
+path(12,19).
+path(13,20).
+path(14,21).
+path(15,22).
+path(16,23).
+path(17,24).
+path(18,25).
+path(19,26).
+path(20,27).
+path(21,28).
+path(22,29).
+path(23,30).
+path(1,9).
+path(2,10).
+path(3,11).
+path(4,12).
+path(5,13).
+path(6,14).
+path(7,15).
+path(8,16).
+path(9,17).
+path(10,18).
+path(11,19).
+path(12,20).
+path(13,21).
+path(14,22).
+path(15,23).
+path(16,24).
+path(17,25).
+path(18,26).
+path(19,27).
+path(20,28).
+path(21,29).
+path(22,30).
+path(1,10).
+path(2,11).
+path(3,12).
+path(4,13).
+path(5,14).
+path(6,15).
+path(7,16).
+path(8,17).
+path(9,18).
+path(10,19).
+path(11,20).
+path(12,21).
+path(13,22).
+path(14,23).
+path(15,24).
+path(16,25).
+path(17,26).
+path(18,27).
+path(19,28).
+path(20,29).
+path(21,30).
+path(1,11).
+path(2,12).
+path(3,13).
+path(4,14).
+path(5,15).
+path(6,16).
+path(7,17).
+path(8,18).
+path(9,19).
+path(10,20).
+path(11,21).
+path(12,22).
+path(13,23).
+path(14,24).
+path(15,25).
+path(16,26).
+path(17,27).
+path(18,28).
+path(19,29).
+path(20,30).
+path(1,12).
+path(2,13).
+path(3,14).
+path(4,15).
+path(5,16).
+path(6,17).
+path(7,18).
+path(8,19).
+path(9,20).
+path(10,21).
+path(11,22).
+path(12,23).
+path(13,24).
+path(14,25).
+path(15,26).
+path(16,27).
+path(17,28).
+path(18,29).
+path(19,30).
+path(1,13).
+path(2,14).
+path(3,15).
+path(4,16).
+path(5,17).
+path(6,18).
+path(7,19).
+path(8,20).
+path(9,21).
+path(10,22).
+path(11,23).
+path(12,24).
+path(13,25).
+path(14,26).
+path(15,27).
+path(16,28).
+path(17,29).
+path(18,30).
+path(1,14).
+path(2,15).
+path(3,16).
+path(4,17).
+path(5,18).
+path(6,19).
+path(7,20).
+path(8,21).
+path(9,22).
+path(10,23).
+path(11,24).
+path(12,25).
+path(13,26).
+path(14,27).
+path(15,28).
+path(16,29).
+path(17,30).
+path(1,15).
+path(2,16).
+path(3,17).
+path(4,18).
+path(5,19).
+path(6,20).
+path(7,21).
+path(8,22).
+path(9,23).
+path(10,24).
+path(11,25).
+path(12,26).
+path(13,27).
+path(14,28).
+path(15,29).
+path(16,30).
+path(1,16).
+path(2,17).
+path(3,18).
+path(4,19).
+path(5,20).
+path(6,21).
+path(7,22).
+path(8,23).
+path(9,24).
+path(10,25).
+path(11,26).
+path(12,27).
+path(13,28).
+path(14,29).
+path(15,30).
+path(1,17).
+path(2,18).
+path(3,19).
+path(4,20).
+path(5,21).
+path(6,22).
+path(7,23).
+path(8,24).
+path(9,25).
+path(10,26).
+path(11,27).
+path(12,28).
+path(13,29).
+path(14,30).
+path(1,18).
+path(2,19).
+path(3,20).
+path(4,21).
+path(5,22).
+path(6,23).
+path(7,24).
+path(8,25).
+path(9,26).
+path(10,27).
+path(11,28).
+path(12,29).
+path(13,30).
+path(1,19).
+path(2,20).
+path(3,21).
+path(4,22).
+path(5,23).
+path(6,24).
+path(7,25).
+path(8,26).
+path(9,27).
+path(10,28).
+path(11,29).
+path(12,30).
+path(1,20).
+path(2,21).
+path(3,22).
+path(4,23).
+path(5,24).
+path(6,25).
+path(7,26).
+path(8,27).
+path(9,28).
+path(10,29).
+path(11,30).
+path(1,21).
+path(2,22).
+path(3,23).
+path(4,24).
+path(5,25).
+path(6,26).
+path(7,27).
+path(8,28).
+path(9,29).
+path(10,30).
+path(1,22).
+path(2,23).
+path(3,24).
+path(4,25).
+path(5,26).
+path(6,27).
+path(7,28).
+path(8,29).
+path(9,30).
+path(1,23).
+path(2,24).
+path(3,25).
+path(4,26).
+path(5,27).
+path(6,28).
+path(7,29).
+path(8,30).
+path(1,24).
+path(2,25).
+path(3,26).
+path(4,27).
+path(5,28).
+path(6,29).
+path(7,30).
+path(1,25).
+path(2,26).
+path(3,27).
+path(4,28).
+path(5,29).
+path(6,30).
+path(1,26).
+path(2,27).
+path(3,28).
+path(4,29).
+path(5,30).
+path(1,27).
+path(2,28).
+path(3,29).
+path(4,30).
+path(1,28).
+path(2,29).
+path(3,30).
+path(1,29).
+path(2,30).
+path(1,30).
+paths(435).
+
+### bench-coloring
+node(1).
+node(2).
+node(3).
+node(4).
+node(5).
+node(6).
+node(7).
+node(8).
+node(9).
+node(10).
+node(11).
+node(12).
+node(13).
+node(14).
+node(15).
+node(16).
+node(17).
+node(18).
+node(19).
+node(20).
+node(21).
+node(22).
+node(23).
+node(24).
+node(25).
+node(26).
+node(27).
+node(28).
+node(29).
+node(30).
+node(31).
+node(32).
+node(33).
+node(34).
+node(35).
+node(36).
+node(37).
+node(38).
+node(39).
+node(40).
+node(41).
+node(42).
+node(43).
+node(44).
+node(45).
+node(46).
+node(47).
+node(48).
+node(49).
+node(50).
+node(51).
+node(52).
+node(53).
+node(54).
+node(55).
+node(56).
+node(57).
+node(58).
+node(59).
+node(60).
+node(61).
+node(62).
+node(63).
+node(64).
+node(65).
+node(66).
+node(67).
+node(68).
+node(69).
+node(70).
+node(71).
+node(72).
+node(73).
+node(74).
+node(75).
+node(76).
+node(77).
+node(78).
+node(79).
+node(80).
+node(81).
+node(82).
+node(83).
+node(84).
+node(85).
+node(86).
+node(87).
+node(88).
+node(89).
+node(90).
+node(91).
+node(92).
+node(93).
+node(94).
+node(95).
+node(96).
+node(97).
+node(98).
+node(99).
+node(100).
+edge(1,27).
+edge(1,58).
+edge(1,89).
+edge(1,96).
+edge(2,16).
+edge(2,47).
+edge(2,78).
+edge(2,85).
+edge(3,5).
+edge(3,36).
+edge(3,67).
+edge(3,74).
+edge(4,25).
+edge(4,56).
+edge(4,63).
+edge(4,94).
+edge(5,14).
+edge(5,45).
+edge(5,52).
+edge(5,83).
+edge(6,34).
+edge(6,41).
+edge(6,72).
+edge(7,23).
+edge(7,30).
+edge(7,61).
+edge(7,92).
+edge(8,12).
+edge(8,19).
+edge(8,50).
+edge(8,81).
+edge(9,39).
+edge(9,70).
+edge(10,28).
+edge(10,59).
+edge(10,90).
+edge(10,97).
+edge(11,17).
+edge(11,48).
+edge(11,79).
+edge(11,86).
+edge(12,37).
+edge(12,68).
+edge(12,75).
+edge(13,26).
+edge(13,57).
+edge(13,64).
+edge(13,95).
+edge(14,15).
+edge(14,46).
+edge(14,53).
+edge(14,84).
+edge(15,35).
+edge(15,42).
+edge(15,73).
+edge(16,24).
+edge(16,31).
+edge(16,62).
+edge(16,93).
+edge(17,20).
+edge(17,51).
+edge(17,82).
+edge(18,40).
+edge(18,71).
+edge(19,29).
+edge(19,60).
+edge(19,91).
+edge(19,98).
+edge(20,49).
+edge(20,80).
+edge(20,87).
+edge(21,38).
+edge(21,69).
+edge(21,76).
+edge(22,27).
+edge(22,58).
+edge(22,65).
+edge(22,96).
+edge(23,47).
+edge(23,54).
+edge(23,85).
+edge(24,36).
+edge(24,43).
+edge(24,74).
+edge(25,32).
+edge(25,63).
+edge(25,94).
+edge(26,52).
+edge(26,83).
+edge(27,41).
+edge(27,72).
+edge(28,30).
+edge(28,61).
+edge(28,92).
+edge(28,99).
+edge(29,50).
+edge(29,81).
+edge(29,88).
+edge(30,39).
+edge(30,70).
+edge(30,77).
+edge(31,59).
+edge(31,66).
+edge(31,97).
+edge(32,48).
+edge(32,55).
+edge(32,86).
+edge(33,37).
+edge(33,44).
+edge(33,75).
+edge(34,64).
+edge(34,95).
+edge(35,53).
+edge(35,84).
+edge(36,42).
+edge(36,73).
+edge(37,62).
+edge(37,93).
+edge(37,100).
+edge(38,51).
+edge(38,82).
+edge(38,89).
+edge(39,40).
+edge(39,71).
+edge(39,78).
+edge(40,60).
+edge(40,67).
+edge(40,98).
+edge(41,49).
+edge(41,56).
+edge(41,87).
+edge(42,45).
+edge(42,76).
+edge(43,65).
+edge(43,96).
+edge(44,54).
+edge(44,85).
+edge(45,74).
+edge(46,63).
+edge(46,94).
+edge(47,52).
+edge(47,83).
+edge(47,90).
+edge(48,72).
+edge(48,79).
+edge(49,61).
+edge(49,68).
+edge(49,99).
+edge(50,57).
+edge(50,88).
+edge(51,77).
+edge(52,66).
+edge(52,97).
+edge(53,55).
+edge(53,86).
+edge(54,75).
+edge(55,64).
+edge(55,95).
+edge(56,84).
+edge(56,91).
+edge(57,73).
+edge(57,80).
+edge(58,62).
+edge(58,69).
+edge(58,100).
+edge(59,89).
+edge(60,78).
+edge(61,67).
+edge(61,98).
+edge(62,87).
+edge(63,76).
+edge(64,65).
+edge(64,96).
+edge(65,85).
+edge(65,92).
+edge(66,74).
+edge(66,81).
+edge(67,70).
+edge(68,90).
+edge(69,79).
+edge(70,99).
+edge(71,88).
+edge(72,77).
+edge(73,97).
+edge(74,86).
+edge(74,93).
+edge(75,82).
+edge(77,91).
+edge(78,80).
+edge(79,100).
+edge(80,89).
+edge(82,98).
+edge(83,87).
+edge(83,94).
+edge(86,92).
+edge(89,90).
+edge(91,99).
+edge(92,95).
+col(1,red) | col(1,green) | col(1,blue).
+col(2,red) | col(2,green) | col(2,blue).
+col(3,red) | col(3,green) | col(3,blue).
+col(4,red) | col(4,green) | col(4,blue).
+col(5,red) | col(5,green) | col(5,blue).
+col(6,red) | col(6,green) | col(6,blue).
+col(7,red) | col(7,green) | col(7,blue).
+col(8,red) | col(8,green) | col(8,blue).
+col(9,red) | col(9,green) | col(9,blue).
+col(10,red) | col(10,green) | col(10,blue).
+col(11,red) | col(11,green) | col(11,blue).
+col(12,red) | col(12,green) | col(12,blue).
+col(13,red) | col(13,green) | col(13,blue).
+col(14,red) | col(14,green) | col(14,blue).
+col(15,red) | col(15,green) | col(15,blue).
+col(16,red) | col(16,green) | col(16,blue).
+col(17,red) | col(17,green) | col(17,blue).
+col(18,red) | col(18,green) | col(18,blue).
+col(19,red) | col(19,green) | col(19,blue).
+col(20,red) | col(20,green) | col(20,blue).
+col(21,red) | col(21,green) | col(21,blue).
+col(22,red) | col(22,green) | col(22,blue).
+col(23,red) | col(23,green) | col(23,blue).
+col(24,red) | col(24,green) | col(24,blue).
+col(25,red) | col(25,green) | col(25,blue).
+col(26,red) | col(26,green) | col(26,blue).
+col(27,red) | col(27,green) | col(27,blue).
+col(28,red) | col(28,green) | col(28,blue).
+col(29,red) | col(29,green) | col(29,blue).
+col(30,red) | col(30,green) | col(30,blue).
+col(31,red) | col(31,green) | col(31,blue).
+col(32,red) | col(32,green) | col(32,blue).
+col(33,red) | col(33,green) | col(33,blue).
+col(34,red) | col(34,green) | col(34,blue).
+col(35,red) | col(35,green) | col(35,blue).
+col(36,red) | col(36,green) | col(36,blue).
+col(37,red) | col(37,green) | col(37,blue).
+col(38,red) | col(38,green) | col(38,blue).
+col(39,red) | col(39,green) | col(39,blue).
+col(40,red) | col(40,green) | col(40,blue).
+col(41,red) | col(41,green) | col(41,blue).
+col(42,red) | col(42,green) | col(42,blue).
+col(43,red) | col(43,green) | col(43,blue).
+col(44,red) | col(44,green) | col(44,blue).
+col(45,red) | col(45,green) | col(45,blue).
+col(46,red) | col(46,green) | col(46,blue).
+col(47,red) | col(47,green) | col(47,blue).
+col(48,red) | col(48,green) | col(48,blue).
+col(49,red) | col(49,green) | col(49,blue).
+col(50,red) | col(50,green) | col(50,blue).
+col(51,red) | col(51,green) | col(51,blue).
+col(52,red) | col(52,green) | col(52,blue).
+col(53,red) | col(53,green) | col(53,blue).
+col(54,red) | col(54,green) | col(54,blue).
+col(55,red) | col(55,green) | col(55,blue).
+col(56,red) | col(56,green) | col(56,blue).
+col(57,red) | col(57,green) | col(57,blue).
+col(58,red) | col(58,green) | col(58,blue).
+col(59,red) | col(59,green) | col(59,blue).
+col(60,red) | col(60,green) | col(60,blue).
+col(61,red) | col(61,green) | col(61,blue).
+col(62,red) | col(62,green) | col(62,blue).
+col(63,red) | col(63,green) | col(63,blue).
+col(64,red) | col(64,green) | col(64,blue).
+col(65,red) | col(65,green) | col(65,blue).
+col(66,red) | col(66,green) | col(66,blue).
+col(67,red) | col(67,green) | col(67,blue).
+col(68,red) | col(68,green) | col(68,blue).
+col(69,red) | col(69,green) | col(69,blue).
+col(70,red) | col(70,green) | col(70,blue).
+col(71,red) | col(71,green) | col(71,blue).
+col(72,red) | col(72,green) | col(72,blue).
+col(73,red) | col(73,green) | col(73,blue).
+col(74,red) | col(74,green) | col(74,blue).
+col(75,red) | col(75,green) | col(75,blue).
+col(76,red) | col(76,green) | col(76,blue).
+col(77,red) | col(77,green) | col(77,blue).
+col(78,red) | col(78,green) | col(78,blue).
+col(79,red) | col(79,green) | col(79,blue).
+col(80,red) | col(80,green) | col(80,blue).
+col(81,red) | col(81,green) | col(81,blue).
+col(82,red) | col(82,green) | col(82,blue).
+col(83,red) | col(83,green) | col(83,blue).
+col(84,red) | col(84,green) | col(84,blue).
+col(85,red) | col(85,green) | col(85,blue).
+col(86,red) | col(86,green) | col(86,blue).
+col(87,red) | col(87,green) | col(87,blue).
+col(88,red) | col(88,green) | col(88,blue).
+col(89,red) | col(89,green) | col(89,blue).
+col(90,red) | col(90,green) | col(90,blue).
+col(91,red) | col(91,green) | col(91,blue).
+col(92,red) | col(92,green) | col(92,blue).
+col(93,red) | col(93,green) | col(93,blue).
+col(94,red) | col(94,green) | col(94,blue).
+col(95,red) | col(95,green) | col(95,blue).
+col(96,red) | col(96,green) | col(96,blue).
+col(97,red) | col(97,green) | col(97,blue).
+col(98,red) | col(98,green) | col(98,blue).
+col(99,red) | col(99,green) | col(99,blue).
+col(100,red) | col(100,green) | col(100,blue).
+:- col(1,red), col(27,red).
+:- col(1,green), col(27,green).
+:- col(1,blue), col(27,blue).
+:- col(1,red), col(58,red).
+:- col(1,green), col(58,green).
+:- col(1,blue), col(58,blue).
+:- col(1,red), col(89,red).
+:- col(1,green), col(89,green).
+:- col(1,blue), col(89,blue).
+:- col(1,red), col(96,red).
+:- col(1,green), col(96,green).
+:- col(1,blue), col(96,blue).
+:- col(2,red), col(16,red).
+:- col(2,green), col(16,green).
+:- col(2,blue), col(16,blue).
+:- col(2,red), col(47,red).
+:- col(2,green), col(47,green).
+:- col(2,blue), col(47,blue).
+:- col(2,red), col(78,red).
+:- col(2,green), col(78,green).
+:- col(2,blue), col(78,blue).
+:- col(2,red), col(85,red).
+:- col(2,green), col(85,green).
+:- col(2,blue), col(85,blue).
+:- col(3,red), col(5,red).
+:- col(3,green), col(5,green).
+:- col(3,blue), col(5,blue).
+:- col(3,red), col(36,red).
+:- col(3,green), col(36,green).
+:- col(3,blue), col(36,blue).
+:- col(3,red), col(67,red).
+:- col(3,green), col(67,green).
+:- col(3,blue), col(67,blue).
+:- col(3,red), col(74,red).
+:- col(3,green), col(74,green).
+:- col(3,blue), col(74,blue).
+:- col(4,red), col(25,red).
+:- col(4,green), col(25,green).
+:- col(4,blue), col(25,blue).
+:- col(4,red), col(56,red).
+:- col(4,green), col(56,green).
+:- col(4,blue), col(56,blue).
+:- col(4,red), col(63,red).
+:- col(4,green), col(63,green).
+:- col(4,blue), col(63,blue).
+:- col(4,red), col(94,red).
+:- col(4,green), col(94,green).
+:- col(4,blue), col(94,blue).
+:- col(5,red), col(14,red).
+:- col(5,green), col(14,green).
+:- col(5,blue), col(14,blue).
+:- col(5,red), col(45,red).
+:- col(5,green), col(45,green).
+:- col(5,blue), col(45,blue).
+:- col(5,red), col(52,red).
+:- col(5,green), col(52,green).
+:- col(5,blue), col(52,blue).
+:- col(5,red), col(83,red).
+:- col(5,green), col(83,green).
+:- col(5,blue), col(83,blue).
+:- col(6,red), col(34,red).
+:- col(6,green), col(34,green).
+:- col(6,blue), col(34,blue).
+:- col(6,red), col(41,red).
+:- col(6,green), col(41,green).
+:- col(6,blue), col(41,blue).
+:- col(6,red), col(72,red).
+:- col(6,green), col(72,green).
+:- col(6,blue), col(72,blue).
+:- col(7,red), col(23,red).
+:- col(7,green), col(23,green).
+:- col(7,blue), col(23,blue).
+:- col(7,red), col(30,red).
+:- col(7,green), col(30,green).
+:- col(7,blue), col(30,blue).
+:- col(7,red), col(61,red).
+:- col(7,green), col(61,green).
+:- col(7,blue), col(61,blue).
+:- col(7,red), col(92,red).
+:- col(7,green), col(92,green).
+:- col(7,blue), col(92,blue).
+:- col(8,red), col(12,red).
+:- col(8,green), col(12,green).
+:- col(8,blue), col(12,blue).
+:- col(8,red), col(19,red).
+:- col(8,green), col(19,green).
+:- col(8,blue), col(19,blue).
+:- col(8,red), col(50,red).
+:- col(8,green), col(50,green).
+:- col(8,blue), col(50,blue).
+:- col(8,red), col(81,red).
+:- col(8,green), col(81,green).
+:- col(8,blue), col(81,blue).
+:- col(9,red), col(39,red).
+:- col(9,green), col(39,green).
+:- col(9,blue), col(39,blue).
+:- col(9,red), col(70,red).
+:- col(9,green), col(70,green).
+:- col(9,blue), col(70,blue).
+:- col(10,red), col(28,red).
+:- col(10,green), col(28,green).
+:- col(10,blue), col(28,blue).
+:- col(10,red), col(59,red).
+:- col(10,green), col(59,green).
+:- col(10,blue), col(59,blue).
+:- col(10,red), col(90,red).
+:- col(10,green), col(90,green).
+:- col(10,blue), col(90,blue).
+:- col(10,red), col(97,red).
+:- col(10,green), col(97,green).
+:- col(10,blue), col(97,blue).
+:- col(11,red), col(17,red).
+:- col(11,green), col(17,green).
+:- col(11,blue), col(17,blue).
+:- col(11,red), col(48,red).
+:- col(11,green), col(48,green).
+:- col(11,blue), col(48,blue).
+:- col(11,red), col(79,red).
+:- col(11,green), col(79,green).
+:- col(11,blue), col(79,blue).
+:- col(11,red), col(86,red).
+:- col(11,green), col(86,green).
+:- col(11,blue), col(86,blue).
+:- col(12,red), col(37,red).
+:- col(12,green), col(37,green).
+:- col(12,blue), col(37,blue).
+:- col(12,red), col(68,red).
+:- col(12,green), col(68,green).
+:- col(12,blue), col(68,blue).
+:- col(12,red), col(75,red).
+:- col(12,green), col(75,green).
+:- col(12,blue), col(75,blue).
+:- col(13,red), col(26,red).
+:- col(13,green), col(26,green).
+:- col(13,blue), col(26,blue).
+:- col(13,red), col(57,red).
+:- col(13,green), col(57,green).
+:- col(13,blue), col(57,blue).
+:- col(13,red), col(64,red).
+:- col(13,green), col(64,green).
+:- col(13,blue), col(64,blue).
+:- col(13,red), col(95,red).
+:- col(13,green), col(95,green).
+:- col(13,blue), col(95,blue).
+:- col(14,red), col(15,red).
+:- col(14,green), col(15,green).
+:- col(14,blue), col(15,blue).
+:- col(14,red), col(46,red).
+:- col(14,green), col(46,green).
+:- col(14,blue), col(46,blue).
+:- col(14,red), col(53,red).
+:- col(14,green), col(53,green).
+:- col(14,blue), col(53,blue).
+:- col(14,red), col(84,red).
+:- col(14,green), col(84,green).
+:- col(14,blue), col(84,blue).
+:- col(15,red), col(35,red).
+:- col(15,green), col(35,green).
+:- col(15,blue), col(35,blue).
+:- col(15,red), col(42,red).
+:- col(15,green), col(42,green).
+:- col(15,blue), col(42,blue).
+:- col(15,red), col(73,red).
+:- col(15,green), col(73,green).
+:- col(15,blue), col(73,blue).
+:- col(16,red), col(24,red).
+:- col(16,green), col(24,green).
+:- col(16,blue), col(24,blue).
+:- col(16,red), col(31,red).
+:- col(16,green), col(31,green).
+:- col(16,blue), col(31,blue).
+:- col(16,red), col(62,red).
+:- col(16,green), col(62,green).
+:- col(16,blue), col(62,blue).
+:- col(16,red), col(93,red).
+:- col(16,green), col(93,green).
+:- col(16,blue), col(93,blue).
+:- col(17,red), col(20,red).
+:- col(17,green), col(20,green).
+:- col(17,blue), col(20,blue).
+:- col(17,red), col(51,red).
+:- col(17,green), col(51,green).
+:- col(17,blue), col(51,blue).
+:- col(17,red), col(82,red).
+:- col(17,green), col(82,green).
+:- col(17,blue), col(82,blue).
+:- col(18,red), col(40,red).
+:- col(18,green), col(40,green).
+:- col(18,blue), col(40,blue).
+:- col(18,red), col(71,red).
+:- col(18,green), col(71,green).
+:- col(18,blue), col(71,blue).
+:- col(19,red), col(29,red).
+:- col(19,green), col(29,green).
+:- col(19,blue), col(29,blue).
+:- col(19,red), col(60,red).
+:- col(19,green), col(60,green).
+:- col(19,blue), col(60,blue).
+:- col(19,red), col(91,red).
+:- col(19,green), col(91,green).
+:- col(19,blue), col(91,blue).
+:- col(19,red), col(98,red).
+:- col(19,green), col(98,green).
+:- col(19,blue), col(98,blue).
+:- col(20,red), col(49,red).
+:- col(20,green), col(49,green).
+:- col(20,blue), col(49,blue).
+:- col(20,red), col(80,red).
+:- col(20,green), col(80,green).
+:- col(20,blue), col(80,blue).
+:- col(20,red), col(87,red).
+:- col(20,green), col(87,green).
+:- col(20,blue), col(87,blue).
+:- col(21,red), col(38,red).
+:- col(21,green), col(38,green).
+:- col(21,blue), col(38,blue).
+:- col(21,red), col(69,red).
+:- col(21,green), col(69,green).
+:- col(21,blue), col(69,blue).
+:- col(21,red), col(76,red).
+:- col(21,green), col(76,green).
+:- col(21,blue), col(76,blue).
+:- col(22,red), col(27,red).
+:- col(22,green), col(27,green).
+:- col(22,blue), col(27,blue).
+:- col(22,red), col(58,red).
+:- col(22,green), col(58,green).
+:- col(22,blue), col(58,blue).
+:- col(22,red), col(65,red).
+:- col(22,green), col(65,green).
+:- col(22,blue), col(65,blue).
+:- col(22,red), col(96,red).
+:- col(22,green), col(96,green).
+:- col(22,blue), col(96,blue).
+:- col(23,red), col(47,red).
+:- col(23,green), col(47,green).
+:- col(23,blue), col(47,blue).
+:- col(23,red), col(54,red).
+:- col(23,green), col(54,green).
+:- col(23,blue), col(54,blue).
+:- col(23,red), col(85,red).
+:- col(23,green), col(85,green).
+:- col(23,blue), col(85,blue).
+:- col(24,red), col(36,red).
+:- col(24,green), col(36,green).
+:- col(24,blue), col(36,blue).
+:- col(24,red), col(43,red).
+:- col(24,green), col(43,green).
+:- col(24,blue), col(43,blue).
+:- col(24,red), col(74,red).
+:- col(24,green), col(74,green).
+:- col(24,blue), col(74,blue).
+:- col(25,red), col(32,red).
+:- col(25,green), col(32,green).
+:- col(25,blue), col(32,blue).
+:- col(25,red), col(63,red).
+:- col(25,green), col(63,green).
+:- col(25,blue), col(63,blue).
+:- col(25,red), col(94,red).
+:- col(25,green), col(94,green).
+:- col(25,blue), col(94,blue).
+:- col(26,red), col(52,red).
+:- col(26,green), col(52,green).
+:- col(26,blue), col(52,blue).
+:- col(26,red), col(83,red).
+:- col(26,green), col(83,green).
+:- col(26,blue), col(83,blue).
+:- col(27,red), col(41,red).
+:- col(27,green), col(41,green).
+:- col(27,blue), col(41,blue).
+:- col(27,red), col(72,red).
+:- col(27,green), col(72,green).
+:- col(27,blue), col(72,blue).
+:- col(28,red), col(30,red).
+:- col(28,green), col(30,green).
+:- col(28,blue), col(30,blue).
+:- col(28,red), col(61,red).
+:- col(28,green), col(61,green).
+:- col(28,blue), col(61,blue).
+:- col(28,red), col(92,red).
+:- col(28,green), col(92,green).
+:- col(28,blue), col(92,blue).
+:- col(28,red), col(99,red).
+:- col(28,green), col(99,green).
+:- col(28,blue), col(99,blue).
+:- col(29,red), col(50,red).
+:- col(29,green), col(50,green).
+:- col(29,blue), col(50,blue).
+:- col(29,red), col(81,red).
+:- col(29,green), col(81,green).
+:- col(29,blue), col(81,blue).
+:- col(29,red), col(88,red).
+:- col(29,green), col(88,green).
+:- col(29,blue), col(88,blue).
+:- col(30,red), col(39,red).
+:- col(30,green), col(39,green).
+:- col(30,blue), col(39,blue).
+:- col(30,red), col(70,red).
+:- col(30,green), col(70,green).
+:- col(30,blue), col(70,blue).
+:- col(30,red), col(77,red).
+:- col(30,green), col(77,green).
+:- col(30,blue), col(77,blue).
+:- col(31,red), col(59,red).
+:- col(31,green), col(59,green).
+:- col(31,blue), col(59,blue).
+:- col(31,red), col(66,red).
+:- col(31,green), col(66,green).
+:- col(31,blue), col(66,blue).
+:- col(31,red), col(97,red).
+:- col(31,green), col(97,green).
+:- col(31,blue), col(97,blue).
+:- col(32,red), col(48,red).
+:- col(32,green), col(48,green).
+:- col(32,blue), col(48,blue).
+:- col(32,red), col(55,red).
+:- col(32,green), col(55,green).
+:- col(32,blue), col(55,blue).
+:- col(32,red), col(86,red).
+:- col(32,green), col(86,green).
+:- col(32,blue), col(86,blue).
+:- col(33,red), col(37,red).
+:- col(33,green), col(37,green).
+:- col(33,blue), col(37,blue).
+:- col(33,red), col(44,red).
+:- col(33,green), col(44,green).
+:- col(33,blue), col(44,blue).
+:- col(33,red), col(75,red).
+:- col(33,green), col(75,green).
+:- col(33,blue), col(75,blue).
+:- col(34,red), col(64,red).
+:- col(34,green), col(64,green).
+:- col(34,blue), col(64,blue).
+:- col(34,red), col(95,red).
+:- col(34,green), col(95,green).
+:- col(34,blue), col(95,blue).
+:- col(35,red), col(53,red).
+:- col(35,green), col(53,green).
+:- col(35,blue), col(53,blue).
+:- col(35,red), col(84,red).
+:- col(35,green), col(84,green).
+:- col(35,blue), col(84,blue).
+:- col(36,red), col(42,red).
+:- col(36,green), col(42,green).
+:- col(36,blue), col(42,blue).
+:- col(36,red), col(73,red).
+:- col(36,green), col(73,green).
+:- col(36,blue), col(73,blue).
+:- col(37,red), col(62,red).
+:- col(37,green), col(62,green).
+:- col(37,blue), col(62,blue).
+:- col(37,red), col(93,red).
+:- col(37,green), col(93,green).
+:- col(37,blue), col(93,blue).
+:- col(37,red), col(100,red).
+:- col(37,green), col(100,green).
+:- col(37,blue), col(100,blue).
+:- col(38,red), col(51,red).
+:- col(38,green), col(51,green).
+:- col(38,blue), col(51,blue).
+:- col(38,red), col(82,red).
+:- col(38,green), col(82,green).
+:- col(38,blue), col(82,blue).
+:- col(38,red), col(89,red).
+:- col(38,green), col(89,green).
+:- col(38,blue), col(89,blue).
+:- col(39,red), col(40,red).
+:- col(39,green), col(40,green).
+:- col(39,blue), col(40,blue).
+:- col(39,red), col(71,red).
+:- col(39,green), col(71,green).
+:- col(39,blue), col(71,blue).
+:- col(39,red), col(78,red).
+:- col(39,green), col(78,green).
+:- col(39,blue), col(78,blue).
+:- col(40,red), col(60,red).
+:- col(40,green), col(60,green).
+:- col(40,blue), col(60,blue).
+:- col(40,red), col(67,red).
+:- col(40,green), col(67,green).
+:- col(40,blue), col(67,blue).
+:- col(40,red), col(98,red).
+:- col(40,green), col(98,green).
+:- col(40,blue), col(98,blue).
+:- col(41,red), col(49,red).
+:- col(41,green), col(49,green).
+:- col(41,blue), col(49,blue).
+:- col(41,red), col(56,red).
+:- col(41,green), col(56,green).
+:- col(41,blue), col(56,blue).
+:- col(41,red), col(87,red).
+:- col(41,green), col(87,green).
+:- col(41,blue), col(87,blue).
+:- col(42,red), col(45,red).
+:- col(42,green), col(45,green).
+:- col(42,blue), col(45,blue).
+:- col(42,red), col(76,red).
+:- col(42,green), col(76,green).
+:- col(42,blue), col(76,blue).
+:- col(43,red), col(65,red).
+:- col(43,green), col(65,green).
+:- col(43,blue), col(65,blue).
+:- col(43,red), col(96,red).
+:- col(43,green), col(96,green).
+:- col(43,blue), col(96,blue).
+:- col(44,red), col(54,red).
+:- col(44,green), col(54,green).
+:- col(44,blue), col(54,blue).
+:- col(44,red), col(85,red).
+:- col(44,green), col(85,green).
+:- col(44,blue), col(85,blue).
+:- col(45,red), col(74,red).
+:- col(45,green), col(74,green).
+:- col(45,blue), col(74,blue).
+:- col(46,red), col(63,red).
+:- col(46,green), col(63,green).
+:- col(46,blue), col(63,blue).
+:- col(46,red), col(94,red).
+:- col(46,green), col(94,green).
+:- col(46,blue), col(94,blue).
+:- col(47,red), col(52,red).
+:- col(47,green), col(52,green).
+:- col(47,blue), col(52,blue).
+:- col(47,red), col(83,red).
+:- col(47,green), col(83,green).
+:- col(47,blue), col(83,blue).
+:- col(47,red), col(90,red).
+:- col(47,green), col(90,green).
+:- col(47,blue), col(90,blue).
+:- col(48,red), col(72,red).
+:- col(48,green), col(72,green).
+:- col(48,blue), col(72,blue).
+:- col(48,red), col(79,red).
+:- col(48,green), col(79,green).
+:- col(48,blue), col(79,blue).
+:- col(49,red), col(61,red).
+:- col(49,green), col(61,green).
+:- col(49,blue), col(61,blue).
+:- col(49,red), col(68,red).
+:- col(49,green), col(68,green).
+:- col(49,blue), col(68,blue).
+:- col(49,red), col(99,red).
+:- col(49,green), col(99,green).
+:- col(49,blue), col(99,blue).
+:- col(50,red), col(57,red).
+:- col(50,green), col(57,green).
+:- col(50,blue), col(57,blue).
+:- col(50,red), col(88,red).
+:- col(50,green), col(88,green).
+:- col(50,blue), col(88,blue).
+:- col(51,red), col(77,red).
+:- col(51,green), col(77,green).
+:- col(51,blue), col(77,blue).
+:- col(52,red), col(66,red).
+:- col(52,green), col(66,green).
+:- col(52,blue), col(66,blue).
+:- col(52,red), col(97,red).
+:- col(52,green), col(97,green).
+:- col(52,blue), col(97,blue).
+:- col(53,red), col(55,red).
+:- col(53,green), col(55,green).
+:- col(53,blue), col(55,blue).
+:- col(53,red), col(86,red).
+:- col(53,green), col(86,green).
+:- col(53,blue), col(86,blue).
+:- col(54,red), col(75,red).
+:- col(54,green), col(75,green).
+:- col(54,blue), col(75,blue).
+:- col(55,red), col(64,red).
+:- col(55,green), col(64,green).
+:- col(55,blue), col(64,blue).
+:- col(55,red), col(95,red).
+:- col(55,green), col(95,green).
+:- col(55,blue), col(95,blue).
+:- col(56,red), col(84,red).
+:- col(56,green), col(84,green).
+:- col(56,blue), col(84,blue).
+:- col(56,red), col(91,red).
+:- col(56,green), col(91,green).
+:- col(56,blue), col(91,blue).
+:- col(57,red), col(73,red).
+:- col(57,green), col(73,green).
+:- col(57,blue), col(73,blue).
+:- col(57,red), col(80,red).
+:- col(57,green), col(80,green).
+:- col(57,blue), col(80,blue).
+:- col(58,red), col(62,red).
+:- col(58,green), col(62,green).
+:- col(58,blue), col(62,blue).
+:- col(58,red), col(69,red).
+:- col(58,green), col(69,green).
+:- col(58,blue), col(69,blue).
+:- col(58,red), col(100,red).
+:- col(58,green), col(100,green).
+:- col(58,blue), col(100,blue).
+:- col(59,red), col(89,red).
+:- col(59,green), col(89,green).
+:- col(59,blue), col(89,blue).
+:- col(60,red), col(78,red).
+:- col(60,green), col(78,green).
+:- col(60,blue), col(78,blue).
+:- col(61,red), col(67,red).
+:- col(61,green), col(67,green).
+:- col(61,blue), col(67,blue).
+:- col(61,red), col(98,red).
+:- col(61,green), col(98,green).
+:- col(61,blue), col(98,blue).
+:- col(62,red), col(87,red).
+:- col(62,green), col(87,green).
+:- col(62,blue), col(87,blue).
+:- col(63,red), col(76,red).
+:- col(63,green), col(76,green).
+:- col(63,blue), col(76,blue).
+:- col(64,red), col(65,red).
+:- col(64,green), col(65,green).
+:- col(64,blue), col(65,blue).
+:- col(64,red), col(96,red).
+:- col(64,green), col(96,green).
+:- col(64,blue), col(96,blue).
+:- col(65,red), col(85,red).
+:- col(65,green), col(85,green).
+:- col(65,blue), col(85,blue).
+:- col(65,red), col(92,red).
+:- col(65,green), col(92,green).
+:- col(65,blue), col(92,blue).
+:- col(66,red), col(74,red).
+:- col(66,green), col(74,green).
+:- col(66,blue), col(74,blue).
+:- col(66,red), col(81,red).
+:- col(66,green), col(81,green).
+:- col(66,blue), col(81,blue).
+:- col(67,red), col(70,red).
+:- col(67,green), col(70,green).
+:- col(67,blue), col(70,blue).
+:- col(68,red), col(90,red).
+:- col(68,green), col(90,green).
+:- col(68,blue), col(90,blue).
+:- col(69,red), col(79,red).
+:- col(69,green), col(79,green).
+:- col(69,blue), col(79,blue).
+:- col(70,red), col(99,red).
+:- col(70,green), col(99,green).
+:- col(70,blue), col(99,blue).
+:- col(71,red), col(88,red).
+:- col(71,green), col(88,green).
+:- col(71,blue), col(88,blue).
+:- col(72,red), col(77,red).
+:- col(72,green), col(77,green).
+:- col(72,blue), col(77,blue).
+:- col(73,red), col(97,red).
+:- col(73,green), col(97,green).
+:- col(73,blue), col(97,blue).
+:- col(74,red), col(86,red).
+:- col(74,green), col(86,green).
+:- col(74,blue), col(86,blue).
+:- col(74,red), col(93,red).
+:- col(74,green), col(93,green).
+:- col(74,blue), col(93,blue).
+:- col(75,red), col(82,red).
+:- col(75,green), col(82,green).
+:- col(75,blue), col(82,blue).
+:- col(77,red), col(91,red).
+:- col(77,green), col(91,green).
+:- col(77,blue), col(91,blue).
+:- col(78,red), col(80,red).
+:- col(78,green), col(80,green).
+:- col(78,blue), col(80,blue).
+:- col(79,red), col(100,red).
+:- col(79,green), col(100,green).
+:- col(79,blue), col(100,blue).
+:- col(80,red), col(89,red).
+:- col(80,green), col(89,green).
+:- col(80,blue), col(89,blue).
+:- col(82,red), col(98,red).
+:- col(82,green), col(98,green).
+:- col(82,blue), col(98,blue).
+:- col(83,red), col(87,red).
+:- col(83,green), col(87,green).
+:- col(83,blue), col(87,blue).
+:- col(83,red), col(94,red).
+:- col(83,green), col(94,green).
+:- col(83,blue), col(94,blue).
+:- col(86,red), col(92,red).
+:- col(86,green), col(92,green).
+:- col(86,blue), col(92,blue).
+:- col(89,red), col(90,red).
+:- col(89,green), col(90,green).
+:- col(89,blue), col(90,blue).
+:- col(91,red), col(99,red).
+:- col(91,green), col(99,green).
+:- col(91,blue), col(99,blue).
+:- col(92,red), col(95,red).
+:- col(92,green), col(95,green).
+:- col(92,blue), col(95,blue).
+
+### bench-cover
+node(1).
+node(2).
+node(3).
+node(4).
+node(5).
+node(6).
+node(7).
+node(8).
+node(9).
+node(10).
+node(11).
+node(12).
+node(13).
+node(14).
+node(15).
+node(16).
+node(17).
+node(18).
+node(19).
+node(20).
+node(21).
+node(22).
+node(23).
+node(24).
+node(25).
+node(26).
+node(27).
+node(28).
+node(29).
+node(30).
+node(31).
+node(32).
+node(33).
+node(34).
+node(35).
+node(36).
+node(37).
+node(38).
+node(39).
+node(40).
+edge(1,27).
+edge(2,16).
+edge(3,5).
+edge(3,36).
+edge(4,25).
+edge(4,32).
+edge(5,14).
+edge(5,21).
+edge(6,10).
+edge(6,34).
+edge(7,23).
+edge(7,30).
+edge(8,12).
+edge(8,19).
+edge(9,39).
+edge(10,28).
+edge(11,17).
+edge(12,37).
+edge(13,26).
+edge(13,33).
+edge(14,15).
+edge(14,22).
+edge(15,35).
+edge(16,24).
+edge(16,31).
+edge(17,20).
+edge(18,40).
+edge(19,29).
+edge(21,38).
+edge(22,27).
+edge(22,34).
+edge(24,36).
+edge(25,32).
+edge(28,30).
+edge(30,39).
+edge(31,35).
+edge(33,37).
+edge(39,40).
+{cover(1)}.
+{cover(2)}.
+{cover(3)}.
+{cover(4)}.
+{cover(5)}.
+{cover(6)}.
+{cover(7)}.
+{cover(8)}.
+{cover(9)}.
+{cover(10)}.
+{cover(11)}.
+{cover(12)}.
+{cover(13)}.
+{cover(14)}.
+{cover(15)}.
+{cover(16)}.
+{cover(17)}.
+{cover(18)}.
+{cover(19)}.
+{cover(20)}.
+{cover(21)}.
+{cover(22)}.
+{cover(23)}.
+{cover(24)}.
+{cover(25)}.
+{cover(26)}.
+{cover(27)}.
+{cover(28)}.
+{cover(29)}.
+{cover(30)}.
+{cover(31)}.
+{cover(32)}.
+{cover(33)}.
+{cover(34)}.
+{cover(35)}.
+{cover(36)}.
+{cover(37)}.
+{cover(38)}.
+{cover(39)}.
+{cover(40)}.
+:- not cover(1), not cover(27).
+:- not cover(2), not cover(16).
+:- not cover(3), not cover(5).
+:- not cover(3), not cover(36).
+:- not cover(4), not cover(25).
+:- not cover(4), not cover(32).
+:- not cover(5), not cover(14).
+:- not cover(5), not cover(21).
+:- not cover(6), not cover(10).
+:- not cover(6), not cover(34).
+:- not cover(7), not cover(23).
+:- not cover(7), not cover(30).
+:- not cover(8), not cover(12).
+:- not cover(8), not cover(19).
+:- not cover(9), not cover(39).
+:- not cover(10), not cover(28).
+:- not cover(11), not cover(17).
+:- not cover(12), not cover(37).
+:- not cover(13), not cover(26).
+:- not cover(13), not cover(33).
+:- not cover(14), not cover(15).
+:- not cover(14), not cover(22).
+:- not cover(15), not cover(35).
+:- not cover(16), not cover(24).
+:- not cover(16), not cover(31).
+:- not cover(17), not cover(20).
+:- not cover(18), not cover(40).
+:- not cover(19), not cover(29).
+:- not cover(21), not cover(38).
+:- not cover(22), not cover(27).
+:- not cover(22), not cover(34).
+:- not cover(24), not cover(36).
+:- not cover(25), not cover(32).
+:- not cover(28), not cover(30).
+:- not cover(30), not cover(39).
+:- not cover(31), not cover(35).
+:- not cover(33), not cover(37).
+:- not cover(39), not cover(40).
+:~ cover(1). [1@1,1]
+:~ cover(2). [1@1,2]
+:~ cover(3). [1@1,3]
+:~ cover(4). [1@1,4]
+:~ cover(5). [1@1,5]
+:~ cover(6). [1@1,6]
+:~ cover(7). [1@1,7]
+:~ cover(8). [1@1,8]
+:~ cover(9). [1@1,9]
+:~ cover(10). [1@1,10]
+:~ cover(11). [1@1,11]
+:~ cover(12). [1@1,12]
+:~ cover(13). [1@1,13]
+:~ cover(14). [1@1,14]
+:~ cover(15). [1@1,15]
+:~ cover(16). [1@1,16]
+:~ cover(17). [1@1,17]
+:~ cover(18). [1@1,18]
+:~ cover(19). [1@1,19]
+:~ cover(20). [1@1,20]
+:~ cover(21). [1@1,21]
+:~ cover(22). [1@1,22]
+:~ cover(23). [1@1,23]
+:~ cover(24). [1@1,24]
+:~ cover(25). [1@1,25]
+:~ cover(26). [1@1,26]
+:~ cover(27). [1@1,27]
+:~ cover(28). [1@1,28]
+:~ cover(29). [1@1,29]
+:~ cover(30). [1@1,30]
+:~ cover(31). [1@1,31]
+:~ cover(32). [1@1,32]
+:~ cover(33). [1@1,33]
+:~ cover(34). [1@1,34]
+:~ cover(35). [1@1,35]
+:~ cover(36). [1@1,36]
+:~ cover(37). [1@1,37]
+:~ cover(38). [1@1,38]
+:~ cover(39). [1@1,39]
+:~ cover(40). [1@1,40]
+
+### bench-hamilton
+cell(1,1).
+cell(1,2).
+cell(1,3).
+cell(1,4).
+cell(1,5).
+cell(1,6).
+cell(2,1).
+cell(2,2).
+cell(2,3).
+cell(2,4).
+cell(2,5).
+cell(2,6).
+cell(3,1).
+cell(3,2).
+cell(3,3).
+cell(3,4).
+cell(3,5).
+cell(3,6).
+cell(4,1).
+cell(4,2).
+cell(4,3).
+cell(4,4).
+cell(4,5).
+cell(4,6).
+cell(5,1).
+cell(5,2).
+cell(5,3).
+cell(5,4).
+cell(5,5).
+cell(5,6).
+cell(6,1).
+cell(6,2).
+cell(6,3).
+cell(6,4).
+cell(6,5).
+cell(6,6).
+adj(1,1,2,1).
+adj(1,2,2,2).
+adj(1,3,2,3).
+adj(1,4,2,4).
+adj(1,5,2,5).
+adj(1,6,2,6).
+adj(2,1,3,1).
+adj(2,2,3,2).
+adj(2,3,3,3).
+adj(2,4,3,4).
+adj(2,5,3,5).
+adj(2,6,3,6).
+adj(3,1,4,1).
+adj(3,2,4,2).
+adj(3,3,4,3).
+adj(3,4,4,4).
+adj(3,5,4,5).
+adj(3,6,4,6).
+adj(4,1,5,1).
+adj(4,2,5,2).
+adj(4,3,5,3).
+adj(4,4,5,4).
+adj(4,5,5,5).
+adj(4,6,5,6).
+adj(5,1,6,1).
+adj(5,2,6,2).
+adj(5,3,6,3).
+adj(5,4,6,4).
+adj(5,5,6,5).
+adj(5,6,6,6).
+adj(1,1,1,2).
+adj(1,2,1,3).
+adj(1,3,1,4).
+adj(1,4,1,5).
+adj(1,5,1,6).
+adj(2,1,2,2).
+adj(2,2,2,3).
+adj(2,3,2,4).
+adj(2,4,2,5).
+adj(2,5,2,6).
+adj(3,1,3,2).
+adj(3,2,3,3).
+adj(3,3,3,4).
+adj(3,4,3,5).
+adj(3,5,3,6).
+adj(4,1,4,2).
+adj(4,2,4,3).
+adj(4,3,4,4).
+adj(4,4,4,5).
+adj(4,5,4,6).
+adj(5,1,5,2).
+adj(5,2,5,3).
+adj(5,3,5,4).
+adj(5,4,5,5).
+adj(5,5,5,6).
+adj(6,1,6,2).
+adj(6,2,6,3).
+adj(6,3,6,4).
+adj(6,4,6,5).
+adj(6,5,6,6).
+adj(2,1,1,1).
+adj(2,2,1,2).
+adj(2,3,1,3).
+adj(2,4,1,4).
+adj(2,5,1,5).
+adj(2,6,1,6).
+adj(3,1,2,1).
+adj(3,2,2,2).
+adj(3,3,2,3).
+adj(3,4,2,4).
+adj(3,5,2,5).
+adj(3,6,2,6).
+adj(4,1,3,1).
+adj(4,2,3,2).
+adj(4,3,3,3).
+adj(4,4,3,4).
+adj(4,5,3,5).
+adj(4,6,3,6).
+adj(5,1,4,1).
+adj(5,2,4,2).
+adj(5,3,4,3).
+adj(5,4,4,4).
+adj(5,5,4,5).
+adj(5,6,4,6).
+adj(6,1,5,1).
+adj(6,2,5,2).
+adj(6,3,5,3).
+adj(6,4,5,4).
+adj(6,5,5,5).
+adj(6,6,5,6).
+adj(1,2,1,1).
+adj(1,3,1,2).
+adj(1,4,1,3).
+adj(1,5,1,4).
+adj(1,6,1,5).
+adj(2,2,2,1).
+adj(2,3,2,2).
+adj(2,4,2,3).
+adj(2,5,2,4).
+adj(2,6,2,5).
+adj(3,2,3,1).
+adj(3,3,3,2).
+adj(3,4,3,3).
+adj(3,5,3,4).
+adj(3,6,3,5).
+adj(4,2,4,1).
+adj(4,3,4,2).
+adj(4,4,4,3).
+adj(4,5,4,4).
+adj(4,6,4,5).
+adj(5,2,5,1).
+adj(5,3,5,2).
+adj(5,4,5,3).
+adj(5,5,5,4).
+adj(5,6,5,5).
+adj(6,2,6,1).
+adj(6,3,6,2).
+adj(6,4,6,3).
+adj(6,5,6,4).
+adj(6,6,6,5).
+reached(1,1).
+{in(1,1,2,1)}.
+{in(1,2,2,2)}.
+{in(1,3,2,3)}.
+{in(1,4,2,4)}.
+{in(1,5,2,5)}.
+{in(1,6,2,6)}.
+{in(2,1,3,1)}.
+{in(2,2,3,2)}.
+{in(2,3,3,3)}.
+{in(2,4,3,4)}.
+{in(2,5,3,5)}.
+{in(2,6,3,6)}.
+{in(3,1,4,1)}.
+{in(3,2,4,2)}.
+{in(3,3,4,3)}.
+{in(3,4,4,4)}.
+{in(3,5,4,5)}.
+{in(3,6,4,6)}.
+{in(4,1,5,1)}.
+{in(4,2,5,2)}.
+{in(4,3,5,3)}.
+{in(4,4,5,4)}.
+{in(4,5,5,5)}.
+{in(4,6,5,6)}.
+{in(5,1,6,1)}.
+{in(5,2,6,2)}.
+{in(5,3,6,3)}.
+{in(5,4,6,4)}.
+{in(5,5,6,5)}.
+{in(5,6,6,6)}.
+{in(1,1,1,2)}.
+{in(1,2,1,3)}.
+{in(1,3,1,4)}.
+{in(1,4,1,5)}.
+{in(1,5,1,6)}.
+{in(2,1,2,2)}.
+{in(2,2,2,3)}.
+{in(2,3,2,4)}.
+{in(2,4,2,5)}.
+{in(2,5,2,6)}.
+{in(3,1,3,2)}.
+{in(3,2,3,3)}.
+{in(3,3,3,4)}.
+{in(3,4,3,5)}.
+{in(3,5,3,6)}.
+{in(4,1,4,2)}.
+{in(4,2,4,3)}.
+{in(4,3,4,4)}.
+{in(4,4,4,5)}.
+{in(4,5,4,6)}.
+{in(5,1,5,2)}.
+{in(5,2,5,3)}.
+{in(5,3,5,4)}.
+{in(5,4,5,5)}.
+{in(5,5,5,6)}.
+{in(6,1,6,2)}.
+{in(6,2,6,3)}.
+{in(6,3,6,4)}.
+{in(6,4,6,5)}.
+{in(6,5,6,6)}.
+{in(2,1,1,1)}.
+{in(2,2,1,2)}.
+{in(2,3,1,3)}.
+{in(2,4,1,4)}.
+{in(2,5,1,5)}.
+{in(2,6,1,6)}.
+{in(3,1,2,1)}.
+{in(3,2,2,2)}.
+{in(3,3,2,3)}.
+{in(3,4,2,4)}.
+{in(3,5,2,5)}.
+{in(3,6,2,6)}.
+{in(4,1,3,1)}.
+{in(4,2,3,2)}.
+{in(4,3,3,3)}.
+{in(4,4,3,4)}.
+{in(4,5,3,5)}.
+{in(4,6,3,6)}.
+{in(5,1,4,1)}.
+{in(5,2,4,2)}.
+{in(5,3,4,3)}.
+{in(5,4,4,4)}.
+{in(5,5,4,5)}.
+{in(5,6,4,6)}.
+{in(6,1,5,1)}.
+{in(6,2,5,2)}.
+{in(6,3,5,3)}.
+{in(6,4,5,4)}.
+{in(6,5,5,5)}.
+{in(6,6,5,6)}.
+{in(1,2,1,1)}.
+{in(1,3,1,2)}.
+{in(1,4,1,3)}.
+{in(1,5,1,4)}.
+{in(1,6,1,5)}.
+{in(2,2,2,1)}.
+{in(2,3,2,2)}.
+{in(2,4,2,3)}.
+{in(2,5,2,4)}.
+{in(2,6,2,5)}.
+{in(3,2,3,1)}.
+{in(3,3,3,2)}.
+{in(3,4,3,3)}.
+{in(3,5,3,4)}.
+{in(3,6,3,5)}.
+{in(4,2,4,1)}.
+{in(4,3,4,2)}.
+{in(4,4,4,3)}.
+{in(4,5,4,4)}.
+{in(4,6,4,5)}.
+{in(5,2,5,1)}.
+{in(5,3,5,2)}.
+{in(5,4,5,3)}.
+{in(5,5,5,4)}.
+{in(5,6,5,5)}.
+{in(6,2,6,1)}.
+{in(6,3,6,2)}.
+{in(6,4,6,3)}.
+{in(6,5,6,4)}.
+{in(6,6,6,5)}.
+reached(2,1) :- in(1,1,2,1).
+reached(1,2) :- in(1,1,1,2).
+reached(3,1) :- in(2,1,3,1), reached(2,1).
+reached(2,2) :- in(2,1,2,2), reached(2,1).
+reached(2,2) :- in(1,2,2,2), reached(1,2).
+reached(1,3) :- in(1,2,1,3), reached(1,2).
+reached(4,1) :- in(3,1,4,1), reached(3,1).
+reached(3,2) :- in(3,1,3,2), reached(3,1).
+reached(2,1) :- in(3,1,2,1), reached(3,1).
+reached(3,2) :- in(2,2,3,2), reached(2,2).
+reached(2,3) :- in(2,2,2,3), reached(2,2).
+reached(1,2) :- in(2,2,1,2), reached(2,2).
+reached(2,1) :- in(2,2,2,1), reached(2,2).
+reached(2,3) :- in(1,3,2,3), reached(1,3).
+reached(1,4) :- in(1,3,1,4), reached(1,3).
+reached(1,2) :- in(1,3,1,2), reached(1,3).
+reached(5,1) :- in(4,1,5,1), reached(4,1).
+reached(4,2) :- in(4,1,4,2), reached(4,1).
+reached(3,1) :- in(4,1,3,1), reached(4,1).
+reached(4,2) :- in(3,2,4,2), reached(3,2).
+reached(3,3) :- in(3,2,3,3), reached(3,2).
+reached(2,2) :- in(3,2,2,2), reached(3,2).
+reached(3,1) :- in(3,2,3,1), reached(3,2).
+reached(3,3) :- in(2,3,3,3), reached(2,3).
+reached(2,4) :- in(2,3,2,4), reached(2,3).
+reached(1,3) :- in(2,3,1,3), reached(2,3).
+reached(2,2) :- in(2,3,2,2), reached(2,3).
+reached(2,4) :- in(1,4,2,4), reached(1,4).
+reached(1,5) :- in(1,4,1,5), reached(1,4).
+reached(1,3) :- in(1,4,1,3), reached(1,4).
+reached(6,1) :- in(5,1,6,1), reached(5,1).
+reached(5,2) :- in(5,1,5,2), reached(5,1).
+reached(4,1) :- in(5,1,4,1), reached(5,1).
+reached(5,2) :- in(4,2,5,2), reached(4,2).
+reached(4,3) :- in(4,2,4,3), reached(4,2).
+reached(3,2) :- in(4,2,3,2), reached(4,2).
+reached(4,1) :- in(4,2,4,1), reached(4,2).
+reached(4,3) :- in(3,3,4,3), reached(3,3).
+reached(3,4) :- in(3,3,3,4), reached(3,3).
+reached(2,3) :- in(3,3,2,3), reached(3,3).
+reached(3,2) :- in(3,3,3,2), reached(3,3).
+reached(3,4) :- in(2,4,3,4), reached(2,4).
+reached(2,5) :- in(2,4,2,5), reached(2,4).
+reached(1,4) :- in(2,4,1,4), reached(2,4).
+reached(2,3) :- in(2,4,2,3), reached(2,4).
+reached(2,5) :- in(1,5,2,5), reached(1,5).
+reached(1,6) :- in(1,5,1,6), reached(1,5).
+reached(1,4) :- in(1,5,1,4), reached(1,5).
+reached(6,2) :- in(6,1,6,2), reached(6,1).
+reached(5,1) :- in(6,1,5,1), reached(6,1).
+reached(6,2) :- in(5,2,6,2), reached(5,2).
+reached(5,3) :- in(5,2,5,3), reached(5,2).
+reached(4,2) :- in(5,2,4,2), reached(5,2).
+reached(5,1) :- in(5,2,5,1), reached(5,2).
+reached(5,3) :- in(4,3,5,3), reached(4,3).
+reached(4,4) :- in(4,3,4,4), reached(4,3).
+reached(3,3) :- in(4,3,3,3), reached(4,3).
+reached(4,2) :- in(4,3,4,2), reached(4,3).
+reached(4,4) :- in(3,4,4,4), reached(3,4).
+reached(3,5) :- in(3,4,3,5), reached(3,4).
+reached(2,4) :- in(3,4,2,4), reached(3,4).
+reached(3,3) :- in(3,4,3,3), reached(3,4).
+reached(3,5) :- in(2,5,3,5), reached(2,5).
+reached(2,6) :- in(2,5,2,6), reached(2,5).
+reached(1,5) :- in(2,5,1,5), reached(2,5).
+reached(2,4) :- in(2,5,2,4), reached(2,5).
+reached(2,6) :- in(1,6,2,6), reached(1,6).
+reached(1,5) :- in(1,6,1,5), reached(1,6).
+reached(6,3) :- in(6,2,6,3), reached(6,2).
+reached(5,2) :- in(6,2,5,2), reached(6,2).
+reached(6,1) :- in(6,2,6,1), reached(6,2).
+reached(6,3) :- in(5,3,6,3), reached(5,3).
+reached(5,4) :- in(5,3,5,4), reached(5,3).
+reached(4,3) :- in(5,3,4,3), reached(5,3).
+reached(5,2) :- in(5,3,5,2), reached(5,3).
+reached(5,4) :- in(4,4,5,4), reached(4,4).
+reached(4,5) :- in(4,4,4,5), reached(4,4).
+reached(3,4) :- in(4,4,3,4), reached(4,4).
+reached(4,3) :- in(4,4,4,3), reached(4,4).
+reached(4,5) :- in(3,5,4,5), reached(3,5).
+reached(3,6) :- in(3,5,3,6), reached(3,5).
+reached(2,5) :- in(3,5,2,5), reached(3,5).
+reached(3,4) :- in(3,5,3,4), reached(3,5).
+reached(3,6) :- in(2,6,3,6), reached(2,6).
+reached(1,6) :- in(2,6,1,6), reached(2,6).
+reached(2,5) :- in(2,6,2,5), reached(2,6).
+reached(6,4) :- in(6,3,6,4), reached(6,3).
+reached(5,3) :- in(6,3,5,3), reached(6,3).
+reached(6,2) :- in(6,3,6,2), reached(6,3).
+reached(6,4) :- in(5,4,6,4), reached(5,4).
+reached(5,5) :- in(5,4,5,5), reached(5,4).
+reached(4,4) :- in(5,4,4,4), reached(5,4).
+reached(5,3) :- in(5,4,5,3), reached(5,4).
+reached(5,5) :- in(4,5,5,5), reached(4,5).
+reached(4,6) :- in(4,5,4,6), reached(4,5).
+reached(3,5) :- in(4,5,3,5), reached(4,5).
+reached(4,4) :- in(4,5,4,4), reached(4,5).
+reached(4,6) :- in(3,6,4,6), reached(3,6).
+reached(2,6) :- in(3,6,2,6), reached(3,6).
+reached(3,5) :- in(3,6,3,5), reached(3,6).
+reached(6,5) :- in(6,4,6,5), reached(6,4).
+reached(5,4) :- in(6,4,5,4), reached(6,4).
+reached(6,3) :- in(6,4,6,3), reached(6,4).
+reached(6,5) :- in(5,5,6,5), reached(5,5).
+reached(5,6) :- in(5,5,5,6), reached(5,5).
+reached(4,5) :- in(5,5,4,5), reached(5,5).
+reached(5,4) :- in(5,5,5,4), reached(5,5).
+reached(5,6) :- in(4,6,5,6), reached(4,6).
+reached(3,6) :- in(4,6,3,6), reached(4,6).
+reached(4,5) :- in(4,6,4,5), reached(4,6).
+reached(6,6) :- in(6,5,6,6), reached(6,5).
+reached(5,5) :- in(6,5,5,5), reached(6,5).
+reached(6,4) :- in(6,5,6,4), reached(6,5).
+reached(6,6) :- in(5,6,6,6), reached(5,6).
+reached(4,6) :- in(5,6,4,6), reached(5,6).
+reached(5,5) :- in(5,6,5,5), reached(5,6).
+reached(5,6) :- in(6,6,5,6), reached(6,6).
+reached(6,5) :- in(6,6,6,5), reached(6,6).
+:- not #count{2,1:in(1,1,2,1);1,2:in(1,1,1,2)}=1.
+:- not #count{2,2:in(1,2,2,2);1,3:in(1,2,1,3);1,1:in(1,2,1,1)}=1.
+:- not #count{2,3:in(1,3,2,3);1,4:in(1,3,1,4);1,2:in(1,3,1,2)}=1.
+:- not #count{2,4:in(1,4,2,4);1,5:in(1,4,1,5);1,3:in(1,4,1,3)}=1.
+:- not #count{2,5:in(1,5,2,5);1,6:in(1,5,1,6);1,4:in(1,5,1,4)}=1.
+:- not #count{2,6:in(1,6,2,6);1,5:in(1,6,1,5)}=1.
+:- not #count{3,1:in(2,1,3,1);2,2:in(2,1,2,2);1,1:in(2,1,1,1)}=1.
+:- not #count{3,2:in(2,2,3,2);2,3:in(2,2,2,3);1,2:in(2,2,1,2);2,1:in(2,2,2,1)}=1.
+:- not #count{3,3:in(2,3,3,3);2,4:in(2,3,2,4);1,3:in(2,3,1,3);2,2:in(2,3,2,2)}=1.
+:- not #count{3,4:in(2,4,3,4);2,5:in(2,4,2,5);1,4:in(2,4,1,4);2,3:in(2,4,2,3)}=1.
+:- not #count{3,5:in(2,5,3,5);2,6:in(2,5,2,6);1,5:in(2,5,1,5);2,4:in(2,5,2,4)}=1.
+:- not #count{3,6:in(2,6,3,6);1,6:in(2,6,1,6);2,5:in(2,6,2,5)}=1.
+:- not #count{4,1:in(3,1,4,1);3,2:in(3,1,3,2);2,1:in(3,1,2,1)}=1.
+:- not #count{4,2:in(3,2,4,2);3,3:in(3,2,3,3);2,2:in(3,2,2,2);3,1:in(3,2,3,1)}=1.
+:- not #count{4,3:in(3,3,4,3);3,4:in(3,3,3,4);2,3:in(3,3,2,3);3,2:in(3,3,3,2)}=1.
+:- not #count{4,4:in(3,4,4,4);3,5:in(3,4,3,5);2,4:in(3,4,2,4);3,3:in(3,4,3,3)}=1.
+:- not #count{4,5:in(3,5,4,5);3,6:in(3,5,3,6);2,5:in(3,5,2,5);3,4:in(3,5,3,4)}=1.
+:- not #count{4,6:in(3,6,4,6);2,6:in(3,6,2,6);3,5:in(3,6,3,5)}=1.
+:- not #count{5,1:in(4,1,5,1);4,2:in(4,1,4,2);3,1:in(4,1,3,1)}=1.
+:- not #count{5,2:in(4,2,5,2);4,3:in(4,2,4,3);3,2:in(4,2,3,2);4,1:in(4,2,4,1)}=1.
+:- not #count{5,3:in(4,3,5,3);4,4:in(4,3,4,4);3,3:in(4,3,3,3);4,2:in(4,3,4,2)}=1.
+:- not #count{5,4:in(4,4,5,4);4,5:in(4,4,4,5);3,4:in(4,4,3,4);4,3:in(4,4,4,3)}=1.
+:- not #count{5,5:in(4,5,5,5);4,6:in(4,5,4,6);3,5:in(4,5,3,5);4,4:in(4,5,4,4)}=1.
+:- not #count{5,6:in(4,6,5,6);3,6:in(4,6,3,6);4,5:in(4,6,4,5)}=1.
+:- not #count{6,1:in(5,1,6,1);5,2:in(5,1,5,2);4,1:in(5,1,4,1)}=1.
+:- not #count{6,2:in(5,2,6,2);5,3:in(5,2,5,3);4,2:in(5,2,4,2);5,1:in(5,2,5,1)}=1.
+:- not #count{6,3:in(5,3,6,3);5,4:in(5,3,5,4);4,3:in(5,3,4,3);5,2:in(5,3,5,2)}=1.
+:- not #count{6,4:in(5,4,6,4);5,5:in(5,4,5,5);4,4:in(5,4,4,4);5,3:in(5,4,5,3)}=1.
+:- not #count{6,5:in(5,5,6,5);5,6:in(5,5,5,6);4,5:in(5,5,4,5);5,4:in(5,5,5,4)}=1.
+:- not #count{6,6:in(5,6,6,6);4,6:in(5,6,4,6);5,5:in(5,6,5,5)}=1.
+:- not #count{6,2:in(6,1,6,2);5,1:in(6,1,5,1)}=1.
+:- not #count{6,3:in(6,2,6,3);5,2:in(6,2,5,2);6,1:in(6,2,6,1)}=1.
+:- not #count{6,4:in(6,3,6,4);5,3:in(6,3,5,3);6,2:in(6,3,6,2)}=1.
+:- not #count{6,5:in(6,4,6,5);5,4:in(6,4,5,4);6,3:in(6,4,6,3)}=1.
+:- not #count{6,6:in(6,5,6,6);5,5:in(6,5,5,5);6,4:in(6,5,6,4)}=1.
+:- not #count{5,6:in(6,6,5,6);6,5:in(6,6,6,5)}=1.
+:- not #count{2,1:in(2,1,1,1);1,2:in(1,2,1,1)}=1.
+:- not #count{1,1:in(1,1,1,2);2,2:in(2,2,1,2);1,3:in(1,3,1,2)}=1.
+:- not #count{1,2:in(1,2,1,3);2,3:in(2,3,1,3);1,4:in(1,4,1,3)}=1.
+:- not #count{1,3:in(1,3,1,4);2,4:in(2,4,1,4);1,5:in(1,5,1,4)}=1.
+:- not #count{1,4:in(1,4,1,5);2,5:in(2,5,1,5);1,6:in(1,6,1,5)}=1.
+:- not #count{1,5:in(1,5,1,6);2,6:in(2,6,1,6)}=1.
+:- not #count{1,1:in(1,1,2,1);3,1:in(3,1,2,1);2,2:in(2,2,2,1)}=1.
+:- not #count{1,2:in(1,2,2,2);2,1:in(2,1,2,2);3,2:in(3,2,2,2);2,3:in(2,3,2,2)}=1.
+:- not #count{1,3:in(1,3,2,3);2,2:in(2,2,2,3);3,3:in(3,3,2,3);2,4:in(2,4,2,3)}=1.
+:- not #count{1,4:in(1,4,2,4);2,3:in(2,3,2,4);3,4:in(3,4,2,4);2,5:in(2,5,2,4)}=1.
+:- not #count{1,5:in(1,5,2,5);2,4:in(2,4,2,5);3,5:in(3,5,2,5);2,6:in(2,6,2,5)}=1.
+:- not #count{1,6:in(1,6,2,6);2,5:in(2,5,2,6);3,6:in(3,6,2,6)}=1.
+:- not #count{2,1:in(2,1,3,1);4,1:in(4,1,3,1);3,2:in(3,2,3,1)}=1.
+:- not #count{2,2:in(2,2,3,2);3,1:in(3,1,3,2);4,2:in(4,2,3,2);3,3:in(3,3,3,2)}=1.
+:- not #count{2,3:in(2,3,3,3);3,2:in(3,2,3,3);4,3:in(4,3,3,3);3,4:in(3,4,3,3)}=1.
+:- not #count{2,4:in(2,4,3,4);3,3:in(3,3,3,4);4,4:in(4,4,3,4);3,5:in(3,5,3,4)}=1.
+:- not #count{2,5:in(2,5,3,5);3,4:in(3,4,3,5);4,5:in(4,5,3,5);3,6:in(3,6,3,5)}=1.
+:- not #count{2,6:in(2,6,3,6);3,5:in(3,5,3,6);4,6:in(4,6,3,6)}=1.
+:- not #count{3,1:in(3,1,4,1);5,1:in(5,1,4,1);4,2:in(4,2,4,1)}=1.
+:- not #count{3,2:in(3,2,4,2);4,1:in(4,1,4,2);5,2:in(5,2,4,2);4,3:in(4,3,4,2)}=1.
+:- not #count{3,3:in(3,3,4,3);4,2:in(4,2,4,3);5,3:in(5,3,4,3);4,4:in(4,4,4,3)}=1.
+:- not #count{3,4:in(3,4,4,4);4,3:in(4,3,4,4);5,4:in(5,4,4,4);4,5:in(4,5,4,4)}=1.
+:- not #count{3,5:in(3,5,4,5);4,4:in(4,4,4,5);5,5:in(5,5,4,5);4,6:in(4,6,4,5)}=1.
+:- not #count{3,6:in(3,6,4,6);4,5:in(4,5,4,6);5,6:in(5,6,4,6)}=1.
+:- not #count{4,1:in(4,1,5,1);6,1:in(6,1,5,1);5,2:in(5,2,5,1)}=1.
+:- not #count{4,2:in(4,2,5,2);5,1:in(5,1,5,2);6,2:in(6,2,5,2);5,3:in(5,3,5,2)}=1.
+:- not #count{4,3:in(4,3,5,3);5,2:in(5,2,5,3);6,3:in(6,3,5,3);5,4:in(5,4,5,3)}=1.
+:- not #count{4,4:in(4,4,5,4);5,3:in(5,3,5,4);6,4:in(6,4,5,4);5,5:in(5,5,5,4)}=1.
+:- not #count{4,5:in(4,5,5,5);5,4:in(5,4,5,5);6,5:in(6,5,5,5);5,6:in(5,6,5,5)}=1.
+:- not #count{4,6:in(4,6,5,6);5,5:in(5,5,5,6);6,6:in(6,6,5,6)}=1.
+:- not #count{5,1:in(5,1,6,1);6,2:in(6,2,6,1)}=1.
+:- not #count{5,2:in(5,2,6,2);6,1:in(6,1,6,2);6,3:in(6,3,6,2)}=1.
+:- not #count{5,3:in(5,3,6,3);6,2:in(6,2,6,3);6,4:in(6,4,6,3)}=1.
+:- not #count{5,4:in(5,4,6,4);6,3:in(6,3,6,4);6,5:in(6,5,6,4)}=1.
+:- not #count{5,5:in(5,5,6,5);6,4:in(6,4,6,5);6,6:in(6,6,6,5)}=1.
+:- not #count{5,6:in(5,6,6,6);6,5:in(6,5,6,6)}=1.
+:- not reached(1,2).
+:- not reached(1,3).
+:- not reached(1,4).
+:- not reached(1,5).
+:- not reached(1,6).
+:- not reached(2,1).
+:- not reached(2,2).
+:- not reached(2,3).
+:- not reached(2,4).
+:- not reached(2,5).
+:- not reached(2,6).
+:- not reached(3,1).
+:- not reached(3,2).
+:- not reached(3,3).
+:- not reached(3,4).
+:- not reached(3,5).
+:- not reached(3,6).
+:- not reached(4,1).
+:- not reached(4,2).
+:- not reached(4,3).
+:- not reached(4,4).
+:- not reached(4,5).
+:- not reached(4,6).
+:- not reached(5,1).
+:- not reached(5,2).
+:- not reached(5,3).
+:- not reached(5,4).
+:- not reached(5,5).
+:- not reached(5,6).
+:- not reached(6,1).
+:- not reached(6,2).
+:- not reached(6,3).
+:- not reached(6,4).
+:- not reached(6,5).
+:- not reached(6,6).
+
+### bench-queens
+row(1).
+row(2).
+row(3).
+row(4).
+row(5).
+row(6).
+row(7).
+row(8).
+{q(1,1)}.
+{q(1,2)}.
+{q(1,3)}.
+{q(1,4)}.
+{q(1,5)}.
+{q(1,6)}.
+{q(1,7)}.
+{q(1,8)}.
+{q(2,1)}.
+{q(2,2)}.
+{q(2,3)}.
+{q(2,4)}.
+{q(2,5)}.
+{q(2,6)}.
+{q(2,7)}.
+{q(2,8)}.
+{q(3,1)}.
+{q(3,2)}.
+{q(3,3)}.
+{q(3,4)}.
+{q(3,5)}.
+{q(3,6)}.
+{q(3,7)}.
+{q(3,8)}.
+{q(4,1)}.
+{q(4,2)}.
+{q(4,3)}.
+{q(4,4)}.
+{q(4,5)}.
+{q(4,6)}.
+{q(4,7)}.
+{q(4,8)}.
+{q(5,1)}.
+{q(5,2)}.
+{q(5,3)}.
+{q(5,4)}.
+{q(5,5)}.
+{q(5,6)}.
+{q(5,7)}.
+{q(5,8)}.
+{q(6,1)}.
+{q(6,2)}.
+{q(6,3)}.
+{q(6,4)}.
+{q(6,5)}.
+{q(6,6)}.
+{q(6,7)}.
+{q(6,8)}.
+{q(7,1)}.
+{q(7,2)}.
+{q(7,3)}.
+{q(7,4)}.
+{q(7,5)}.
+{q(7,6)}.
+{q(7,7)}.
+{q(7,8)}.
+{q(8,1)}.
+{q(8,2)}.
+{q(8,3)}.
+{q(8,4)}.
+{q(8,5)}.
+{q(8,6)}.
+{q(8,7)}.
+{q(8,8)}.
+:- not #count{("q",1,1):q(1,1);("q",1,2):q(1,2);("q",1,3):q(1,3);("q",1,4):q(1,4);("q",1,5):q(1,5);("q",1,6):q(1,6);("q",1,7):q(1,7);("q",1,8):q(1,8)}=1.
+:- not #count{("q",2,1):q(2,1);("q",2,2):q(2,2);("q",2,3):q(2,3);("q",2,4):q(2,4);("q",2,5):q(2,5);("q",2,6):q(2,6);("q",2,7):q(2,7);("q",2,8):q(2,8)}=1.
+:- not #count{("q",3,1):q(3,1);("q",3,2):q(3,2);("q",3,3):q(3,3);("q",3,4):q(3,4);("q",3,5):q(3,5);("q",3,6):q(3,6);("q",3,7):q(3,7);("q",3,8):q(3,8)}=1.
+:- not #count{("q",4,1):q(4,1);("q",4,2):q(4,2);("q",4,3):q(4,3);("q",4,4):q(4,4);("q",4,5):q(4,5);("q",4,6):q(4,6);("q",4,7):q(4,7);("q",4,8):q(4,8)}=1.
+:- not #count{("q",5,1):q(5,1);("q",5,2):q(5,2);("q",5,3):q(5,3);("q",5,4):q(5,4);("q",5,5):q(5,5);("q",5,6):q(5,6);("q",5,7):q(5,7);("q",5,8):q(5,8)}=1.
+:- not #count{("q",6,1):q(6,1);("q",6,2):q(6,2);("q",6,3):q(6,3);("q",6,4):q(6,4);("q",6,5):q(6,5);("q",6,6):q(6,6);("q",6,7):q(6,7);("q",6,8):q(6,8)}=1.
+:- not #count{("q",7,1):q(7,1);("q",7,2):q(7,2);("q",7,3):q(7,3);("q",7,4):q(7,4);("q",7,5):q(7,5);("q",7,6):q(7,6);("q",7,7):q(7,7);("q",7,8):q(7,8)}=1.
+:- not #count{("q",8,1):q(8,1);("q",8,2):q(8,2);("q",8,3):q(8,3);("q",8,4):q(8,4);("q",8,5):q(8,5);("q",8,6):q(8,6);("q",8,7):q(8,7);("q",8,8):q(8,8)}=1.
+:- q(1,1), q(2,1).
+:- q(1,1), q(3,1).
+:- q(1,1), q(4,1).
+:- q(1,1), q(5,1).
+:- q(1,1), q(6,1).
+:- q(1,1), q(7,1).
+:- q(1,1), q(8,1).
+:- q(1,2), q(2,2).
+:- q(1,2), q(3,2).
+:- q(1,2), q(4,2).
+:- q(1,2), q(5,2).
+:- q(1,2), q(6,2).
+:- q(1,2), q(7,2).
+:- q(1,2), q(8,2).
+:- q(1,3), q(2,3).
+:- q(1,3), q(3,3).
+:- q(1,3), q(4,3).
+:- q(1,3), q(5,3).
+:- q(1,3), q(6,3).
+:- q(1,3), q(7,3).
+:- q(1,3), q(8,3).
+:- q(1,4), q(2,4).
+:- q(1,4), q(3,4).
+:- q(1,4), q(4,4).
+:- q(1,4), q(5,4).
+:- q(1,4), q(6,4).
+:- q(1,4), q(7,4).
+:- q(1,4), q(8,4).
+:- q(1,5), q(2,5).
+:- q(1,5), q(3,5).
+:- q(1,5), q(4,5).
+:- q(1,5), q(5,5).
+:- q(1,5), q(6,5).
+:- q(1,5), q(7,5).
+:- q(1,5), q(8,5).
+:- q(1,6), q(2,6).
+:- q(1,6), q(3,6).
+:- q(1,6), q(4,6).
+:- q(1,6), q(5,6).
+:- q(1,6), q(6,6).
+:- q(1,6), q(7,6).
+:- q(1,6), q(8,6).
+:- q(1,7), q(2,7).
+:- q(1,7), q(3,7).
+:- q(1,7), q(4,7).
+:- q(1,7), q(5,7).
+:- q(1,7), q(6,7).
+:- q(1,7), q(7,7).
+:- q(1,7), q(8,7).
+:- q(1,8), q(2,8).
+:- q(1,8), q(3,8).
+:- q(1,8), q(4,8).
+:- q(1,8), q(5,8).
+:- q(1,8), q(6,8).
+:- q(1,8), q(7,8).
+:- q(1,8), q(8,8).
+:- q(2,1), q(3,1).
+:- q(2,1), q(4,1).
+:- q(2,1), q(5,1).
+:- q(2,1), q(6,1).
+:- q(2,1), q(7,1).
+:- q(2,1), q(8,1).
+:- q(2,2), q(3,2).
+:- q(2,2), q(4,2).
+:- q(2,2), q(5,2).
+:- q(2,2), q(6,2).
+:- q(2,2), q(7,2).
+:- q(2,2), q(8,2).
+:- q(2,3), q(3,3).
+:- q(2,3), q(4,3).
+:- q(2,3), q(5,3).
+:- q(2,3), q(6,3).
+:- q(2,3), q(7,3).
+:- q(2,3), q(8,3).
+:- q(2,4), q(3,4).
+:- q(2,4), q(4,4).
+:- q(2,4), q(5,4).
+:- q(2,4), q(6,4).
+:- q(2,4), q(7,4).
+:- q(2,4), q(8,4).
+:- q(2,5), q(3,5).
+:- q(2,5), q(4,5).
+:- q(2,5), q(5,5).
+:- q(2,5), q(6,5).
+:- q(2,5), q(7,5).
+:- q(2,5), q(8,5).
+:- q(2,6), q(3,6).
+:- q(2,6), q(4,6).
+:- q(2,6), q(5,6).
+:- q(2,6), q(6,6).
+:- q(2,6), q(7,6).
+:- q(2,6), q(8,6).
+:- q(2,7), q(3,7).
+:- q(2,7), q(4,7).
+:- q(2,7), q(5,7).
+:- q(2,7), q(6,7).
+:- q(2,7), q(7,7).
+:- q(2,7), q(8,7).
+:- q(2,8), q(3,8).
+:- q(2,8), q(4,8).
+:- q(2,8), q(5,8).
+:- q(2,8), q(6,8).
+:- q(2,8), q(7,8).
+:- q(2,8), q(8,8).
+:- q(3,1), q(4,1).
+:- q(3,1), q(5,1).
+:- q(3,1), q(6,1).
+:- q(3,1), q(7,1).
+:- q(3,1), q(8,1).
+:- q(3,2), q(4,2).
+:- q(3,2), q(5,2).
+:- q(3,2), q(6,2).
+:- q(3,2), q(7,2).
+:- q(3,2), q(8,2).
+:- q(3,3), q(4,3).
+:- q(3,3), q(5,3).
+:- q(3,3), q(6,3).
+:- q(3,3), q(7,3).
+:- q(3,3), q(8,3).
+:- q(3,4), q(4,4).
+:- q(3,4), q(5,4).
+:- q(3,4), q(6,4).
+:- q(3,4), q(7,4).
+:- q(3,4), q(8,4).
+:- q(3,5), q(4,5).
+:- q(3,5), q(5,5).
+:- q(3,5), q(6,5).
+:- q(3,5), q(7,5).
+:- q(3,5), q(8,5).
+:- q(3,6), q(4,6).
+:- q(3,6), q(5,6).
+:- q(3,6), q(6,6).
+:- q(3,6), q(7,6).
+:- q(3,6), q(8,6).
+:- q(3,7), q(4,7).
+:- q(3,7), q(5,7).
+:- q(3,7), q(6,7).
+:- q(3,7), q(7,7).
+:- q(3,7), q(8,7).
+:- q(3,8), q(4,8).
+:- q(3,8), q(5,8).
+:- q(3,8), q(6,8).
+:- q(3,8), q(7,8).
+:- q(3,8), q(8,8).
+:- q(4,1), q(5,1).
+:- q(4,1), q(6,1).
+:- q(4,1), q(7,1).
+:- q(4,1), q(8,1).
+:- q(4,2), q(5,2).
+:- q(4,2), q(6,2).
+:- q(4,2), q(7,2).
+:- q(4,2), q(8,2).
+:- q(4,3), q(5,3).
+:- q(4,3), q(6,3).
+:- q(4,3), q(7,3).
+:- q(4,3), q(8,3).
+:- q(4,4), q(5,4).
+:- q(4,4), q(6,4).
+:- q(4,4), q(7,4).
+:- q(4,4), q(8,4).
+:- q(4,5), q(5,5).
+:- q(4,5), q(6,5).
+:- q(4,5), q(7,5).
+:- q(4,5), q(8,5).
+:- q(4,6), q(5,6).
+:- q(4,6), q(6,6).
+:- q(4,6), q(7,6).
+:- q(4,6), q(8,6).
+:- q(4,7), q(5,7).
+:- q(4,7), q(6,7).
+:- q(4,7), q(7,7).
+:- q(4,7), q(8,7).
+:- q(4,8), q(5,8).
+:- q(4,8), q(6,8).
+:- q(4,8), q(7,8).
+:- q(4,8), q(8,8).
+:- q(5,1), q(6,1).
+:- q(5,1), q(7,1).
+:- q(5,1), q(8,1).
+:- q(5,2), q(6,2).
+:- q(5,2), q(7,2).
+:- q(5,2), q(8,2).
+:- q(5,3), q(6,3).
+:- q(5,3), q(7,3).
+:- q(5,3), q(8,3).
+:- q(5,4), q(6,4).
+:- q(5,4), q(7,4).
+:- q(5,4), q(8,4).
+:- q(5,5), q(6,5).
+:- q(5,5), q(7,5).
+:- q(5,5), q(8,5).
+:- q(5,6), q(6,6).
+:- q(5,6), q(7,6).
+:- q(5,6), q(8,6).
+:- q(5,7), q(6,7).
+:- q(5,7), q(7,7).
+:- q(5,7), q(8,7).
+:- q(5,8), q(6,8).
+:- q(5,8), q(7,8).
+:- q(5,8), q(8,8).
+:- q(6,1), q(7,1).
+:- q(6,1), q(8,1).
+:- q(6,2), q(7,2).
+:- q(6,2), q(8,2).
+:- q(6,3), q(7,3).
+:- q(6,3), q(8,3).
+:- q(6,4), q(7,4).
+:- q(6,4), q(8,4).
+:- q(6,5), q(7,5).
+:- q(6,5), q(8,5).
+:- q(6,6), q(7,6).
+:- q(6,6), q(8,6).
+:- q(6,7), q(7,7).
+:- q(6,7), q(8,7).
+:- q(6,8), q(7,8).
+:- q(6,8), q(8,8).
+:- q(7,1), q(8,1).
+:- q(7,2), q(8,2).
+:- q(7,3), q(8,3).
+:- q(7,4), q(8,4).
+:- q(7,5), q(8,5).
+:- q(7,6), q(8,6).
+:- q(7,7), q(8,7).
+:- q(7,8), q(8,8).
+:- q(1,1), q(2,2).
+:- q(1,1), q(3,3).
+:- q(1,1), q(4,4).
+:- q(1,1), q(5,5).
+:- q(1,1), q(6,6).
+:- q(1,1), q(7,7).
+:- q(1,1), q(8,8).
+:- q(1,2), q(2,3).
+:- q(1,2), q(3,4).
+:- q(1,2), q(4,5).
+:- q(1,2), q(5,6).
+:- q(1,2), q(6,7).
+:- q(1,2), q(7,8).
+:- q(1,3), q(2,4).
+:- q(1,3), q(3,5).
+:- q(1,3), q(4,6).
+:- q(1,3), q(5,7).
+:- q(1,3), q(6,8).
+:- q(1,4), q(2,5).
+:- q(1,4), q(3,6).
+:- q(1,4), q(4,7).
+:- q(1,4), q(5,8).
+:- q(1,5), q(2,6).
+:- q(1,5), q(3,7).
+:- q(1,5), q(4,8).
+:- q(1,6), q(2,7).
+:- q(1,6), q(3,8).
+:- q(1,7), q(2,8).
+:- q(2,1), q(3,2).
+:- q(2,1), q(4,3).
+:- q(2,1), q(5,4).
+:- q(2,1), q(6,5).
+:- q(2,1), q(7,6).
+:- q(2,1), q(8,7).
+:- q(2,2), q(3,3).
+:- q(2,2), q(4,4).
+:- q(2,2), q(5,5).
+:- q(2,2), q(6,6).
+:- q(2,2), q(7,7).
+:- q(2,2), q(8,8).
+:- q(2,3), q(3,4).
+:- q(2,3), q(4,5).
+:- q(2,3), q(5,6).
+:- q(2,3), q(6,7).
+:- q(2,3), q(7,8).
+:- q(2,4), q(3,5).
+:- q(2,4), q(4,6).
+:- q(2,4), q(5,7).
+:- q(2,4), q(6,8).
+:- q(2,5), q(3,6).
+:- q(2,5), q(4,7).
+:- q(2,5), q(5,8).
+:- q(2,6), q(3,7).
+:- q(2,6), q(4,8).
+:- q(2,7), q(3,8).
+:- q(3,1), q(4,2).
+:- q(3,1), q(5,3).
+:- q(3,1), q(6,4).
+:- q(3,1), q(7,5).
+:- q(3,1), q(8,6).
+:- q(3,2), q(4,3).
+:- q(3,2), q(5,4).
+:- q(3,2), q(6,5).
+:- q(3,2), q(7,6).
+:- q(3,2), q(8,7).
+:- q(3,3), q(4,4).
+:- q(3,3), q(5,5).
+:- q(3,3), q(6,6).
+:- q(3,3), q(7,7).
+:- q(3,3), q(8,8).
+:- q(3,4), q(4,5).
+:- q(3,4), q(5,6).
+:- q(3,4), q(6,7).
+:- q(3,4), q(7,8).
+:- q(3,5), q(4,6).
+:- q(3,5), q(5,7).
+:- q(3,5), q(6,8).
+:- q(3,6), q(4,7).
+:- q(3,6), q(5,8).
+:- q(3,7), q(4,8).
+:- q(4,1), q(5,2).
+:- q(4,1), q(6,3).
+:- q(4,1), q(7,4).
+:- q(4,1), q(8,5).
+:- q(4,2), q(5,3).
+:- q(4,2), q(6,4).
+:- q(4,2), q(7,5).
+:- q(4,2), q(8,6).
+:- q(4,3), q(5,4).
+:- q(4,3), q(6,5).
+:- q(4,3), q(7,6).
+:- q(4,3), q(8,7).
+:- q(4,4), q(5,5).
+:- q(4,4), q(6,6).
+:- q(4,4), q(7,7).
+:- q(4,4), q(8,8).
+:- q(4,5), q(5,6).
+:- q(4,5), q(6,7).
+:- q(4,5), q(7,8).
+:- q(4,6), q(5,7).
+:- q(4,6), q(6,8).
+:- q(4,7), q(5,8).
+:- q(5,1), q(6,2).
+:- q(5,1), q(7,3).
+:- q(5,1), q(8,4).
+:- q(5,2), q(6,3).
+:- q(5,2), q(7,4).
+:- q(5,2), q(8,5).
+:- q(5,3), q(6,4).
+:- q(5,3), q(7,5).
+:- q(5,3), q(8,6).
+:- q(5,4), q(6,5).
+:- q(5,4), q(7,6).
+:- q(5,4), q(8,7).
+:- q(5,5), q(6,6).
+:- q(5,5), q(7,7).
+:- q(5,5), q(8,8).
+:- q(5,6), q(6,7).
+:- q(5,6), q(7,8).
+:- q(5,7), q(6,8).
+:- q(6,1), q(7,2).
+:- q(6,1), q(8,3).
+:- q(6,2), q(7,3).
+:- q(6,2), q(8,4).
+:- q(6,3), q(7,4).
+:- q(6,3), q(8,5).
+:- q(6,4), q(7,5).
+:- q(6,4), q(8,6).
+:- q(6,5), q(7,6).
+:- q(6,5), q(8,7).
+:- q(6,6), q(7,7).
+:- q(6,6), q(8,8).
+:- q(6,7), q(7,8).
+:- q(7,1), q(8,2).
+:- q(7,2), q(8,3).
+:- q(7,3), q(8,4).
+:- q(7,4), q(8,5).
+:- q(7,5), q(8,6).
+:- q(7,6), q(8,7).
+:- q(7,7), q(8,8).
+:- q(1,2), q(2,1).
+:- q(1,3), q(2,2).
+:- q(1,3), q(3,1).
+:- q(1,4), q(2,3).
+:- q(1,4), q(3,2).
+:- q(1,4), q(4,1).
+:- q(1,5), q(2,4).
+:- q(1,5), q(3,3).
+:- q(1,5), q(4,2).
+:- q(1,5), q(5,1).
+:- q(1,6), q(2,5).
+:- q(1,6), q(3,4).
+:- q(1,6), q(4,3).
+:- q(1,6), q(5,2).
+:- q(1,6), q(6,1).
+:- q(1,7), q(2,6).
+:- q(1,7), q(3,5).
+:- q(1,7), q(4,4).
+:- q(1,7), q(5,3).
+:- q(1,7), q(6,2).
+:- q(1,7), q(7,1).
+:- q(1,8), q(2,7).
+:- q(1,8), q(3,6).
+:- q(1,8), q(4,5).
+:- q(1,8), q(5,4).
+:- q(1,8), q(6,3).
+:- q(1,8), q(7,2).
+:- q(1,8), q(8,1).
+:- q(2,2), q(3,1).
+:- q(2,3), q(3,2).
+:- q(2,3), q(4,1).
+:- q(2,4), q(3,3).
+:- q(2,4), q(4,2).
+:- q(2,4), q(5,1).
+:- q(2,5), q(3,4).
+:- q(2,5), q(4,3).
+:- q(2,5), q(5,2).
+:- q(2,5), q(6,1).
+:- q(2,6), q(3,5).
+:- q(2,6), q(4,4).
+:- q(2,6), q(5,3).
+:- q(2,6), q(6,2).
+:- q(2,6), q(7,1).
+:- q(2,7), q(3,6).
+:- q(2,7), q(4,5).
+:- q(2,7), q(5,4).
+:- q(2,7), q(6,3).
+:- q(2,7), q(7,2).
+:- q(2,7), q(8,1).
+:- q(2,8), q(3,7).
+:- q(2,8), q(4,6).
+:- q(2,8), q(5,5).
+:- q(2,8), q(6,4).
+:- q(2,8), q(7,3).
+:- q(2,8), q(8,2).
+:- q(3,2), q(4,1).
+:- q(3,3), q(4,2).
+:- q(3,3), q(5,1).
+:- q(3,4), q(4,3).
+:- q(3,4), q(5,2).
+:- q(3,4), q(6,1).
+:- q(3,5), q(4,4).
+:- q(3,5), q(5,3).
+:- q(3,5), q(6,2).
+:- q(3,5), q(7,1).
+:- q(3,6), q(4,5).
+:- q(3,6), q(5,4).
+:- q(3,6), q(6,3).
+:- q(3,6), q(7,2).
+:- q(3,6), q(8,1).
+:- q(3,7), q(4,6).
+:- q(3,7), q(5,5).
+:- q(3,7), q(6,4).
+:- q(3,7), q(7,3).
+:- q(3,7), q(8,2).
+:- q(3,8), q(4,7).
+:- q(3,8), q(5,6).
+:- q(3,8), q(6,5).
+:- q(3,8), q(7,4).
+:- q(3,8), q(8,3).
+:- q(4,2), q(5,1).
+:- q(4,3), q(5,2).
+:- q(4,3), q(6,1).
+:- q(4,4), q(5,3).
+:- q(4,4), q(6,2).
+:- q(4,4), q(7,1).
+:- q(4,5), q(5,4).
+:- q(4,5), q(6,3).
+:- q(4,5), q(7,2).
+:- q(4,5), q(8,1).
+:- q(4,6), q(5,5).
+:- q(4,6), q(6,4).
+:- q(4,6), q(7,3).
+:- q(4,6), q(8,2).
+:- q(4,7), q(5,6).
+:- q(4,7), q(6,5).
+:- q(4,7), q(7,4).
+:- q(4,7), q(8,3).
+:- q(4,8), q(5,7).
+:- q(4,8), q(6,6).
+:- q(4,8), q(7,5).
+:- q(4,8), q(8,4).
+:- q(5,2), q(6,1).
+:- q(5,3), q(6,2).
+:- q(5,3), q(7,1).
+:- q(5,4), q(6,3).
+:- q(5,4), q(7,2).
+:- q(5,4), q(8,1).
+:- q(5,5), q(6,4).
+:- q(5,5), q(7,3).
+:- q(5,5), q(8,2).
+:- q(5,6), q(6,5).
+:- q(5,6), q(7,4).
+:- q(5,6), q(8,3).
+:- q(5,7), q(6,6).
+:- q(5,7), q(7,5).
+:- q(5,7), q(8,4).
+:- q(5,8), q(6,7).
+:- q(5,8), q(7,6).
+:- q(5,8), q(8,5).
+:- q(6,2), q(7,1).
+:- q(6,3), q(7,2).
+:- q(6,3), q(8,1).
+:- q(6,4), q(7,3).
+:- q(6,4), q(8,2).
+:- q(6,5), q(7,4).
+:- q(6,5), q(8,3).
+:- q(6,6), q(7,5).
+:- q(6,6), q(8,4).
+:- q(6,7), q(7,6).
+:- q(6,7), q(8,5).
+:- q(6,8), q(7,7).
+:- q(6,8), q(8,6).
+:- q(7,2), q(8,1).
+:- q(7,3), q(8,2).
+:- q(7,4), q(8,3).
+:- q(7,5), q(8,4).
+:- q(7,6), q(8,5).
+:- q(7,7), q(8,6).
+:- q(7,8), q(8,7).
+
+### bench-saturation
+rim(1).
+rim(2).
+rim(3).
+rim(4).
+rim(5).
+rim(6).
+rim(7).
+node(0).
+node(1).
+node(2).
+node(3).
+node(4).
+node(5).
+node(6).
+node(7).
+edge(0,1).
+edge(0,2).
+edge(0,3).
+edge(0,4).
+edge(0,5).
+edge(0,6).
+edge(0,7).
+edge(1,2).
+edge(2,3).
+edge(3,4).
+edge(4,5).
+edge(5,6).
+edge(6,7).
+edge(7,1).
+col(0,r) | col(0,g) | col(0,b).
+col(1,r) | col(1,g) | col(1,b).
+col(2,r) | col(2,g) | col(2,b).
+col(3,r) | col(3,g) | col(3,b).
+col(4,r) | col(4,g) | col(4,b).
+col(5,r) | col(5,g) | col(5,b).
+col(6,r) | col(6,g) | col(6,b).
+col(7,r) | col(7,g) | col(7,b).
+w :- col(0,r), col(1,r).
+w :- col(0,g), col(1,g).
+w :- col(0,b), col(1,b).
+w :- col(0,r), col(2,r).
+w :- col(0,g), col(2,g).
+w :- col(0,b), col(2,b).
+w :- col(0,r), col(3,r).
+w :- col(0,g), col(3,g).
+w :- col(0,b), col(3,b).
+w :- col(0,r), col(4,r).
+w :- col(0,g), col(4,g).
+w :- col(0,b), col(4,b).
+w :- col(0,r), col(5,r).
+w :- col(0,g), col(5,g).
+w :- col(0,b), col(5,b).
+w :- col(0,r), col(6,r).
+w :- col(0,g), col(6,g).
+w :- col(0,b), col(6,b).
+w :- col(0,r), col(7,r).
+w :- col(0,g), col(7,g).
+w :- col(0,b), col(7,b).
+w :- col(1,r), col(2,r).
+w :- col(1,g), col(2,g).
+w :- col(1,b), col(2,b).
+w :- col(2,r), col(3,r).
+w :- col(2,g), col(3,g).
+w :- col(2,b), col(3,b).
+w :- col(3,r), col(4,r).
+w :- col(3,g), col(4,g).
+w :- col(3,b), col(4,b).
+w :- col(4,r), col(5,r).
+w :- col(4,g), col(5,g).
+w :- col(4,b), col(5,b).
+w :- col(5,r), col(6,r).
+w :- col(5,g), col(6,g).
+w :- col(5,b), col(6,b).
+w :- col(6,r), col(7,r).
+w :- col(6,g), col(7,g).
+w :- col(6,b), col(7,b).
+w :- col(1,r), col(7,r).
+w :- col(1,g), col(7,g).
+w :- col(1,b), col(7,b).
+col(0,r) :- w.
+col(1,r) :- w.
+col(2,r) :- w.
+col(3,r) :- w.
+col(4,r) :- w.
+col(5,r) :- w.
+col(6,r) :- w.
+col(7,r) :- w.
+col(0,g) :- w.
+col(1,g) :- w.
+col(2,g) :- w.
+col(3,g) :- w.
+col(4,g) :- w.
+col(5,g) :- w.
+col(6,g) :- w.
+col(7,g) :- w.
+col(0,b) :- w.
+col(1,b) :- w.
+col(2,b) :- w.
+col(3,b) :- w.
+col(4,b) :- w.
+col(5,b) :- w.
+col(6,b) :- w.
+col(7,b) :- w.
+:- not w.

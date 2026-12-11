@@ -1,0 +1,351 @@
+% Grounding regression cases: each "### name" line starts a program. spec.golden holds
+% the output of `kasp --ground` for each program.
+% Programs taken from the test specifications.
+
+### SolverSpec-01
+arc(a,b). arc(b,c). arc(c,d).
+reachable(X,Y) :- arc(X,Y).
+reachable(X,Y) :- arc(X,U), reachable(U,Y).
+#show reachable/2.
+
+### SolverSpec-02
+a :- not b. b :- not a.
+
+### SolverSpec-03
+a :- not a.
+
+### SolverSpec-04
+p :- q. q :- p.
+
+### SolverSpec-05
+p :- q. q :- p. p :- not r. r :- not p.
+
+### SolverSpec-06
+a :- not b. b :- not a. :- a.
+
+### SolverSpec-07
+p(1..3). q(2). r(X) :- p(X), not q(X).
+
+### SolverSpec-08
+{a}. b :- c. c :- b. c :- a.
+
+### SolverSpec-09
+a | b.
+
+### SolverSpec-10
+a | b. a :- b.
+
+### SolverSpec-11
+a | b. a :- b. b :- a.
+
+### SolverSpec-12
+p v q :- not r. r v s.
+
+### SolverSpec-13
+a | b. c :- a. c :- b. a :- c. b :- c.
+
+### SolverSpec-14
+c | d. a | b :- c. a :- b. b :- a.
+
+### SolverSpec-15
+node(1..3). arc(1,2). arc(2,3). arc(1,3).
+col(X,red) | col(X,green) | col(X,blue) :- node(X).
+:- arc(X,Y), col(X,C), col(Y,C).
+#show col/2.
+
+### SolverSpec-16
+{a; b}.
+
+### SolverSpec-17
+1 {a; b; c} 1.
+
+### SolverSpec-18
+2 <= {a; b; c}.
+
+### SolverSpec-19
+item(1..4). 2 { pick(X) : item(X) } 2.
+
+### SolverSpec-20
+p(1..4). {in(X) : p(X)}. :- #count{X : in(X)} > 2.
+
+### SolverSpec-21
+w(a,3). w(b,4). w(c,5).
+{take(X) : w(X,_)}.
+:- #sum{W,X : take(X), w(X,W)} != 8.
+#show take/1.
+
+### SolverSpec-22
+v(3). v(7). v(5). lo(M) :- M = #min{X : v(X)}. hi(M) :- M = #max{X : v(X)}. #show lo/1. #show hi/1.
+
+### SolverSpec-23
+{v(1..3)}. :- not #max{X : v(X)} = 2.
+
+### SolverSpec-24
+{v(1..2)}. empty :- #min{X : v(X)} = #sup.
+
+### SolverSpec-25
+{a; b}. n(N) :- N = #count{1 : a; 2 : b}. #show n/1.
+
+### SolverSpec-26
+p(1). p(2). q(1). c(N) :- N = #count{X : p(X); X : q(X)}. #show c/1.
+
+### SolverSpec-27
+{a; b}. :- #sum{3 : a; -2 : b} < 1.
+
+### SolverSpec-28
+p(1). p(X) :- #count{Y : p(Y)} = X.
+
+### SolverSpec-29
+{a; b; c}.
+:- not a, not b, not c.
+:~ a. [3@1, a]
+:~ b. [2@1, b]
+:~ c. [2@1, c]
+
+### SolverSpec-30
+{b; c}. :- not b, not c.
+:~ b. [2@1]
+:~ c. [2@1]
+
+### SolverSpec-31
+1 {x; y} 1.
+:~ x. [1@2]
+:~ y. [5@1]
+
+### SolverSpec-32
+{p(1..3)}. :- p(1), p(3). #maximize{X : p(X)}. #show p/1.
+
+### SolverSpec-33
+1 {a; b; c} 1. :~ a. [3] :~ b. [1] :~ c. [2]
+
+### SolverSpec-34
+-p :- not p. q :- -p.
+
+### SolverSpec-35
+p. -p.
+
+### SolverSpec-36
+p(1,a). p(2,b). n(1..3). free(X) :- n(X), not p(X,_). #show free/1.
+
+### SolverSpec-37
+n(1..5). sq(X, X*X) :- n(X), X \ 2 = 1. #show sq/2.
+
+### SolverSpec-38
+#const k = 2. v(k).
+
+### SolverSpec-39
+city("Rome"). city("Oslo"). first(X) :- city(X), not smaller(X). smaller(X) :- city(X), city(Y), Y < X. #show first/1.
+
+### SolverSpec-40
+{a;b;c}.
+
+### SolverSpec-41
+p(X) :- not q(X).
+
+### GroundingSpec-01
+p(f(1)). p(f(2)). p(g(3)). q(X) :- p(f(X)). #show q/1.
+
+### GroundingSpec-02
+r(2). p(f(g(1),2)). p(h(-1)). s(Y) :- r(Y), p(f(g(Y-1),Y)). v(X) :- r(X), p(h(-(X-1))). #show s/1. #show v/1.
+
+### GroundingSpec-03
+q(X) :- X = 1..3. r(X,Y) :- Y = X+1, X = 1..2. s(X) :- 2*3 = X. #show q/1. #show r/2. #show s/1.
+
+### GroundingSpec-04
+in :- 2 = 1..3. out :- 5 = 1..3.
+
+### GroundingSpec-05
+p(f(1..2)). n(-(1..2)). m((1..2)*10).
+
+### GroundingSpec-06
+n(1..3).
+eq(X) :- n(X), X = 2.  ne(X) :- n(X), X != 2.
+lt(X) :- n(X), X < 2.  le(X) :- n(X), X <= 2.
+gt(X) :- n(X), X > 2.  ge(X) :- n(X), X >= 2.
+#show eq/1. #show ne/1. #show lt/1. #show le/1. #show gt/1. #show ge/1.
+
+### GroundingSpec-07
+{a(1); a(2)}. s(N) :- N = #sum{X : a(X)}. #show s/1.
+
+### GroundingSpec-08
+{a(1); a(5)}. m(N) :- N = #min{X : a(X)}. #show m/1.
+
+### GroundingSpec-09
+{a(1); a(5)}. m(N) :- N = #max{X : a(X)}. #show m/1.
+
+### GroundingSpec-10
+{a}. one :- #sum{1,x : a; 2,y : not a} >= 1. two :- #sum{1,x : a; 2,y : not a} >= 2. #show one/0. #show two/0.
+
+### GroundingSpec-11
+p(1). a(X) | a(Y) :- p(X), p(Y).
+
+### GroundingSpec-12
+p(1..3). r(2..4). n(-1). q(X) :- p(X), r(X+1). m(X) :- p(X), n(-X). #show q/1. #show m/1.
+
+### GroundingSpec-13
+{p(f(1),2); p(f(3),4)}. any :- p(f(X),Y). #show any/0.
+
+### GroundingSpec-14
+q(1..2). p(0, f(1, a), 2, -1). h(X) :- q(X), not p(_, f(X, _), X+1, -X). #show h/1.
+
+### GroundingSpec-15
+p(1). {q(1)}. low :- #count{X : p(X)} < foo. high :- #sum{X : q(X)} > foo. #show low/0. #show high/0.
+
+### GroundingSpec-16
+p(1..2).
+q(X) :- p(X), X/0 > 1.  r(X) :- p(X), Y = X/0.  h(X/0) :- p(X).  w(X) :- p(X), X \ 0 = 0.
+s(N) :- N = #sum{X/0 : p(X); 5 : p(1)}.  c(N) :- N = #count{X : p(X), X/0 = 1}.
+:~ p(X). [X/0@1, X]
+:~ p(X). [1@X/0, X]
+:~ p(X). [1@1, f(X/0)]
+
+### GroundingSpec-17
+#const k = 1.
+n(1..3). {a(X) : n(X)}. c(f(k), -k).
+:- #count{X : a(X)} > k.
+:~ n(X), not a(X). [k@1, X]
+#show a/1. #show c/2.
+
+### GroundingSpec-18
+{a(1)}. :~ a(X). [X@2, X, foo]
+
+### GroundingSpec-19
+:~ a(1). [1@2,1,foo]
+
+### OptimizationSpec-01
+a :- not a. :~ a. [1@1]
+
+### OptimizationSpec-02
+{a}. :- a. :- not a. :~ a. [1@1]
+
+### OptimizationSpec-03
+{a; b}. :- a. :- b. :- not a, not b. :~ a. [1@1] :~ b. [1@2]
+
+### OptimizationSpec-04
+{a; b}. :~ a. [1@1] :~ b. [1@1]
+
+### OptimizationSpec-05
+1 {a; b; c} 1. :~ a. [2@1, a] :~ b. [2@1, b] :~ c. [3@1, c]
+
+### OptimizationSpec-06
+1 {x; y; z} 1. :~ x. [1@3] :~ y. [2@1] :~ z. [1@1]
+
+### OptimizationSpec-07
+1 {x; y} 1. :~ x. [1@2] :~ y. [5@1]
+
+### OptimizationSpec-08
+{b; c}. :- not b, not c. :~ b. [2@1] :~ c. [2@1]
+
+### OptimizationSpec-09
+{b; c}. :- not b, not c. :~ b. [2@1, b] :~ c. [2@1, c]
+
+### OptimizationSpec-10
+{a; b}. :~ a. [-2@1] :~ b. [1@1]
+
+### OptimizationSpec-11
+node(1..4). edge(1,2). edge(2,3). edge(3,4). edge(4,1). edge(1,3).
+w(1,3). w(2,2). w(3,3). w(4,2).
+{ in(X) } :- node(X).
+:- edge(X,Y), not in(X), not in(Y).
+:~ in(X), w(X,W). [W@1, X]
+#show in/1.
+
+### OptimizationSpec-12
+{a; b; c; d; e}. :- #count{a : a; b : b; c : c; d : d; e : e} < 3. :~ a. [1@1, a] :~ b. [1@1, b] :~ c. [1@1, c] :~ d. [1@1, d] :~ e. [1@1, e]
+
+### OptimizationSpec-13
+{a; b; c; d; e}. :- #count{a : a; b : b; c : c; d : d; e : e} < 3. :~ a. [5@1, a] :~ b. [4@1, b] :~ c. [3@1, c] :~ d. [2@1, d] :~ e. [1@1, e]
+
+### OptimizationSpec-14
+{c}. a | b :- c. a :- b. b :- a. :~ a. [1@1] :~ not c. [3@1]
+
+### OptimizationSpec-15
+p | q. p :- q. q :- p. r | s :- p. :~ r. [1@2] :~ s. [1@1]
+
+### OptimizationSpec-16
+{a; b}. :~ a. [1@1]
+
+### KaspErrorSpec-01
+p(1). h :- #count{X : p(X)}.
+
+### KaspErrorSpec-02
+h :- #count{X : p(X)} > 0.
+
+### KaspErrorSpec-03
+{a(0..17)}. s(N) :- N = #sum{2**X,X : a(X)}.
+
+### KaspErrorSpec-04
+p(1).
+
+### KaspErrorSpec-05
+p.
+
+### CliSpec-01
+a | b. c :- a.
+
+### CliSpec-02
+{ p(1..n) }.
+
+### CliSpec-03
+:- p(1), p(2).
+
+### CliSpec-04
+{ a; b }. :~ a. [1@1] :~ not b. [2@1] :- not a, not b.
+
+### CliSpec-05
+p(1..2). q(X) :- p(X).
+
+### CliSpec-06
+p(2).
+
+### CliSpec-07
+q(1).
+
+### CliSpec-08
+q(2).
+
+### StatisticsSpec-01
+a. b :- a. c | d :- b.
+
+### StatisticsSpec-02
+{ s }. a :- b. b :- a. a :- s.
+
+### StatisticsSpec-03
+{ p(1..8) }.
+
+### StatisticsSpec-04
+{ a; b }. :~ a. [1@1] :~ not b. [2@1]
+
+### ModuleSpec-01
+col(X,red) | col(X,green) | col(X,blue) :- node(X).
+:- col(X,C), col(Y,C), arc(X,Y).
+
+### ModuleSpec-02
+node(a).
+
+### ModuleSpec-03
+node(a). :- node(a).
+
+### ModuleSpec-04
+col(X,red) | col(X,green) | col(X,blue) :- node(X). :- col(X,C), col(Y,C), arc(X,Y).
+
+### ModuleSpec-05
+:- inTeam(X,G), inTeam(Y,G), X != Y.
+
+### ModuleSpec-06
+count(C) :- C = #count{N : n(N)}.
+
+### ModuleSpec-07
+tall(X) :- person(X,_,H), H>200.
+
+### ModuleSpec-08
+person(name: bob).
+
+### SyntaxTreeSpec-01
+#show.
+
+### SyntaxTreeSpec-02
+#show p/1.
+
+### SyntaxTreeSpec-03
+:~ p(X). [X@0]
