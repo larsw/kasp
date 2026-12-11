@@ -1,6 +1,8 @@
 package io.kasp
 
+import arrow.core.Option
 import arrow.core.raise.Raise
+import arrow.core.toOption
 import arrow.core.raise.context.raise
 import io.kasp.mapping.ClassMapping
 import io.kasp.mapping.FactWriter
@@ -152,10 +154,13 @@ public class AspModule(
         return solvePipeline(program, LinkedHashSet(sourced) + writer.facts, options, ObjectContext(mapper, writer.identity))
     }
 
-    /** Objects of [relation] in the first answer set, or `null` if there is none. */
+    /**
+     * Objects of [relation] in the first answer set, or [arrow.core.None] if the module has no
+     * answer set. An answer set without atoms of the relation gives `Some(emptySet())`.
+     */
     context(_: Raise<KaspError>)
-    public fun <T : Any> first(relation: Relation<T>, options: SolveOptions = SolveOptions()): Set<T>? =
-        solve(options.copy(models = 1)).firstOrNull()?.get(relation)
+    public fun <T : Any> first(relation: Relation<T>, options: SolveOptions = SolveOptions()): Option<Set<T>> =
+        solve(options.copy(models = 1)).firstOrNull().toOption().map { it[relation] }
 
     context(_: Raise<KaspError>)
     private fun buildProgram(options: SolveOptions): Program {

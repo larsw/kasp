@@ -147,7 +147,7 @@ by component with semi-naive evaluation. A conflict-driven solver for the Boolea
 problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
 unfounded sets, and checks disjunctive programs for minimality. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 144 tests cover 91.6\% of the
+implementation of the semantics on 1,200 random programs, and 145 tests cover 91.6\% of the
 lines. On a desktop computer, a Hamiltonian cycle on a $14 \times 14$ grid, 3-coloring of a
 graph with 1,000 nodes, and the first solution of 40 queens each take less than a second. These
 times include the start of the JVM.
@@ -442,7 +442,8 @@ parameter}~\cite{contextparams}, a feature of recent Kotlin versions: \code{cont
 a plain \code{A} or raises an \code{E}, and calls between such functions compose without
 wrapping. At the boundary, the builder \code{either \{ \ldots \}} turns the computation into an
 \code{Either<E, A>}. Arrow also offers combinators that collect several errors instead of
-stopping at the first, such as \code{mapOrAccumulate}.
+stopping at the first, such as \code{mapOrAccumulate}. For results that may be absent, Arrow has
+\code{Option<A>}, which is either \code{Some(a)} or \code{None}.
 
 \subsection{Related Approaches}
 \label{sec:related}
@@ -482,7 +483,7 @@ JASP's first example, 3-coloring of a graph, in kasp.
 data class Arc(val start: String, val end: String)
 data class Colored(val node: String, val color: String)
 
-fun compute3Coloring(nodes: Set<String>, arcs: Set<Arc>): Set<Colored>? = kasp {
+fun compute3Coloring(nodes: Set<String>, arcs: Set<Arc>): Option<Set<Colored>> = kasp {
     aspModule {
         input("node", nodes)               // in=nodes::node
         input("arc", arcs)                 // in=arcs::arc
@@ -490,7 +491,7 @@ fun compute3Coloring(nodes: Set<String>, arcs: Set<Arc>): Set<Colored>? = kasp {
             col(X,red) | col(X,green) | col(X,blue) :- node(X).
             :- col(X,C), col(Y,C), arc(X,Y).
         """
-    }.first(relation<Colored>("col"))      // out=res::col; null if no answer set
+    }.first(relation<Colored>("col"))      // out=res::col; None if no answer set
 }
 \end{lstlisting}
 
@@ -498,7 +499,8 @@ fun compute3Coloring(nodes: Set<String>, arcs: Set<Arc>): Set<Colored>? = kasp {
 module, and \code{m += "..."} does the same from outside the block; this corresponds to JASP's
 module increments. \code{relation<Colored>("col")} is a typed view of a predicate.
 \code{first} solves the module and reads the atoms of \code{col} in the first answer set as
-\code{Colored} objects; it returns \code{null} if there is none. The block passed to \code{kasp}
+\code{Colored} objects. It returns them as an \code{Option}: \code{None} if the module has no
+answer set, and \code{Some(emptySet())} if the answer set contains no atom of \code{col}. The block passed to \code{kasp}
 turns errors into exceptions (Section~\ref{sec:errors}).
 
 Nothing is computed when a module is built. Inputs are mapped when the module is solved, so a
@@ -549,7 +551,8 @@ and works by reflection on primary constructors, so classes need no base class o
   example, \code{"rome"} becomes \code{rome} and \code{"New York"} becomes \code{"New York"}. Enum
   constants become lower-case symbols, and \code{null} becomes the symbol \code{null}.
   Applications register codecs for further types with \code{Mapper \{ codec(Money::class,
-  MoneyCodec) \}}.
+  MoneyCodec) \}}. A codec encodes a value as a term and decodes a term to an \code{Option},
+  which is \code{None} if the term does not denote a value of the type.
 \item Any other class maps to one fact per object, with one argument per property in the order
   of the primary constructor. Nested value objects are embedded: their columns are inlined and
   named with a path, such as \code{address.city}. Recursive value types are rejected, as in
@@ -793,13 +796,13 @@ context parameter, they propagate without any wrapping.
 
 \Needspace{10\baselineskip}
 \begin{lstlisting}[language=Kotlin, caption={Three ways of receiving kasp's errors.}, label={lst:errors}]
-val result: Either<KaspError, Set<Colored>?> = either { module.first(col) }
+val result: Either<KaspError, Option<Set<Colored>>> = either { module.first(col) }
 
-val coloring: Set<Colored>? = kasp { module.first(col) }  // throws KaspException
+val coloring: Option<Set<Colored>> = kasp { module.first(col) }  // throws KaspException
 
 context(_: Raise<KaspError>)
 fun allocate(): Set<Allocation> =                       // composes, no wrapping
-    teambuilding.first(assign).orEmpty()
+    teambuilding.first(assign).getOrElse { emptySet() }
 \end{lstlisting}
 
 \code{KaspError} is a sealed hierarchy (Table~\ref{tab:errors}), so a \code{when} over it is
@@ -1084,8 +1087,8 @@ line on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 144 tests in 15 Kotest~\cite{kotest} specifications, listed in
-Table~\ref{tab:tests}: 127 for the core library and 17 for kasp-rdf. They pass with OpenJDK 25
+The build runs 145 tests in 15 Kotest~\cite{kotest} specifications, listed in
+Table~\ref{tab:tests}: 128 for the core library and 17 for kasp-rdf. They pass with OpenJDK 25
 on the development machine. The JDBC tests use an in-memory H2~\cite{h2} database. The RDF tests
 use local Jena datasets and a Fuseki server that each test run starts on a free port of the
 loopback interface. The examples of the JASP paper (Figures~1, 4, and~6) are
@@ -1105,7 +1108,7 @@ stratified negation), disjunctive programs including a non-HCF case, choice rule
 cardinality ($n$ queens for $n = 4, 5, 6, 8$), aggregates (negative weights, distinct tuples,
 assignments over guesses), optimization (levels, tuples counted once, \code{\#maximize},
 improving mode), and language features. \\
-\code{ModuleSpec} & 19 & The JASP paper's examples: 3-colorability, dynamic module composition,
+\code{ModuleSpec} & 20 & The JASP paper's examples: 3-colorability, dynamic module composition,
 named notation, navigation, team building, and errors. \\
 \code{MappingSpec} & 14 & Basic values, embedded values, entities, associations, generated
 identifiers, codecs, \code{URI} values as \code{iri} terms, conversion and arity errors, round
@@ -1141,7 +1144,7 @@ Fuseki; \code{fromSparql} never throws. \\
 \code{MapColoringDemoSpec} & 1 & The Fuseki demo paints one country yellow and no two neighbors
 alike, and stores the coloring. \\
 \midrule
-Total & 144 & \\
+Total & 145 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1181,7 +1184,7 @@ five defects that the example-based tests had missed. All five are fixed:
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
 \file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 91.6\%
-of the executable lines (2,975 of 3,248) and 78.8\% of the branches (2,283 of 2,899) of both
+of the executable lines (2,978 of 3,250) and 78.6\% of the branches (2,270 of 2,889) of both
 modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
@@ -1198,20 +1201,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 187 & 84.5\% & 90 & 70.0\% \\
-\code{syntax} (terms, parser) & 745 & 90.9\% & 805 & 80.1\% \\
+\code{io.kasp} (public API) & 187 & 84.5\% & 88 & 69.3\% \\
+\code{syntax} (terms, parser) & 745 & 91.1\% & 805 & 79.9\% \\
 \code{module} (schema rewriter) & 118 & 92.4\% & 70 & 72.9\% \\
 \code{ground} (rewriting, grounder) & 649 & 92.8\% & 595 & 75.3\% \\
-\code{solve} (SAT core, ASP theory) & 784 & 93.9\% & 707 & 85.1\% \\
-\code{mapping} (mapper, codecs) & 424 & 92.2\% & 420 & 71.0\% \\
+\code{solve} (SAT core, ASP theory) & 784 & 93.8\% & 707 & 84.7\% \\
+\code{mapping} (mapper, codecs) & 424 & 92.2\% & 418 & 70.8\% \\
 \code{jdbc} & 128 & 86.7\% & 49 & 83.7\% \\
 \code{cli} & 62 & 80.6\% & 44 & 77.3\% \\
 \code{util} (integer lists) & 18 & 88.9\% & 6 & 100.0\% \\
 \midrule
-Core library & 3,115 & 91.5\% & 2,786 & 78.5\% \\
-\code{io.kasp.rdf} (kasp-rdf) & 133 & 94.0\% & 113 & 84.1\% \\
+Core library & 3,115 & 91.5\% & 2,782 & 78.3\% \\
+\code{io.kasp.rdf} (kasp-rdf) & 135 & 94.1\% & 107 & 85.0\% \\
 \midrule
-All & 3,248 & 91.6\% & 2,899 & 78.8\% \\
+All & 3,250 & 91.6\% & 2,889 & 78.6\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1401,7 +1404,7 @@ coverage reports are written to \file{kasp/target/site/jacoco/index.html} and
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 144 tests, write the coverage reports
+mvn verify                      # build, run the 145 tests, write the coverage reports
 scripts/benchmark.sh            # the performance table: median of three runs
 scripts/fuseki-demo.sh          # map coloring over Fuseki; --serve keeps it running
 scripts/build-whitepaper.sh     # this report

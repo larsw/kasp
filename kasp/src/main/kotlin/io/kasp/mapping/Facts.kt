@@ -1,5 +1,6 @@
 package io.kasp.mapping
 
+import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.context.raise
 import io.kasp.KaspError
@@ -192,7 +193,7 @@ internal class ObjectReader(
 
     private fun decodeBasic(codec: TermCodec<Any>, nullable: Boolean, term: Term, cls: KClass<*>): Any? {
         if (term == NULL_TERM && nullable) return null
-        return codec.decode(term) ?: raise(KaspError.ConversionError(term.toString(), cls.simpleName ?: "?", "incompatible term"))
+        return codec.decode(term).getOrElse { raise(KaspError.ConversionError(term.toString(), cls.simpleName ?: "?", "incompatible term")) }
     }
 
     context(_: Raise<KaspError>)

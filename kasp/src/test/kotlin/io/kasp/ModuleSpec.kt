@@ -1,15 +1,16 @@
 package io.kasp
 
+import arrow.core.Option
 import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspId
 import io.kotest.assertions.arrow.core.shouldBeLeft
+import io.kotest.assertions.arrow.core.shouldBeNone
+import io.kotest.assertions.arrow.core.shouldBeSome
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
-import io.kotest.matchers.nulls.shouldBeNull
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -42,8 +43,8 @@ internal class Graph {
         arcs += Arc(from, to)
     }
 
-    /** A 3-coloring, or `null` if there is none (JASP's `if_no_answerset { res = null; }`). */
-    fun compute3Coloring(): Set<Colored>? = kasp {
+    /** A 3-coloring, or `None` if there is none (JASP's `if_no_answerset { res = null; }`). */
+    fun compute3Coloring(): Option<Set<Colored>> = kasp {
         aspModule {
             input("arc", arcs)
             input("node", nodes)
@@ -197,7 +198,7 @@ internal class ModuleSpec : FunSpec({
                 listOf("a", "b", "c").forEach(::addNode)
                 addArc("a", "b"); addArc("b", "c"); addArc("c", "a")
             }
-            val coloring = g.compute3Coloring().shouldNotBeNull()
+            val coloring = g.compute3Coloring().shouldBeSome()
             coloring.map { it.node }.toSet() shouldBe setOf("a", "b", "c")
             coloring.map { it.color }.toSet() shouldBe setOf("red", "green", "blue")
         }
@@ -208,7 +209,13 @@ internal class ModuleSpec : FunSpec({
                 ns.forEach(::addNode)
                 for (x in ns) for (y in ns) if (x < y) addArc(x, y)
             }
-            g.compute3Coloring().shouldBeNull()
+            g.compute3Coloring().shouldBeNone()
+        }
+
+        test("first tells no answer set (None) from an answer set without such atoms (Some(emptySet()))") {
+            val col = relation<Colored>("col")
+            kasp { aspModule { +"node(a)." }.first(col) } shouldBeSome emptySet()
+            kasp { aspModule { +"node(a). :- node(a)." }.first(col) }.shouldBeNone()
         }
 
         test("all answer sets are enumerated lazily") {
@@ -342,6 +349,7 @@ internal class ModuleSpec : FunSpec({
             either { aspModule { input("company", b, alias = "b"); +"p(N) :- [b.flights](N)." }.solve() }
                 .shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
         }
+
     }
 
     context("Figure 6: team building") {

@@ -6,6 +6,7 @@ import io.kasp.jdbc.jdbcDataSource
 import io.kasp.jdbc.toTable
 import arrow.core.raise.either
 import io.kotest.assertions.arrow.core.shouldBeLeft
+import io.kotest.assertions.arrow.core.shouldBeSome
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -52,7 +53,7 @@ internal class JdbcSpec : FunSpec({
             """
         }
         val reaches = module.output<String>("reaches")
-        kasp { module.first(reaches) } shouldBe setOf("Milan", "Zurich", "Oslo", "Bergen")
+        kasp { module.first(reaches) } shouldBeSome setOf("Milan", "Zurich", "Oslo", "Bergen")
     }
 
     test("table columns give the predicate a schema for named notation") {

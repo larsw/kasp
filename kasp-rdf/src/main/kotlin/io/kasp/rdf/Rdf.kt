@@ -1,5 +1,6 @@
 package io.kasp.rdf
 
+import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
@@ -179,10 +180,9 @@ public fun Term.toNode(): Node = when (this) {
 // ----------------------------------------------------------------------------------------------
 
 context(_: Raise<KaspError>)
-private fun functionNode(fn: Term.Fn): Node {
-    Term.iriOf(fn)?.let { return NodeFactory.createURI(it) }
+private fun functionNode(fn: Term.Fn): Node = Term.iriOf(fn).map(NodeFactory::createURI).getOrElse {
     val label = (fn.args.singleOrNull() as? Term.Str)?.value
-    return when {
+    when {
         fn.name == BNODE && label != null -> NodeFactory.createBlankNode(label)
         fn.name == TRIPLE_TERM && fn.args.size == 3 -> fn.args.let { (s, p, o) ->
             NodeFactory.createTripleTerm(resource(s, "subject"), iriNode(p, "property"), o.toNode())
@@ -210,8 +210,8 @@ private fun resource(term: Term, role: String): Node = term.toNode().also {
 
 context(_: Raise<KaspError>)
 private fun iriNode(term: Term, role: String): Node =
-    Term.iriOf(term)?.let(NodeFactory::createURI)
-        ?: raise(KaspError.ConversionError(term.toString(), "an RDF $role", "a $role must be iri(\"...\")"))
+    Term.iriOf(term).map(NodeFactory::createURI)
+        .getOrElse { raise(KaspError.ConversionError(term.toString(), "an RDF $role", "a $role must be iri(\"...\")")) }
 
 private fun literalTerm(node: Node): Term {
     val lexical = node.literalLexicalForm
@@ -246,7 +246,7 @@ context(_: Raise<KaspError>)
 private fun select(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>): List<Atom> {
     val substitution = QuerySolutionMap().apply {
         val model = ModelFactory.createDefaultModel()
-        parameters.forEach { (name, value) -> add(name, model.asRDFNode(parameterNode(name, value))) }
+        parameters.forEach { [name, value] -> add(name, model.asRDFNode(parameterNode(name, value))) }
     }
     val variables = query.resultVars
     return jena {

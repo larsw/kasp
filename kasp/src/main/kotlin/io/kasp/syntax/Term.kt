@@ -1,5 +1,8 @@
 package io.kasp.syntax
 
+import arrow.core.Option
+import arrow.core.toOption
+
 /**
  * ASP terms. Ground terms are [Num], [Sym], [Str], [Fn], [Inf] and [Sup]; the remaining
  * cases only occur in non-ground programs and disappear during grounding.
@@ -79,9 +82,9 @@ public sealed interface Term {
         /** The term for an IRI, `iri("...")`, as used for `java.net.URI` values and RDF data. */
         public fun iri(value: String): Fn = Fn(IRI, listOf(Str(value)))
 
-        /** The IRI that [term] denotes, if it has the form `iri("...")`. */
-        public fun iriOf(term: Term): String? =
-            ((term as? Fn)?.takeIf { it.name == IRI }?.args?.singleOrNull() as? Str)?.value
+        /** The IRI that [term] denotes if it has the form `iri("...")`, otherwise [arrow.core.None]. */
+        public fun iriOf(term: Term): Option<String> =
+            ((term as? Fn)?.takeIf { it.name == IRI }?.args?.singleOrNull() as? Str)?.value.toOption()
 
         /** Renders [value] as an ASP string literal (with escapes). */
         public fun quote(value: String): String = buildString {
@@ -117,8 +120,11 @@ public sealed interface Term {
 public enum class ArithOp(public val symbol: String) {
     PLUS("+"), MINUS("-"), TIMES("*"), DIV("/"), MOD("\\"), POW("**");
 
-    /** Applies the operator; `null` means the result is undefined (e.g. division by zero). */
-    public fun apply(a: Long, b: Long): Long? = when (this) {
+    /**
+     * Applies the operator; `null` means the result is undefined (e.g. division by zero).
+     * Nullable rather than `Option`: this runs in the grounder's inner loop.
+     */
+    internal fun apply(a: Long, b: Long): Long? = when (this) {
         PLUS -> a + b
         MINUS -> a - b
         TIMES -> a * b

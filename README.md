@@ -16,7 +16,7 @@ solver, and the evaluation; `scripts/build-whitepaper.sh` builds the PDF.
 data class Arc(val start: String, val end: String)
 data class Colored(val node: String, val color: String)
 
-val coloring: Set<Colored>? = kasp {       // errors are thrown as KaspException
+val coloring: Option<Set<Colored>> = kasp {  // errors are thrown as KaspException
     aspModule {
         input("node", nodes)                // in=nodes::node
         input("arc", arcs)                  // in=arcs::arc
@@ -24,7 +24,7 @@ val coloring: Set<Colored>? = kasp {       // errors are thrown as KaspException
             col(X,red) | col(X,green) | col(X,blue) :- node(X).
             :- col(X,C), col(Y,C), arc(X,Y).
         """
-    }.first(relation<Colored>("col"))       // out=res::col; null = if_no_answerset
+    }.first(relation<Colored>("col"))       // out=res::col; None = if_no_answerset
 }
 ```
 
@@ -83,6 +83,11 @@ how errors arrive:
 `MappingError`, `ConversionError`, `DatabaseError`, ...); several independent errors (for
 example all unsafe rules of a program) arrive together as `KaspError.Many`. The few operations
 that cannot take a context (`term(value)`, `"p(a)" in answer`) throw `KaspException`.
+
+Results that may be absent are Arrow `Option`s. `module.first(relation)` is `None` when the
+module has no answer set (JASP's `if_no_answerset`) and `Some(emptySet())` for an answer set
+without such atoms. A `TermCodec` decodes a term to `None` when the term does not denote a value
+of its type. Callers who prefer Kotlin's nullable types write `.getOrNull()`.
 
 `solve` returns a lazy `Sequence<AnswerSet>`: the next answer set is searched for only when the
 sequence is advanced. An `AnswerSet` exposes its shown `atoms`, its `cost` per weak-constraint

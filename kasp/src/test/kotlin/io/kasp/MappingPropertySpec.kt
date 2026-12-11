@@ -1,5 +1,6 @@
 package io.kasp
 
+import arrow.core.Option
 import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspId
@@ -9,6 +10,7 @@ import io.kasp.mapping.TermCodec
 import io.kasp.syntax.parseTerm
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
+import io.kotest.assertions.arrow.core.shouldBeSome
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
@@ -110,7 +112,7 @@ private val staffLists: Arb<List<Staff>> = arbitrary {
 private fun <T : Any> codec(cls: KClass<T>): TermCodec<T> = BuiltinCodecs.all.getValue(cls) as TermCodec<T>
 
 /** Encodes, renders, parses and decodes: the path a value takes into a program text and back. */
-private fun <T : Any> KClass<T>.roundTrip(value: T): T? {
+private fun <T : Any> KClass<T>.roundTrip(value: T): Option<T> {
     val c = codec(this)
     return c.decode(kasp { parseTerm(c.encode(value).toString()) })
 }
@@ -118,22 +120,22 @@ private fun <T : Any> KClass<T>.roundTrip(value: T): T? {
 internal class MappingPropertySpec : FunSpec({
 
     test("every built-in codec round-trips its values through ASP text") {
-        checkAll(300, strings) { String::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.int()) { Int::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.long()) { Long::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.short()) { Short::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.byte()) { Byte::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.boolean()) { Boolean::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.char()) { Char::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.bigInt(1..100)) { BigInteger::class.roundTrip(it) shouldBe it }
+        checkAll(300, strings) { String::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.int()) { Int::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.long()) { Long::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.short()) { Short::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.byte()) { Byte::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.boolean()) { Boolean::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.char()) { Char::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.bigInt(1..100)) { BigInteger::class.roundTrip(it) shouldBeSome it }
         // Compared by bits: NaN is not equal to itself, and -0.0 must stay negative.
-        checkAll(300, Arb.double()) { Double::class.roundTrip(it)?.toBits() shouldBe it.toBits() }
-        checkAll(300, Arb.float()) { Float::class.roundTrip(it)?.toBits() shouldBe it.toBits() }
-        checkAll(300, Arb.bigDecimal()) { BigDecimal::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.localDate()) { LocalDate::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.localDateTime()) { LocalDateTime::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.localTime()) { LocalTime::class.roundTrip(it) shouldBe it }
-        checkAll(300, Arb.uuid()) { UUID::class.roundTrip(it) shouldBe it }
+        checkAll(300, Arb.double()) { Double::class.roundTrip(it).shouldBeSome().toBits() shouldBe it.toBits() }
+        checkAll(300, Arb.float()) { Float::class.roundTrip(it).shouldBeSome().toBits() shouldBe it.toBits() }
+        checkAll(300, Arb.bigDecimal()) { BigDecimal::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.localDate()) { LocalDate::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.localDateTime()) { LocalDateTime::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.localTime()) { LocalTime::class.roundTrip(it) shouldBeSome it }
+        checkAll(300, Arb.uuid()) { UUID::class.roundTrip(it) shouldBeSome it }
     }
 
     test("map inputs become one fact per entry and read back as the same entries") {

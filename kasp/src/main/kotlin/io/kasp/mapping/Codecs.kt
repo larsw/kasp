@@ -1,5 +1,8 @@
 package io.kasp.mapping
 
+import arrow.core.Option
+import arrow.core.getOrElse
+import arrow.core.toOption
 import io.kasp.syntax.Term
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -15,8 +18,8 @@ import kotlin.reflect.KClass
 public interface TermCodec<T : Any> {
     public fun encode(value: T): Term
 
-    /** Returns `null` if the term does not denote a value of this type. */
-    public fun decode(term: Term): T?
+    /** The value that [term] denotes, or [arrow.core.None] if it does not denote a value of this type. */
+    public fun decode(term: Term): Option<T>
 }
 
 /** Symbol used for `null` values. */
@@ -25,10 +28,11 @@ public val NULL_TERM: Term = Term.Sym("null")
 /** Placeholder for identifiers generated when objects are created from facts. */
 public val GENERATED_VALUE: Term = Term.Sym("generatedvalue")
 
+/** The built-in codecs are written with nullable decoders; `null` becomes [arrow.core.None]. */
 private inline fun <T : Any> codec(crossinline enc: (T) -> Term, crossinline dec: (Term) -> T?): TermCodec<T> =
     object : TermCodec<T> {
         override fun encode(value: T): Term = enc(value)
-        override fun decode(term: Term): T? = dec(term)
+        override fun decode(term: Term): Option<T> = dec(term).toOption()
     }
 
 private fun textOf(term: Term): String? = when (term) {
@@ -82,7 +86,7 @@ internal object BuiltinCodecs {
         // IRIs: iri("http://..."); a plain string is accepted as well when reading.
         URI::class to codec(
             { Term.iri(it.toString()) },
-            { t -> (Term.iriOf(t) ?: (t as? Term.Str)?.value)?.let { runCatching { URI(it) }.getOrNull() } },
+            { t -> Term.iriOf(t).getOrElse { (t as? Term.Str)?.value }?.let { runCatching { URI(it) }.getOrNull() } },
         ),
         // Raw terms map to themselves.
         Term::class to codec({ it }, { it }),

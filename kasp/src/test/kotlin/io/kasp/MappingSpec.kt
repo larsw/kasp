@@ -1,6 +1,8 @@
 package io.kasp
 
+import arrow.core.Option
 import arrow.core.raise.either
+import arrow.core.toOption
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspColumn
 import io.kasp.mapping.AspId
@@ -10,6 +12,8 @@ import io.kasp.mapping.Mapper
 import io.kasp.mapping.TermCodec
 import io.kasp.syntax.Term
 import io.kotest.assertions.arrow.core.shouldBeLeft
+import io.kotest.assertions.arrow.core.shouldBeNone
+import io.kotest.assertions.arrow.core.shouldBeSome
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -82,7 +86,7 @@ internal class MappingSpec : FunSpec({
         val mapper = Mapper {
             codec(Money::class, object : TermCodec<Money> {
                 override fun encode(value: Money): Term = Term.Num(value.cents)
-                override fun decode(term: Term): Money? = (term as? Term.Num)?.let { Money(it.value) }
+                override fun decode(term: Term): Option<Money> = (term as? Term.Num).toOption().map { Money(it.value) }
             })
         }
         val module = aspModule(mapper = mapper) {
@@ -108,8 +112,8 @@ internal class MappingSpec : FunSpec({
             )
         }
         kasp { module.solve().single().objects<Link>("copy") } shouldBe setOf(alice, Link("bob", URI("http://example.org/bob")))
-        Term.iriOf(Term.iri("http://example.org/a")) shouldBe "http://example.org/a"
-        Term.iriOf(Term.Str("http://example.org/a")) shouldBe null
+        Term.iriOf(Term.iri("http://example.org/a")) shouldBeSome "http://example.org/a"
+        Term.iriOf(Term.Str("http://example.org/a")).shouldBeNone()
     }
 
     test("conversion errors are reported") {
