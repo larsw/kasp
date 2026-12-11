@@ -57,6 +57,34 @@ internal class OracleSpec : FunSpec({
         }
     }
 
+    test("the oracle agrees when no learnt clause is a glue clause, with Luby and with Glucose restarts") {
+        // NO_GLUE lets learnt clause deletion remove clauses of any LBD, loop nogoods included.
+        val kinds = listOf(
+            24L to programs(disjunction = false, choice = false, aggregates = false),
+            25L to programs(disjunction = true, choice = true, aggregates = true),
+        )
+        for ((seed, kind) in kinds) {
+            for (tuning in listOf(NO_GLUE, NO_GLUE_GLUCOSE)) {
+                checkAll(PropTestConfig(iterations = 200, seed = seed), kind) { p ->
+                    withClue("${tuning.restartPolicy}\n${p.text}") { tunedAnswers(p.text, tuning) shouldBe p.oracle() }
+                }
+            }
+        }
+    }
+
+    test("both optimization strategies agree with the oracle when no learnt clause is a glue clause") {
+        checkAll(PropTestConfig(iterations = 200, seed = 56), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
+            val weak = ws.map { it.over(p.atoms) }
+            val text = p.text + "\n" + weak.joinToString("\n")
+            val expected = p.optimal(weak)
+            withClue(text) {
+                for (strategy in OptimizationStrategy.entries) {
+                    withClue(strategy) { optimalAnswers(text, strategy, models = 0, NO_GLUE).toMap() shouldBe expected }
+                }
+            }
+        }
+    }
+
     test("random programs with weak constraints: both optimization strategies find the oracle's optimal answer sets and costs") {
         // Several levels, negative and zero weights, and tuples shared by several weak constraints.
         val kinds = listOf(

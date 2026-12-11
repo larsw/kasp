@@ -16,16 +16,32 @@ internal const val UNDEF: Int = 0
 
 private val NO_LITERALS = IntArray(0)
 
-/** A clause; also used as the reason of propagated literals. */
-internal class Clause(@JvmField var lits: IntArray, @JvmField val learnt: Boolean) {
-    @JvmField var activity: Double = 0.0
-    @JvmField var removed: Boolean = false
-}
+private const val TRUE_BYTE: Byte = 1
+private const val FALSE_BYTE: Byte = -1
+
+// Clause arena: a clause reference (cref) is the offset of the clause's header in the arena; the
+// header is followed by the literals. The first two literals are the watched ones.
+private const val HEADER = 3
+private const val SIZE = 0 // number of literals
+private const val FLAGS = 1 // LEARNT, REMOVED, and the LBD from bit LBD_SHIFT on
+private const val ACTIVITY = 2 // learnt clause activity, as float bits
+private const val LEARNT = 1
+private const val REMOVED = 2
+private const val LBD_SHIFT = 2
+private const val MAX_LBD = Int.MAX_VALUE ushr LBD_SHIFT
+
+// Reason of an assigned variable: a cref, or one of these.
+private const val NO_REASON = -1
+private const val EXT_REASON = -2 // a propagator's reason, kept in extReasons
+
+// Result of propagate: a cref of a falsified clause, or one of these.
+private const val NO_CONFLICT = -1
+private const val EXT_CONFLICT = -3 // a propagator's falsified clause, kept in extConflict
 
 /** Custom propagation, woken up whenever one of its registered variables is assigned. */
 internal fun interface Propagator {
-    /** Propagates via [SatSolver.imply]; returns a falsified clause on conflict. */
-    fun propagate(solver: SatSolver): Clause?
+    /** Propagates via [SatSolver.imply]; returns the literals of a falsified clause on conflict. */
+    fun propagate(solver: SatSolver): IntArray?
 }
 
 /**
@@ -36,6 +52,19 @@ internal fun interface Theory {
     fun check(solver: SatSolver, total: Boolean): List<IntArray>
 }
 
+/** When [SatSolver] restarts. */
+internal enum class RestartPolicy {
+    /** After [SatTuning.restartBase] times the next number of the Luby sequence of conflicts. */
+    LUBY,
+
+    /**
+     * Glucose's dynamic restarts (Audemard and Simon, IJCAI 2009 and CP 2012): when the average
+     * LBD of the last 50 learnt clauses exceeds the average of all by a quarter (0.8 times the
+     * former is above the latter); postponed while the trail is much longer than usual.
+     */
+    GLUCOSE,
+}
+
 /**
  * Search parameters of [SatSolver]. The defaults are the production settings; tests use small
  * values so that restarts, learnt clause deletion and activity rescaling happen on small inputs.
@@ -44,12 +73,16 @@ internal fun interface Theory {
  * @property initialMaxLearnts learnt clauses kept (beyond the trail) before the first deletion
  * @property varActivityLimit variable activity at which all variable activities are rescaled
  * @property clauseActivityLimit clause activity at which all learnt clause activities are rescaled
+ * @property glueLbd learnt clauses with an LBD of at most this are never deleted (Glucose's glue clauses)
+ * @property restartPolicy when to restart; [restartBase] applies to [RestartPolicy.LUBY] only
  */
 internal data class SatTuning(
     val restartBase: Int = 100,
     val initialMaxLearnts: Double = 4000.0,
     val varActivityLimit: Double = 1e100,
     val clauseActivityLimit: Double = 1e20,
+    val glueLbd: Int = 2,
+    val restartPolicy: RestartPolicy = RestartPolicy.LUBY,
 ) {
     companion object {
         val DEFAULT: SatTuning = SatTuning()
@@ -58,8 +91,20 @@ internal data class SatTuning(
 
 /**
  * Conflict-driven clause learning SAT solver: two watched literals, first-UIP learning with
- * clause minimisation, VSIDS with phase saving, Luby restarts and learnt clause deletion.
- * [solve] can be called repeatedly; [blockDecisions] supports model enumeration.
+ * clause minimisation, VSIDS with phase saving, Luby restarts (or Glucose's dynamic restarts, see
+ * [RestartPolicy]) and learnt clause deletion. [solve] can be called repeatedly; [blockDecisions]
+ * supports model enumeration.
+ *
+ * Learnt clauses (and clauses from the [Theory]) get their LBD, the number of distinct decision
+ * levels among their literals, when they are added. Deletion keeps binary clauses, clauses that
+ * are the reason of an assignment and clauses with an LBD of at most [SatTuning.glueLbd], and
+ * deletes the others by LBD (highest first), then by activity (lowest first), as Glucose does.
+ *
+ * The data structures follow MiniSat 2.2 and Glucose. All clauses live in one flat `int` arena
+ * and are referred to by their offset. Every literal has two watch lists of primitive pairs: one
+ * for clauses of three or more literals, where each watch carries a blocker literal of the clause
+ * (while the blocker is true, the clause is not visited), and one for binary clauses, where the
+ * watch carries the other literal, so that binary clauses propagate without touching the arena.
  *
  * [solve] with assumptions works as in MiniSat: the assumption literals are the first decisions,
  * one decision level each (an empty level when an assumption is already true), and are never
@@ -77,29 +122,65 @@ internal class SatSolver(
     val variableCount: Int get() = numVars
 
     /** Number of original (non-learnt) clauses stored. */
-    val clauseCount: Int get() = clauses.size
+    var clauseCount: Int = 0
+        private set
 
-    private var assigns = ByteArray(16)
+    // Per literal: its value (TRUE, FALSE or UNDEF as bytes).
+    private var vals = ByteArray(32)
+
+    // Per variable.
     private var levels = IntArray(16)
-    private var reasons = arrayOfNulls<Clause>(16)
+    private var reasons = IntArray(16) { NO_REASON }
+    private var extReasons = arrayOfNulls<IntArray>(16)
     private var activity = DoubleArray(16)
     private var preferNegative = BooleanArray(16)
     private var seen = BooleanArray(16)
-    private var watches = arrayOfNulls<ArrayList<Clause>>(32)
     private var propagators = arrayOfNulls<ArrayList<Propagator>>(16)
+
+    // Per literal, visited when the literal becomes false: pairs (cref, blocker) for clauses of
+    // three or more literals, and pairs (other literal, cref) for binary clauses.
+    private var watches = arrayOfNulls<IntArray>(32)
+    private var watchSizes = IntArray(32)
+    private var binWatches = arrayOfNulls<IntArray>(32)
+    private var binSizes = IntArray(32)
+
+    // Clause storage.
+    private var arena = IntArray(256)
+    private var arenaTop = 0
+    private var wasted = 0
+    private val learnts = IntList(64)
+    private var extConflict: IntArray = NO_LITERALS
+
+    // LBD computation: a stamp per decision level.
+    private var levelStamps = IntArray(16)
+    private var stamp = 0
 
     private val trail = IntList(64)
     private val trailLim = IntList(16)
     private var qhead = 0
 
-    private val clauses = ArrayList<Clause>()
-    private val learnts = ArrayList<Clause>()
     private val heap = VarHeap()
 
     private var varInc = 1.0
     private var clauseInc = 1.0
     private var maxLearnts = tuning.initialMaxLearnts
     private var restarts = 0
+
+    // Glucose restarts: LBDs of the last learnt clauses, trail sizes at the last conflicts, and the
+    // sum of all LBDs over the conflicts counted.
+    private val glucose = tuning.restartPolicy == RestartPolicy.GLUCOSE
+    private val recentLbds = if (glucose) BoundedQueue(50) else null
+    private val recentTrails = if (glucose) BoundedQueue(5000) else null
+    private var lbdSum = 0L
+    private var lbdConflicts = 0L
+
+    /** Number of learnt clause deletion rounds so far. */
+    var reductions: Int = 0
+        private set
+
+    /** Number of times the clause arena was compacted so far. */
+    var compactions: Int = 0
+        private set
 
     var theory: Theory? = null
 
@@ -125,35 +206,119 @@ internal class SatSolver(
 
     fun newVar(preferFalse: Boolean = true): Int {
         val v = ++numVars
-        if (v >= assigns.size) grow(maxOf(v + 1, assigns.size * 2))
+        if (v >= levels.size) grow(maxOf(v + 1, levels.size * 2))
         preferNegative[v] = preferFalse
         heap.insert(v)
         return v
     }
 
     private fun grow(n: Int) {
-        assigns = assigns.copyOf(n)
+        val old = levels.size
         levels = levels.copyOf(n)
         reasons = reasons.copyOf(n)
+        for (i in old until n) reasons[i] = NO_REASON
+        extReasons = extReasons.copyOf(n)
         activity = activity.copyOf(n)
         preferNegative = preferNegative.copyOf(n)
         seen = seen.copyOf(n)
         propagators = propagators.copyOf(n)
+        vals = vals.copyOf(2 * n)
         watches = watches.copyOf(2 * n)
+        watchSizes = watchSizes.copyOf(2 * n)
+        binWatches = binWatches.copyOf(2 * n)
+        binSizes = binSizes.copyOf(2 * n)
         heap.grow(n)
     }
 
-    fun value(lit: Int): Int {
-        val a = assigns[varOf(lit)].toInt()
-        return if (isNegative(lit)) -a else a
+    fun value(lit: Int): Int = vals[lit].toInt()
+
+    fun isTrue(lit: Int): Boolean = vals[lit] == TRUE_BYTE
+    fun isFalse(lit: Int): Boolean = vals[lit] == FALSE_BYTE
+    fun modelValue(v: Int): Boolean = vals[posLit(v)] == TRUE_BYTE
+
+    // ------------------------------------------------------------------------------------------
+    // Clause arena and watches
+    // ------------------------------------------------------------------------------------------
+
+    /** Stores a clause; [lbd] is ignored for original clauses. */
+    private fun allocClause(lits: IntArray, learnt: Boolean, lbd: Int = 0): Int {
+        val cr = arenaTop
+        val top = cr + HEADER + lits.size
+        if (top > arena.size) arena = arena.copyOf(maxOf(top, arena.size + (arena.size shr 1)))
+        arena[cr + SIZE] = lits.size
+        arena[cr + FLAGS] = if (learnt) LEARNT or (minOf(lbd, MAX_LBD) shl LBD_SHIFT) else 0
+        arena[cr + ACTIVITY] = 0
+        System.arraycopy(lits, 0, arena, cr + HEADER, lits.size)
+        arenaTop = top
+        return cr
     }
 
-    fun isTrue(lit: Int): Boolean = value(lit) == TRUE
-    fun isFalse(lit: Int): Boolean = value(lit) == FALSE
-    fun modelValue(v: Int): Boolean = assigns[v].toInt() == TRUE
+    private fun isLearnt(cr: Int): Boolean = arena[cr + FLAGS] and LEARNT != 0
 
-    private fun watchList(lit: Int): ArrayList<Clause> =
-        watches[lit] ?: ArrayList<Clause>(4).also { watches[lit] = it }
+    private fun lbdOf(cr: Int): Int = arena[cr + FLAGS] ushr LBD_SHIFT
+
+    /**
+     * Literal block distance: the number of distinct decision levels above 0 among the assigned
+     * literals, plus one for each unassigned literal (which may yet get a level of its own).
+     */
+    private fun computeLbd(lits: IntArray): Int {
+        if (decisionLevel >= levelStamps.size) levelStamps = levelStamps.copyOf(maxOf(decisionLevel + 1, levelStamps.size * 2))
+        if (stamp == Int.MAX_VALUE) {
+            levelStamps.fill(0); stamp = 0
+        }
+        val s = ++stamp
+        var lbd = 0
+        for (l in lits) {
+            if (vals[l].toInt() == UNDEF) {
+                lbd++; continue
+            }
+            val lv = levels[varOf(l)]
+            if (lv > 0 && levelStamps[lv] != s) {
+                levelStamps[lv] = s; lbd++
+            }
+        }
+        return lbd
+    }
+
+    /** Watches the first two literals of the clause. */
+    private fun attach(cr: Int): Int {
+        val a = arena[cr + HEADER]
+        val b = arena[cr + HEADER + 1]
+        if (arena[cr + SIZE] == 2) {
+            addBinWatch(a, b, cr)
+            addBinWatch(b, a, cr)
+        } else {
+            addWatch(a, cr, b)
+            addWatch(b, cr, a)
+        }
+        return cr
+    }
+
+    private fun addWatch(lit: Int, cr: Int, blocker: Int) {
+        val n = watchSizes[lit]
+        var ws = watches[lit]
+        if (ws == null) {
+            ws = IntArray(8); watches[lit] = ws
+        } else if (n + 2 > ws.size) {
+            ws = ws.copyOf(ws.size * 2); watches[lit] = ws
+        }
+        ws[n] = cr
+        ws[n + 1] = blocker
+        watchSizes[lit] = n + 2
+    }
+
+    private fun addBinWatch(lit: Int, other: Int, cr: Int) {
+        val n = binSizes[lit]
+        var ws = binWatches[lit]
+        if (ws == null) {
+            ws = IntArray(8); binWatches[lit] = ws
+        } else if (n + 2 > ws.size) {
+            ws = ws.copyOf(ws.size * 2); binWatches[lit] = ws
+        }
+        ws[n] = other
+        ws[n + 1] = cr
+        binSizes[lit] = n + 2
+    }
 
     // ------------------------------------------------------------------------------------------
     // Clauses and propagators
@@ -164,15 +329,23 @@ internal class SatSolver(
         check(decisionLevel == 0) { "addClause requires decision level 0" }
         if (!ok) return false
         val lits = normalize(input) ?: return true
-        val pruned = lits.filter { value(it) != FALSE }
-        if (pruned.any { value(it) == TRUE }) return true
+        val pruned = IntList(lits.size)
+        for (l in lits) {
+            when (value(l)) {
+                TRUE -> return true
+                UNDEF -> pruned.add(l)
+            }
+        }
         when (pruned.size) {
             0 -> ok = false
             1 -> {
-                uncheckedEnqueue(pruned[0], null)
-                if (propagate() != null) ok = false
+                uncheckedEnqueue(pruned[0], NO_REASON)
+                if (propagate() != NO_CONFLICT) ok = false
             }
-            else -> attach(Clause(pruned.toIntArray(), learnt = false)).also { clauses += it }
+            else -> {
+                attach(allocClause(pruned.toIntArray(), learnt = false))
+                clauseCount++
+            }
         }
         return ok
     }
@@ -193,37 +366,34 @@ internal class SatSolver(
         return if (n == sorted.size) sorted else sorted.copyOf(n)
     }
 
-    private fun attach(c: Clause): Clause {
-        watchList(c.lits[0]).add(c)
-        watchList(c.lits[1]).add(c)
-        return c
-    }
-
     fun addPropagator(p: Propagator, vars: IntArray) {
         for (v in vars.distinct()) {
             (propagators[v] ?: ArrayList<Propagator>(2).also { propagators[v] = it }).add(p)
         }
         if (decisionLevel == 0 && ok) {
-            if (p.propagate(this) != null || propagate() != null) ok = false
+            if (p.propagate(this) != null || propagate() != NO_CONFLICT) ok = false
         }
     }
 
     /**
      * Makes [lit] true with the given reason clause (which must contain [lit]; all its other
-     * literals must be false). Returns a conflict clause if [lit] is already false.
+     * literals must be false). If [lit] is already false, returns [reason], which is then a
+     * falsified clause for the propagator to return.
      */
-    fun imply(lit: Int, reason: IntArray): Clause? = when (value(lit)) {
+    fun imply(lit: Int, reason: IntArray): IntArray? = when (value(lit)) {
         TRUE -> null
-        FALSE -> Clause(reason, learnt = false)
+        FALSE -> reason
         else -> {
-            uncheckedEnqueue(lit, Clause(reason, learnt = false))
+            extReasons[varOf(lit)] = reason
+            uncheckedEnqueue(lit, EXT_REASON)
             null
         }
     }
 
-    private fun uncheckedEnqueue(lit: Int, reason: Clause?) {
-        val v = varOf(lit)
-        assigns[v] = (if (isNegative(lit)) FALSE else TRUE).toByte()
+    private fun uncheckedEnqueue(lit: Int, reason: Int) {
+        vals[lit] = TRUE_BYTE
+        vals[lit xor 1] = FALSE_BYTE
+        val v = lit shr 1
         levels[v] = decisionLevel
         reasons[v] = reason
         trail.add(lit)
@@ -233,111 +403,184 @@ internal class SatSolver(
     // Propagation
     // ------------------------------------------------------------------------------------------
 
-    private fun propagate(): Clause? {
+    /** Unit propagation to a fixpoint. Returns a falsified clause (cref or [EXT_CONFLICT]) or [NO_CONFLICT]. */
+    private fun propagate(): Int {
+        val vals = vals
         while (qhead < trail.size) {
             val p = trail[qhead++]
-            val falseLit = negate(p)
-            val ws = watches[falseLit]
-            if (ws != null) {
+            val falseLit = p xor 1
+
+            // Binary clauses: the other literal is in the watch.
+            val nb = binSizes[falseLit]
+            if (nb > 0) {
+                val bw = binWatches[falseLit]!!
+                var k = 0
+                while (k < nb) {
+                    val other = bw[k]
+                    val v = vals[other]
+                    if (v != TRUE_BYTE) {
+                        if (v == FALSE_BYTE) {
+                            qhead = trail.size
+                            return bw[k + 1]
+                        }
+                        uncheckedEnqueue(other, bw[k + 1])
+                    }
+                    k += 2
+                }
+            }
+
+            // Longer clauses: watched literals at positions 0 and 1, falseLit moved to position 1.
+            val n = watchSizes[falseLit]
+            if (n > 0) {
+                val ws = watches[falseLit]!!
+                val arena = arena
                 var i = 0
                 var j = 0
-                val n = ws.size
-                var conflict: Clause? = null
+                var conflict = NO_CONFLICT
                 while (i < n) {
-                    val c = ws[i++]
-                    if (c.removed) continue
-                    val lits = c.lits
-                    if (lits[0] == falseLit) {
-                        lits[0] = lits[1]; lits[1] = falseLit
+                    val cr = ws[i]
+                    val blocker = ws[i + 1]
+                    i += 2
+                    if (vals[blocker] == TRUE_BYTE) {
+                        ws[j] = cr; ws[j + 1] = blocker; j += 2
+                        continue
                     }
-                    val first = lits[0]
-                    if (value(first) == TRUE) {
-                        ws[j++] = c; continue
+                    val base = cr + HEADER
+                    if (arena[base] == falseLit) {
+                        arena[base] = arena[base + 1]; arena[base + 1] = falseLit
                     }
-                    var moved = false
-                    for (k in 2 until lits.size) {
-                        if (value(lits[k]) != FALSE) {
-                            lits[1] = lits[k]; lits[k] = falseLit
-                            watchList(lits[1]).add(c)
-                            moved = true
-                            break
-                        }
+                    val first = arena[base]
+                    if (first != blocker && vals[first] == TRUE_BYTE) {
+                        ws[j] = cr; ws[j + 1] = first; j += 2
+                        continue
                     }
-                    if (moved) continue
-                    ws[j++] = c
-                    if (value(first) == FALSE) {
-                        conflict = c
+                    val end = base + arena[cr + SIZE]
+                    var k = base + 2
+                    while (k < end && vals[arena[k]] == FALSE_BYTE) k++
+                    if (k < end) {
+                        val l = arena[k]
+                        arena[base + 1] = l; arena[k] = falseLit
+                        addWatch(l, cr, first)
+                        continue
+                    }
+                    ws[j] = cr; ws[j + 1] = first; j += 2
+                    if (vals[first] == FALSE_BYTE) {
+                        conflict = cr
                         while (i < n) ws[j++] = ws[i++]
                     } else {
-                        uncheckedEnqueue(first, c)
+                        uncheckedEnqueue(first, cr)
                     }
                 }
-                if (j < ws.size) ws.subList(j, ws.size).clear()
-                if (conflict != null) {
+                watchSizes[falseLit] = j
+                if (conflict != NO_CONFLICT) {
                     qhead = trail.size
                     return conflict
                 }
             }
-            val props = propagators[varOf(p)]
+
+            val props = propagators[p shr 1]
             if (props != null) {
                 for (k in props.indices) {
                     val c = props[k].propagate(this)
                     if (c != null) {
+                        extConflict = c
                         qhead = trail.size
-                        return c
+                        return EXT_CONFLICT
                     }
                 }
             }
         }
-        return null
+        return NO_CONFLICT
     }
 
     // ------------------------------------------------------------------------------------------
     // Conflict analysis
     // ------------------------------------------------------------------------------------------
 
-    private fun maxLevel(lits: IntArray): Int {
+    /** Literals of a reason ([NO_REASON] excluded) of variable [v], for [litsFrom] until [litsTo]. */
+    private fun reasonLits(r: Int, v: Int): IntArray {
+        if (r >= 0) {
+            litsFrom = r + HEADER
+            litsTo = litsFrom + arena[r + SIZE]
+            return arena
+        }
+        val lits = if (r == EXT_CONFLICT) extConflict else extReasons[v]!!
+        litsFrom = 0
+        litsTo = lits.size
+        return lits
+    }
+
+    private var litsFrom = 0
+    private var litsTo = 0
+
+    private fun conflictLevel(conflict: Int): Int {
+        val lits = reasonLits(conflict, 0)
         var m = 0
-        for (l in lits) if (levels[varOf(l)] > m) m = levels[varOf(l)]
+        for (k in litsFrom until litsTo) {
+            val lv = levels[lits[k] shr 1]
+            if (lv > m) m = lv
+        }
         return m
     }
 
     /** Learns from a falsified clause; returns false if the conflict is at level 0. */
-    private fun handleConflict(conflict: Clause): Boolean {
+    private fun handleConflict(conflict: Int): Boolean {
         counters.conflicts++
-        val lvl = maxLevel(conflict.lits)
+        val lvl = conflictLevel(conflict)
         if (lvl == 0) {
             ok = false; return false
         }
         if (lvl < decisionLevel) backtrack(lvl)
         val learnt = analyze(conflict)
+        val lbd = computeLbd(learnt)
+        if (recentLbds != null) noteConflict(lbd)
         val btLevel = if (learnt.size > 1) levels[varOf(learnt[1])] else 0
         backtrack(btLevel)
         if (learnt.size == 1) {
             counters.learntClauses++
-            uncheckedEnqueue(learnt[0], null)
+            uncheckedEnqueue(learnt[0], NO_REASON)
         } else {
-            val c = Clause(learnt, learnt = true)
-            attach(c)
-            keepLearnt(c)
-            bumpClause(c)
-            uncheckedEnqueue(learnt[0], c)
+            val cr = attach(allocClause(learnt, learnt = true, lbd))
+            keepLearnt(cr)
+            bumpClause(cr)
+            uncheckedEnqueue(learnt[0], cr)
         }
         varInc /= 0.95
         clauseInc /= 0.999
         return true
     }
 
-    private fun analyze(conflict: Clause): IntArray {
+    /** Glucose restarts: records the LBD and the trail size of a conflict, and blocks a restart while the trail is long. */
+    private fun noteConflict(lbd: Int) {
+        val lbds = recentLbds!!
+        val trails = recentTrails!!
+        lbdConflicts++
+        lbdSum += lbd
+        trails.push(trail.size)
+        if (lbdConflicts > 10000 && lbds.full && trails.full && trail.size > 1.4 * trails.average()) lbds.clear()
+        lbds.push(lbd)
+    }
+
+    /** Glucose restarts: whether the recent learnt clauses are much worse than the average. */
+    private fun glucoseRestart(): Boolean {
+        val lbds = recentLbds!!
+        if (!lbds.full || lbds.average() * 0.8 <= lbdSum.toDouble() / lbdConflicts) return false
+        lbds.clear()
+        return true
+    }
+
+    private fun analyze(conflict: Int): IntArray {
         val learnt = IntList(16)
         learnt.add(0)
         var pathCount = 0
         var p = -1
-        var confl: Clause = conflict
+        var confl = conflict
         var index = trail.size - 1
         while (true) {
-            if (confl.learnt) bumpClause(confl)
-            for (q in confl.lits) {
+            if (confl >= 0 && isLearnt(confl)) bumpClause(confl)
+            val lits = reasonLits(confl, if (p == -1) 0 else varOf(p))
+            for (k in litsFrom until litsTo) {
+                val q = lits[k]
                 val v = varOf(q)
                 if (p != -1 && v == varOf(p)) continue
                 if (!seen[v] && levels[v] > 0) {
@@ -352,7 +595,8 @@ internal class SatSolver(
             seen[varOf(p)] = false
             pathCount--
             if (pathCount <= 0) break
-            confl = reasons[varOf(p)] ?: error("missing reason during conflict analysis")
+            confl = reasons[varOf(p)]
+            check(confl != NO_REASON) { "missing reason during conflict analysis" }
         }
         learnt[0] = negate(p)
 
@@ -361,11 +605,7 @@ internal class SatSolver(
         var j = 1
         for (i in 1 until learnt.size) {
             val q = learnt[i]
-            val r = reasons[varOf(q)]
-            val redundant = r != null && r.lits.all { l ->
-                varOf(l) == varOf(q) || seen[varOf(l)] || levels[varOf(l)] == 0
-            }
-            if (!redundant) learnt[j++] = q
+            if (!redundant(q)) learnt[j++] = q
         }
         learnt.shrinkTo(j)
         for (l in toClear) seen[varOf(l)] = false
@@ -379,6 +619,19 @@ internal class SatSolver(
         return learnt.toIntArray()
     }
 
+    /** Whether the learnt literal [q] is implied by the other (seen) literals of its reason. */
+    private fun redundant(q: Int): Boolean {
+        val v = varOf(q)
+        val r = reasons[v]
+        if (r == NO_REASON) return false
+        val lits = reasonLits(r, v)
+        for (k in litsFrom until litsTo) {
+            val u = varOf(lits[k])
+            if (u != v && !seen[u] && levels[u] != 0) return false
+        }
+        return true
+    }
+
     private fun bumpVar(v: Int) {
         activity[v] += varInc
         if (activity[v] > tuning.varActivityLimit) {
@@ -389,11 +642,17 @@ internal class SatSolver(
         heap.increased(v)
     }
 
-    private fun bumpClause(c: Clause) {
-        c.activity += clauseInc
-        if (c.activity > tuning.clauseActivityLimit) {
+    private fun clauseActivity(cr: Int): Float = Float.fromBits(arena[cr + ACTIVITY])
+
+    private fun bumpClause(cr: Int) {
+        val a = clauseActivity(cr) + clauseInc.toFloat()
+        arena[cr + ACTIVITY] = a.toRawBits()
+        if (a > tuning.clauseActivityLimit) {
             val scale = 1 / tuning.clauseActivityLimit
-            for (l in learnts) l.activity *= scale
+            for (i in 0 until learnts.size) {
+                val c = learnts[i]
+                arena[c + ACTIVITY] = (clauseActivity(c) * scale).toFloat().toRawBits()
+            }
             clauseInc *= scale
         }
     }
@@ -454,6 +713,7 @@ internal class SatSolver(
             java.util.Arrays.sort(rest, 0, m)
             for (j in 0 until m) ordered[k++] = lits[(rest[j] and 0xffffffffL).toInt()]
         }
+        val lbd = if (ordered.size > 1) computeLbd(ordered) else 0
 
         if (nonFalse == 0) {
             if (ordered.size == 1) {
@@ -462,12 +722,12 @@ internal class SatSolver(
                 if (value(ordered[0]) == FALSE) {
                     ok = false; return false
                 }
-                uncheckedEnqueue(ordered[0], null)
+                uncheckedEnqueue(ordered[0], NO_REASON)
                 return true
             }
-            val c = attach(Clause(ordered, learnt = true))
-            keepLearnt(c)
-            return handleConflict(c)
+            val cr = attach(allocClause(ordered, learnt = true, lbd))
+            keepLearnt(cr)
+            return handleConflict(cr)
         }
         if (nonFalse == 1) {
             val l = ordered[0]
@@ -476,12 +736,12 @@ internal class SatSolver(
                 if (maxFalseLevel < decisionLevel) backtrack(maxFalseLevel)
                 if (ordered.size == 1) {
                     if (decisionLevel > 0) backtrack(0)
-                    uncheckedEnqueue(l, null)
+                    uncheckedEnqueue(l, NO_REASON)
                     return true
                 }
-                val c = attach(Clause(ordered, learnt = true))
-                keepLearnt(c)
-                uncheckedEnqueue(l, c)
+                val cr = attach(allocClause(ordered, learnt = true, lbd))
+                keepLearnt(cr)
+                uncheckedEnqueue(l, cr)
                 return true
             }
         }
@@ -489,10 +749,10 @@ internal class SatSolver(
             // Satisfied unit clause (true literal): make it a root-level fact when possible.
             if (levels[varOf(ordered[0])] == 0) return true
             backtrack(0)
-            uncheckedEnqueue(ordered[0], null)
+            uncheckedEnqueue(ordered[0], NO_REASON)
             return true
         }
-        keepLearnt(attach(Clause(ordered, learnt = true)))
+        keepLearnt(attach(allocClause(ordered, learnt = true, lbd)))
         return true
     }
 
@@ -514,13 +774,13 @@ internal class SatSolver(
         val lits = decisions.toIntArray()
         if (lits.size == 1) {
             backtrack(0)
-            uncheckedEnqueue(lits[0], null)
+            uncheckedEnqueue(lits[0], NO_REASON)
             return true
         }
         backtrack(levels[varOf(lits[0])] - 1)
-        val c = attach(Clause(lits, learnt = false))
-        clauses += c
-        uncheckedEnqueue(lits[0], c)
+        val cr = attach(allocClause(lits, learnt = false))
+        clauseCount++
+        uncheckedEnqueue(lits[0], cr)
         return true
     }
 
@@ -531,8 +791,8 @@ internal class SatSolver(
     // Search
     // ------------------------------------------------------------------------------------------
 
-    private fun keepLearnt(c: Clause) {
-        learnts += c
+    private fun keepLearnt(cr: Int) {
+        learnts.add(cr)
         counters.learntClauses++
     }
 
@@ -544,10 +804,13 @@ internal class SatSolver(
         if (decisionLevel <= level) return
         val stop = trailLim[level]
         for (i in trail.size - 1 downTo stop) {
-            val v = varOf(trail[i])
-            preferNegative[v] = assigns[v].toInt() == FALSE
-            assigns[v] = 0
-            reasons[v] = null
+            val lit = trail[i]
+            val v = lit shr 1
+            preferNegative[v] = isNegative(lit)
+            vals[lit] = 0
+            vals[lit xor 1] = 0
+            reasons[v] = NO_REASON
+            extReasons[v] = null
             if (!heap.contains(v)) heap.insert(v)
         }
         trail.shrinkTo(stop)
@@ -570,7 +833,8 @@ internal class SatSolver(
         if (assumptions.isNotEmpty() || this.assumptions.isNotEmpty()) backtrack(0)
         this.assumptions = assumptions
         while (true) {
-            when (search((luby(restarts) * tuning.restartBase).toInt())) {
+            val budget = if (glucose) Int.MAX_VALUE else (luby(restarts) * tuning.restartBase).toInt()
+            when (search(budget)) {
                 Status.SAT -> return true
                 Status.UNSAT -> {
                     ok = false; return false
@@ -592,7 +856,7 @@ internal class SatSolver(
         var local = 0
         while (true) {
             val conflict = propagate()
-            if (conflict != null) {
+            if (conflict != NO_CONFLICT) {
                 local++
                 if (!handleConflict(conflict)) return Status.UNSAT
                 continue
@@ -625,14 +889,14 @@ internal class SatSolver(
             }
             if (next < 0) {
                 if (total) return Status.SAT
-                if (local >= maxConflicts) return Status.RESTART
+                if (local >= maxConflicts || (glucose && glucoseRestart())) return Status.RESTART
                 if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
                 val v = pickBranchVar()
                 counters.decisions++
                 next = if (preferNegative[v]) negLit(v) else posLit(v)
             }
             newDecisionLevel()
-            uncheckedEnqueue(next, null)
+            uncheckedEnqueue(next, NO_REASON)
         }
     }
 
@@ -649,10 +913,14 @@ internal class SatSolver(
             val x = varOf(trail[i])
             if (!seen[x]) continue
             val r = reasons[x]
-            if (r == null) {
+            if (r == NO_REASON) {
                 out.add(trail[i])
             } else {
-                for (l in r.lits) if (varOf(l) != x && levels[varOf(l)] > 0) seen[varOf(l)] = true
+                val lits = reasonLits(r, x)
+                for (k in litsFrom until litsTo) {
+                    val u = varOf(lits[k])
+                    if (u != x && levels[u] > 0) seen[u] = true
+                }
             }
             seen[x] = false
         }
@@ -663,26 +931,115 @@ internal class SatSolver(
     private fun pickBranchVar(): Int {
         while (heap.size > 0) {
             val v = heap.removeMax()
-            if (assigns[v].toInt() == UNDEF) return v
+            if (vals[posLit(v)].toInt() == UNDEF) return v
         }
         error("no unassigned variable although assignment is partial")
     }
 
+    // ------------------------------------------------------------------------------------------
+    // Learnt clause deletion
+    // ------------------------------------------------------------------------------------------
+
+    /** Whether the clause is the reason of an assigned literal (which is one of its first two). */
+    private fun locked(cr: Int): Boolean {
+        val a = arena[cr + HEADER]
+        if (reasons[varOf(a)] == cr && vals[a] == TRUE_BYTE) return true
+        val b = arena[cr + HEADER + 1]
+        return reasons[varOf(b)] == cr && vals[b] == TRUE_BYTE
+    }
+
+    /**
+     * Deletes up to half of the learnt clauses: the ones with the highest LBD, and among those
+     * the least active ones, except binary, glue ([SatTuning.glueLbd]) and locked clauses.
+     */
     private fun reduceLearnts() {
-        learnts.removeAll { it.removed }
-        learnts.sortBy { it.activity }
-        val limit = learnts.size / 2
+        reductions++
+        val n = learnts.size
+        // Sort keys, worst first: 63 - LBD (capped at 63) in bits 57..62, the activity (non-negative
+        // float bits, which sort like the floats, less the lowest 8 bits) in bits 34..56, and the
+        // index in the list, which keeps ties in list order, in bits 0..33.
+        val keys = LongArray(n) { i ->
+            val cr = learnts[i]
+            ((63 - minOf(lbdOf(cr), 63)).toLong() shl 57) or ((arena[cr + ACTIVITY] ushr 8).toLong() shl 34) or i.toLong()
+        }
+        keys.sort()
+        val limit = n / 2
         var removed = 0
-        for (c in learnts) {
+        for (key in keys) {
             if (removed >= limit) break
-            val locked = reasons[varOf(c.lits[0])] === c && value(c.lits[0]) == TRUE
-            if (!locked && c.lits.size > 2) {
-                c.removed = true
+            val cr = learnts[(key and 0x3ffffffffL).toInt()]
+            if (arena[cr + SIZE] > 2 && lbdOf(cr) > tuning.glueLbd && !locked(cr)) {
+                arena[cr + FLAGS] = arena[cr + FLAGS] or REMOVED
+                wasted += HEADER + arena[cr + SIZE]
                 removed++
             }
         }
-        learnts.removeAll { it.removed }
+        if (removed > 0) {
+            var j = 0
+            for (i in 0 until n) {
+                val cr = learnts[i]
+                if (arena[cr + FLAGS] and REMOVED == 0) learnts[j++] = cr
+            }
+            learnts.shrinkTo(j)
+            dropRemovedWatches()
+            if (wasted > arenaTop / 5) compactArena()
+        }
         maxLearnts *= 1.1
+    }
+
+    /** Drops the watches of removed clauses (which are never binary). */
+    private fun dropRemovedWatches() {
+        for (lit in 2 until 2 * (numVars + 1)) {
+            val n = watchSizes[lit]
+            if (n == 0) continue
+            val ws = watches[lit]!!
+            var j = 0
+            for (i in 0 until n step 2) {
+                val cr = ws[i]
+                if (arena[cr + FLAGS] and REMOVED == 0) {
+                    ws[j] = cr; ws[j + 1] = ws[i + 1]; j += 2
+                }
+            }
+            watchSizes[lit] = j
+        }
+    }
+
+    /**
+     * Copies the clauses that are not removed into a new arena and relocates every reference to
+     * them: watches, reasons and learnt clauses. The old header of a moved clause holds its new
+     * offset in the activity slot.
+     */
+    private fun compactArena() {
+        compactions++
+        val old = arena
+        val live = arenaTop - wasted
+        val fresh = IntArray(maxOf(256, live + (live shr 1)))
+        var top = 0
+        var cr = 0
+        while (cr < arenaTop) {
+            val len = HEADER + old[cr + SIZE]
+            if (old[cr + FLAGS] and REMOVED == 0) {
+                System.arraycopy(old, cr, fresh, top, len)
+                old[cr + ACTIVITY] = top
+                top += len
+            }
+            cr += len
+        }
+        for (lit in 2 until 2 * (numVars + 1)) {
+            val ws = watches[lit]
+            if (ws != null) for (i in 0 until watchSizes[lit] step 2) ws[i] = old[ws[i] + ACTIVITY]
+            val bw = binWatches[lit]
+            if (bw != null) for (i in 1 until binSizes[lit] step 2) bw[i] = old[bw[i] + ACTIVITY]
+        }
+        for (i in 0 until trail.size) {
+            val v = varOf(trail[i])
+            val r = reasons[v]
+            if (r >= 0) reasons[v] = old[r + ACTIVITY]
+        }
+        for (i in 0 until learnts.size) learnts[i] = old[learnts[i] + ACTIVITY]
+        arena = fresh
+        arenaTop = top
+        wasted = 0
     }
 
     private fun luby(i: Int): Double {
@@ -779,6 +1136,29 @@ internal class SatSolver(
     }
 }
 
+/** The last [capacity] ints pushed, with their sum. */
+private class BoundedQueue(private val capacity: Int) {
+    private val items = IntArray(capacity)
+    private var next = 0
+    private var size = 0
+    private var sum = 0L
+
+    val full: Boolean get() = size == capacity
+
+    fun push(x: Int) {
+        if (size == capacity) sum -= items[next] else size++
+        items[next] = x
+        sum += x
+        next = if (next + 1 == capacity) 0 else next + 1
+    }
+
+    fun average(): Double = sum.toDouble() / size
+
+    fun clear() {
+        next = 0; size = 0; sum = 0
+    }
+}
+
 /**
  * `head <-> sum of weights of true lits >= bound`, with non-negative weights. Propagates in
  * both directions and produces explanation clauses for conflict analysis.
@@ -792,7 +1172,7 @@ internal class WeightConstraint(
 
     val variables: IntArray get() = (lits.map(::varOf) + varOf(head)).distinct().toIntArray()
 
-    override fun propagate(solver: SatSolver): Clause? {
+    override fun propagate(solver: SatSolver): IntArray? {
         var sumTrue = 0L
         var sumPossible = 0L
         for (i in lits.indices) {

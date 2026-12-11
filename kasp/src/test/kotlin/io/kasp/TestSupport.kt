@@ -1,5 +1,6 @@
 package io.kasp
 
+import io.kasp.solve.RestartPolicy
 import io.kasp.solve.SatTuning
 import io.kasp.syntax.parseProgram
 
@@ -17,6 +18,12 @@ internal fun count(program: String): Int = kasp { Kasp.solve(program).count() }
  */
 internal val AGGRESSIVE: SatTuning =
     SatTuning(restartBase = 1, initialMaxLearnts = 1.0, varActivityLimit = 4.0, clauseActivityLimit = 1.0)
+
+/** [AGGRESSIVE], and no glue clauses: every learnt clause that is not binary or locked may be deleted. */
+internal val NO_GLUE: SatTuning = AGGRESSIVE.copy(glueLbd = 0)
+
+/** [NO_GLUE] with Glucose's dynamic restarts instead of Luby restarts. */
+internal val NO_GLUE_GLUCOSE: SatTuning = NO_GLUE.copy(restartPolicy = RestartPolicy.GLUCOSE)
 
 /** Like [answers], with the SAT core running on [tuning]. */
 internal fun tunedAnswers(program: String, tuning: SatTuning, options: SolveOptions = SolveOptions()): Set<String> =
