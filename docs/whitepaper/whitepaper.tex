@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.1.0-SNAPSHOT\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.1.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -196,7 +196,7 @@ obstacles for Kotlin. For an organization, this has the following effects.
   programs, and against further properties on larger random programs.
 \end{description}
 
-kasp is at an early, unreleased version (0.1.0-SNAPSHOT), and its API may still change. It covers the core of the
+kasp 0.1.0 is the first release, and its API may still change. It covers the core of the
 ASP-Core-2 standard, with stratified aggregates only. It has not been compared with mature ASP
 systems such as clingo or DLV, which are likely to be much faster on large or hard instances.
 Database tables and query results are read into memory. Section~\ref{sec:discussion} discusses these limits.
@@ -1237,7 +1237,7 @@ The script \file{scripts/benchmark.sh} times the command-line solver on the prog
   has no 3-coloring (wheels with an odd number of spokes).
 \end{itemize}
 
-Table~\ref{tab:perf} shows the median of three runs of version 0.1.0-SNAPSHOT on a desktop with
+Table~\ref{tab:perf} shows the median of three runs of version 0.1.0 on a desktop with
 an Intel Core Ultra~7 265 and OpenJDK 25.0.5.1 with default settings. Each run starts a fresh
 JVM, so the times include start-up and class loading, which take about 0.11~s (first row). The
 solver runs on one thread.
@@ -1342,7 +1342,7 @@ The following limitations apply to the current version.
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp is at version 0.1.0-SNAPSHOT and has not been released. Its API may change.
+\item \emph{Maturity.} kasp 0.1.0 is the first release. Its API may still change.
 \end{itemize}
 
 \subsection{Future Work}
