@@ -22,7 +22,7 @@
         <kotlin.compiler.incremental>false</kotlin.compiler.incremental>
         <arrow.version>2.3.0.1</arrow.version>
         <kotest.version>6.2.7</kotest.version>
-        <h2.version>2.4.240</h2.version>
+        <h2.version>2.5.252</h2.version>
         <jakarta.persistence.version>3.2.0</jakarta.persistence.version>
         <surefire.version>3.5.4</surefire.version>
         <main.class>io.kasp.cli.MainKt</main.class>
