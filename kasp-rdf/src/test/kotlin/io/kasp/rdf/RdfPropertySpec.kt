@@ -22,7 +22,6 @@ import io.kotest.property.arbitrary.of
 import io.kotest.property.arbitrary.pattern
 import io.kotest.property.arbitrary.set
 import io.kotest.property.arbitrary.string
-import io.kotest.property.arbitrary.stringPattern
 import io.kotest.property.checkAll
 import org.apache.jena.datatypes.xsd.XSDDatatype
 import org.apache.jena.graph.Node
@@ -35,7 +34,7 @@ import org.apache.jena.system.Txn
 private const val BASE = "http://example.org/p/"
 private val INTEGER = Regex("-?(0|[1-9][0-9]*)")
 
-private val iris: Arb<Term> = Arb.stringPattern("[a-z][a-z0-9/_-]{0,12}").map { Term.iri(BASE + it) }
+private val iris: Arb<Term> = Arb.pattern("[a-z][a-z0-9/_-]{0,12}").map { Term.iri(BASE + it) }
 
 /** Ground terms with an RDF form (everything except `null`). */
 private val terms: Arb<Term> = Arb.choice(

@@ -58,18 +58,6 @@ internal fun Aggregate.guardVariables(): Set<String> = buildSet {
     upper?.term?.collectVariables(this)
 }
 
-internal fun Head.variables(): Set<String> = when (this) {
-    is Disjunction -> atoms.flatMapTo(mutableSetOf()) { it.variables() }
-    is Choice -> buildSet {
-        lower?.term?.collectVariables(this)
-        upper?.term?.collectVariables(this)
-        elements.forEach { e ->
-            addAll(e.atom.variables())
-            e.condition.forEach { addAll(it.variables()) }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Generic term mapping over the AST
 // ---------------------------------------------------------------------------------------------
@@ -125,19 +113,6 @@ internal fun Literal.mapAtoms(f: (Atom) -> Atom): Literal = when (this) {
             elements = aggregate.elements.map { e -> e.copy(condition = e.condition.map { it.mapAtoms(f) }) },
         ),
     )
-}
-
-internal fun Statement.mapAtoms(f: (Atom) -> Atom): Statement = when (this) {
-    is Rule -> Rule(
-        when (val h = head) {
-            null -> null
-            is Disjunction -> Disjunction(h.atoms.map(f))
-            is Choice -> h.copy(elements = h.elements.map { e -> ChoiceElement(f(e.atom), e.condition.map { it.mapAtoms(f) }) })
-        },
-        body.map { it.mapAtoms(f) },
-    )
-    is WeakConstraint -> copy(body = body.map { it.mapAtoms(f) })
-    is ShowDirective -> this
 }
 
 /** Every atom occurring in the statement, with the position it occurs in. */

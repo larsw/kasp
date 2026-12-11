@@ -7,8 +7,10 @@ import io.kasp.mapping.AspId
 import io.kasp.mapping.AspPredicate
 import io.kasp.mapping.BuiltinCodecs
 import io.kasp.mapping.TermCodec
+import io.kasp.syntax.Term
 import io.kasp.syntax.parseTerm
 import io.kotest.assertions.arrow.core.shouldBeLeft
+import io.kotest.assertions.arrow.core.shouldBeNone
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.arrow.core.shouldBeSome
 import io.kotest.assertions.withClue
@@ -136,6 +138,13 @@ internal class MappingPropertySpec : FunSpec({
         checkAll(300, Arb.localDateTime()) { LocalDateTime::class.roundTrip(it) shouldBeSome it }
         checkAll(300, Arb.localTime()) { LocalTime::class.roundTrip(it) shouldBeSome it }
         checkAll(300, Arb.uuid()) { UUID::class.roundTrip(it) shouldBeSome it }
+    }
+
+    test("integers are also read from strings, and no codec but Term's reads a function term") {
+        checkAll(300, Arb.long()) { codec(Long::class).decode(Term.Str(it.toString())) shouldBeSome it }
+        checkAll(300, Arb.int()) { codec(Int::class).decode(Term.Str(it.toString())) shouldBeSome it }
+        val fn = Term.Fn("f", listOf(Term.Num(1)))
+        for ((cls, c) in BuiltinCodecs.all - Term::class) withClue(cls) { c.decode(fn).shouldBeNone() }
     }
 
     test("map inputs become one fact per entry and read back as the same entries") {

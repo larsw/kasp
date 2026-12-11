@@ -35,13 +35,32 @@ internal fun interface Theory {
 }
 
 /**
+ * Search parameters of [SatSolver]. The defaults are the production settings; tests use small
+ * values so that restarts, learnt clause deletion and activity rescaling happen on small inputs.
+ *
+ * @property restartBase conflicts per unit of the Luby restart sequence
+ * @property initialMaxLearnts learnt clauses kept (beyond the trail) before the first deletion
+ * @property varActivityLimit variable activity at which all variable activities are rescaled
+ * @property clauseActivityLimit clause activity at which all learnt clause activities are rescaled
+ */
+internal data class SatTuning(
+    val restartBase: Int = 100,
+    val initialMaxLearnts: Double = 4000.0,
+    val varActivityLimit: Double = 1e100,
+    val clauseActivityLimit: Double = 1e20,
+) {
+    companion object {
+        val DEFAULT: SatTuning = SatTuning()
+    }
+}
+
+/**
  * Conflict-driven clause learning SAT solver: two watched literals, first-UIP learning with
  * clause minimisation, VSIDS with phase saving, Luby restarts and learnt clause deletion.
  * [solve] can be called repeatedly; [blockDecisions] supports model enumeration.
  */
-internal class SatSolver {
-    var numVars: Int = 0
-        private set
+internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
+    private var numVars: Int = 0
 
     private var assigns = ByteArray(16)
     private var levels = IntArray(16)
@@ -62,18 +81,13 @@ internal class SatSolver {
 
     private var varInc = 1.0
     private var clauseInc = 1.0
-    private var maxLearnts = 4000.0
+    private var maxLearnts = tuning.initialMaxLearnts
     private var restarts = 0
 
     var theory: Theory? = null
 
     /** False once the clause set is known to be unsatisfiable. */
     var ok: Boolean = true
-        private set
-
-    var conflicts: Long = 0
-        private set
-    var decisions: Long = 0
         private set
 
     val decisionLevel: Int get() = trailLim.size
@@ -109,7 +123,6 @@ internal class SatSolver {
 
     fun isTrue(lit: Int): Boolean = value(lit) == TRUE
     fun isFalse(lit: Int): Boolean = value(lit) == FALSE
-    fun level(v: Int): Int = levels[v]
     fun modelValue(v: Int): Boolean = assigns[v].toInt() == TRUE
 
     private fun watchList(lit: Int): ArrayList<Clause> =
@@ -255,7 +268,6 @@ internal class SatSolver {
 
     /** Learns from a falsified clause; returns false if the conflict is at level 0. */
     private fun handleConflict(conflict: Clause): Boolean {
-        conflicts++
         val lvl = maxLevel(conflict.lits)
         if (lvl == 0) {
             ok = false; return false
@@ -331,18 +343,20 @@ internal class SatSolver {
 
     private fun bumpVar(v: Int) {
         activity[v] += varInc
-        if (activity[v] > 1e100) {
-            for (i in 1..numVars) activity[i] *= 1e-100
-            varInc *= 1e-100
+        if (activity[v] > tuning.varActivityLimit) {
+            val scale = 1 / tuning.varActivityLimit
+            for (i in 1..numVars) activity[i] *= scale
+            varInc *= scale
         }
         heap.increased(v)
     }
 
     private fun bumpClause(c: Clause) {
         c.activity += clauseInc
-        if (c.activity > 1e20) {
-            for (l in learnts) l.activity *= 1e-20
-            clauseInc *= 1e-20
+        if (c.activity > tuning.clauseActivityLimit) {
+            val scale = 1 / tuning.clauseActivityLimit
+            for (l in learnts) l.activity *= scale
+            clauseInc *= scale
         }
     }
 
@@ -458,7 +472,7 @@ internal class SatSolver {
     fun solve(): Boolean {
         if (!ok) return false
         while (true) {
-            when (search((luby(restarts) * 100).toInt())) {
+            when (search((luby(restarts) * tuning.restartBase).toInt())) {
                 Status.SAT -> return true
                 Status.UNSAT -> {
                     ok = false; return false
@@ -493,7 +507,6 @@ internal class SatSolver {
             if (local >= maxConflicts) return Status.RESTART
             if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
             val v = pickBranchVar()
-            decisions++
             newDecisionLevel()
             uncheckedEnqueue(if (preferNegative[v]) negLit(v) else posLit(v), null)
         }

@@ -1,6 +1,7 @@
 package io.kasp.rdf
 
 import arrow.core.raise.either
+import io.kasp.Kasp
 import io.kasp.KaspError
 import io.kasp.aspModule
 import io.kasp.kasp
@@ -14,6 +15,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import java.net.URI
+import org.apache.jena.datatypes.xsd.XSDDatatype
+import org.apache.jena.graph.NodeFactory
 
 private const val EX = "http://example.org/"
 private const val FOAF = "http://xmlns.com/foaf/0.1/"
@@ -165,6 +168,18 @@ internal class SparqlSpec : FunSpec({
         val pairs = kasp { aspModule { +"pair(a, b)." }.solve().single() }
         either { pairs.toGraph(fuseki.store, "pair") }.shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
         either { NULL_TERM.toNode() }.shouldBeLeft().shouldBeInstanceOf<KaspError.ConversionError>()
+    }
+
+    test("terms and nodes at the edges of the conversion") {
+        NodeFactory.createVariable("x").toTerm() shouldBe Term.Str("?x")
+        NodeFactory.createLiteralDT("yes", XSDDatatype.XSDboolean).toTerm() shouldBe Term.Str("yes")
+        kasp { Term.Inf.toNode() } shouldBe NodeFactory.createLiteralString("#inf")
+        kasp { Term.Fn("f", listOf(Term.Num(1))).toNode() } shouldBe NodeFactory.createLiteralString("f(1)")
+        either { Term.Var("X").toNode() }.shouldBeLeft().shouldBeInstanceOf<KaspError.ConversionError>()
+            .detail shouldBe "the term is not ground"
+        val mixed = kasp { Kasp.solve("e(a, b, c). e(a, b).").single() }
+        either { mixed.toGraph(fuseki.store, "e") }.shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
+            .message shouldContain "predicate 'e' is used with several arities"
     }
 
     test("parameters of every supported type are substituted as RDF terms") {

@@ -26,10 +26,6 @@ internal class IntList(capacity: Int = 4) {
         size = n
     }
 
-    fun clear() {
-        size = 0
-    }
-
     fun isEmpty(): Boolean = size == 0
 
     fun toIntArray(): IntArray = data.copyOf(size)

@@ -5,9 +5,12 @@ import io.kasp.cli.run
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempdir
 import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 
@@ -43,6 +46,15 @@ internal class CliSpec : FunSpec({
         r.out.lines() shouldBe listOf("Answer: 1", "b", "Optimization: 0", "SATISFIABLE", "OPTIMUM FOUND", "Models: 1")
     }
 
+    test("--opt-mode chooses how weak constraints are used, in any letter case") {
+        val program = "{ a; b }. :~ a. [1@1] :~ not b. [2@1] :- not a, not b."
+        kasp("-n", "0", "--opt-mode", "ignore", stdin = program).out.lines().filter { it.startsWith("Optimization") }.sorted() shouldBe
+            listOf("Optimization: 0", "Optimization: 1", "Optimization: 3")
+        kasp("-n", "0", "--opt-mode", "improving", stdin = program).out shouldNotContain "OPTIMUM FOUND"
+        kasp("-n", "0", "--opt-mode", "Optimal", stdin = program).out shouldContain "OPTIMUM FOUND"
+        parseArguments(listOf("--opt-mode", "bogus")).shouldBeLeft() shouldBe "unknown optimization mode 'bogus'"
+    }
+
     test("unsatisfiable programs") {
         kasp(stdin = "a :- not a.").out shouldContain "UNSATISFIABLE"
     }
@@ -52,7 +64,7 @@ internal class CliSpec : FunSpec({
             setOf("p(1).", "p(2).", "q(1).", "q(2).")
     }
 
-    test("errors and usage") {
+    test("errors, unreadable files and usage") {
         kasp(stdin = "p(X) :-").let {
             it.status shouldBe 1
             it.err shouldContain "parse error"
@@ -60,5 +72,10 @@ internal class CliSpec : FunSpec({
         parseArguments(listOf("--frobnicate")).shouldBeLeft() shouldContain "unknown option"
         parseArguments(listOf("-n", "many")).shouldBeLeft() shouldContain "non-negative"
         kasp("--help").out shouldContain "usage: kasp"
+        val missing = tempdir().resolve("missing.lp").path
+        kasp(missing).let {
+            it.status shouldBe 1
+            it.err shouldStartWith "kasp: $missing"
+        }
     }
 })

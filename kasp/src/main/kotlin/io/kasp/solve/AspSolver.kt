@@ -14,12 +14,17 @@ import io.kasp.util.IntList
 internal class Model(val trueAtoms: IntArray, val cost: List<Pair<Long, Long>>, val rawCost: LongArray)
 
 /** Lazily enumerates answer sets of a ground program. */
-internal fun answerSets(gp: GroundProgram, models: Int, optimization: Optimization): Sequence<Model> = sequence {
+internal fun answerSets(
+    gp: GroundProgram,
+    models: Int,
+    optimization: Optimization,
+    tuning: SatTuning,
+): Sequence<Model> = sequence {
     if (gp.weak.isEmpty() || optimization == Optimization.IGNORE) {
-        enumerate(Engine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty()), models)
+        enumerate(Engine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty(), tuning), models)
         return@sequence
     }
-    val improving = Engine(gp, null, strict = true, useCosts = true)
+    val improving = Engine(gp, null, strict = true, useCosts = true, tuning)
     var best: Model? = null
     var count = 0
     while (improving.sat.solve()) {
@@ -33,7 +38,7 @@ internal fun answerSets(gp: GroundProgram, models: Int, optimization: Optimizati
         improving.bound = m.rawCost
     }
     if (optimization == Optimization.OPTIMAL && best != null) {
-        enumerate(Engine(gp, best.rawCost, strict = false, useCosts = true), models)
+        enumerate(Engine(gp, best.rawCost, strict = false, useCosts = true, tuning), models)
     }
 }
 
@@ -60,8 +65,9 @@ internal class Engine(
     var bound: LongArray?,
     private val strict: Boolean,
     useCosts: Boolean,
+    private val tuning: SatTuning,
 ) : Theory {
-    val sat = SatSolver()
+    val sat = SatSolver(tuning)
     private val n = gp.size
     private val atomVar = IntArray(n)
     private val trueLit: Int
@@ -484,7 +490,7 @@ internal class Engine(
     private fun minimality(c: NonHcfComponent): IntArray? {
         val inM = c.atoms.filter { sat.isTrue(atomLit(it)) }
         if (inM.isEmpty()) return null
-        val sub = SatSolver()
+        val sub = SatSolver(tuning)
         val x = HashMap<Int, Int>()
         for (a in inM) x[a] = sub.newVar()
         fun internalPremises(rulePos: List<Int>) = rulePos.filter { componentOf[it] == c.id }.map { negLit(x.getValue(it)) }

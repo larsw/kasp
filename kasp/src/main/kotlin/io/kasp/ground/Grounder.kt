@@ -54,7 +54,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
 
     companion object {
         context(raise: Raise<KaspError>)
-        fun ground(program: Program, facts: Collection<Atom> = emptyList()): GroundProgram =
+        fun ground(program: Program, facts: Collection<Atom>): GroundProgram =
             Grounder(raise).run(program, facts)
     }
 
@@ -590,9 +590,11 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         val body = groundBody(info, info.body, b) ?: return
         when (val st = info.statement) {
             is WeakConstraint -> {
-                val weight = st.weight.evaluate(b) as? Term.Num
+                // Undefined arithmetic (division by zero) drops the instance, as in rules; a defined
+                // weight or level that is not an integer is an error.
+                val weight = (st.weight.evaluate(b) ?: return) as? Term.Num
                     ?: raise.raise(KaspError.GroundingError("weight of weak constraint is not an integer: ${info.text}"))
-                val level = st.level.evaluate(b) as? Term.Num
+                val level = (st.level.evaluate(b) ?: return) as? Term.Num
                     ?: raise.raise(KaspError.GroundingError("level of weak constraint is not an integer: ${info.text}"))
                 val key = st.terms.map { it.evaluate(b) ?: return }
                 groundWeak += GWeak(body, weight.value, level.value, key)
@@ -726,8 +728,6 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         }
         return out
     }
-
-    private fun weight(e: GAggElement): Long = (e.tuple.first() as Term.Num).value
 
     private fun exactValue(fn: AggFunction, tuples: Collection<GAggElement>): Term {
         val distinct = tuples.map { it.tuple }.distinct()

@@ -10,6 +10,7 @@ import io.kasp.ground.Grounder.Companion.ground
 import io.kasp.mapping.EntityKey
 import io.kasp.mapping.Mapper
 import io.kasp.mapping.ObjectReader
+import io.kasp.solve.SatTuning
 import io.kasp.solve.answerSets
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
@@ -164,9 +165,10 @@ internal fun solvePipeline(
     facts: Collection<Atom>,
     options: SolveOptions,
     context: ObjectContext,
+    tuning: SatTuning = SatTuning.DEFAULT,
 ): Sequence<AnswerSet> {
     val gp = ground(CoreRewriter.rewrite(program), facts)
-    return answerSets(gp, options.models, options.optimization).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
+    return answerSets(gp, options.models, options.optimization, tuning).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
 }
 
 private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, Long>>, context: ObjectContext): AnswerSet {

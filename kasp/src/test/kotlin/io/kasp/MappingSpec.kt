@@ -52,6 +52,25 @@ internal data class Team(@AspId val id: String, val lead: Emp, @AspAssociation("
 
 internal class Money(val cents: Long)
 
+// Every association kind, keys made of references, generated identifiers, and mapping errors.
+internal data class Route(
+    @AspId val id: Int,
+    @AspAssociation("stop") val stops: List<String>,
+    @AspAssociation("via") val via: Collection<Address>,
+)
+internal data class Badge(@AspId val owner: Emp, @AspAssociation("access") val rooms: Set<Int>)
+internal data class Ticket(@AspId val id: Long, val title: String)
+internal data class Tiny(@AspId val id: Byte, val name: String)
+internal data class Tagged(@AspAssociation("tag") val tags: Set<String>)
+internal data class Grid(@AspId val id: Int, @AspAssociation("cell") val rows: Set<List<String>>)
+internal class Shelf(@AspId val id: Int, @AspAssociation("slot") val slots: Array<String>)
+internal data class Cached(@AspId val id: Int, @AspTransient val cache: String)
+internal data class Positive(val n: Int) {
+    init {
+        require(n > 0) { "n must be positive, was $n" }
+    }
+}
+
 internal class MappingSpec : FunSpec({
 
     fun facts(block: AspModule.() -> Unit): Set<String> =
@@ -181,6 +200,49 @@ internal class MappingSpec : FunSpec({
         val emps = kasp { module.solve().single().objects<Emp>("emp") }
         emps.map { it.name }.toSet() shouldBe setOf("Zed", "Yan")
         emps.map { it.id }.toSet() shouldBe setOf(1, 2)
+    }
+
+    test("associations of every collection kind, embedded elements and keys made of references round-trip") {
+        val cy = Emp(3, "Cy")
+        val module = aspModule {
+            input("route", listOf(Route(1, listOf("a", "b"), listOf(Address("Oslo", 150)))))
+            input("badge", listOf(Badge(cy, setOf(101, 102))))
+            rules("route2(R) :- route(R). badge2(E) :- badge(E).")
+        }
+        val answer = kasp { module.solve().single() }
+        val route = kasp { answer.objects<Route>("route2") }.single()
+        route.stops.toSet() shouldBe setOf("a", "b")
+        route.via shouldBe listOf(Address("Oslo", 150))
+        val badge = kasp { answer.objects<Badge>("badge2") }.single()
+        badge.owner shouldBeSameInstanceAs cy
+        badge.rooms shouldBe setOf(101, 102)
+    }
+
+    test("identifiers are generated for every integer type, until the type has none left") {
+        val ticket = kasp { aspModule { output<Ticket>("ticket"); rules("ticket(title: x).") }.solve().single().objects<Ticket>("ticket") }
+        ticket.single().id shouldBe 1L
+        val module = aspModule {
+            input("tiny", listOf(Tiny(Byte.MAX_VALUE, "max")))
+            rules("tiny(name: new).")
+        }
+        either { module.solve().single().objects<Tiny>("tiny") }.shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>()
+            .detail shouldBe "no Byte identifier is left above 127 to generate"
+    }
+
+    test("mapping errors name the type and say what is wrong") {
+        fun writing(block: AspModule.() -> Unit): String =
+            either { aspModule(block = block).solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>().detail
+        writing { input("tagged", listOf(Tagged(setOf("a")))) } shouldBe
+            "property 'tags': only entities (classes with an @AspId) can own associations"
+        writing { input("grid", listOf(Grid(1, setOf(listOf("a"))))) } shouldBe "nested collections are not supported"
+        writing { input("shelf", listOf(Shelf(1, arrayOf("a")))) } shouldBe "association 'slots' is not a collection"
+
+        either { Kasp.solve("cached(1).").single().objects<Cached>("cached") }.shouldBeLeft()
+            .shouldBeInstanceOf<KaspError.MappingError>().detail shouldBe "transient property 'cache' needs a default value"
+        either { Kasp.solve("positive(-1).").single().objects<Positive>("positive") }.shouldBeLeft()
+            .shouldBeInstanceOf<KaspError.MappingError>().detail shouldBe "constructor failed: n must be positive, was -1"
+        either { Kasp.solve("team(core, 7).").single().objects<Team>("team") }.shouldBeLeft()
+            .shouldBeInstanceOf<KaspError.ConversionError>().detail shouldBe "no Emp with this key among the inputs or in predicate 'emp'"
     }
 
     test("any set of objects round-trips through facts, a copying rule and back") {

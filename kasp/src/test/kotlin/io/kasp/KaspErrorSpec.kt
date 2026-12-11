@@ -125,6 +125,18 @@ internal class KaspErrorSpec : FunSpec({
     // Errors the library raises, with the messages users see
     // ------------------------------------------------------------------------------------------
 
+    test("syntax errors give the position and what was found there") {
+        listOf(
+            "p(a) :- $." to "parse error at 1:9: unexpected character '$'",
+            "p(\"\\q\")." to "parse error at 1:6: unknown escape '\\q'",
+            "h :- 1 < 2 #count{X : p(X)}." to "parse error at 1:12: expected an aggregate function",
+            "p(#foo)." to "parse error at 1:3: unexpected directive #foo",
+            "p(:-)." to "parse error at 1:3: expected a term but found ':-'",
+        ).forEach { (text, message) ->
+            withClue(text) { either { Kasp.parse(text) }.shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>().message shouldBe message }
+        }
+    }
+
     test("intervals in a rule body are a grounding error") {
         checkAll(200, Arb.int(-5..5), Arb.int(-5..5)) { a, b ->
             val e = either { Kasp.solve("p(1). h :- p($a..$b).") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
@@ -164,7 +176,18 @@ internal class KaspErrorSpec : FunSpec({
             either { Kasp.solve("p($s). :~ p(X). [$n@X]") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
                 .detail shouldContain "level of weak constraint is not an integer"
             kasp { Kasp.solve("p($n). :~ p(X). [X@$n]") }
+            // The same holds when the body is not certain to hold.
+            either { Kasp.solve("{p($s)}. :~ p(X). [X@$n]") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+                .detail shouldContain "weight of weak constraint is not an integer"
+            either { Kasp.solve("{p($s)}. :~ p(X). [$n@X]") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+                .detail shouldContain "level of weak constraint is not an integer"
         }
+    }
+
+    test("a #sum assignment over too many guessed atoms is a grounding error") {
+        // 2^18 subsets with distinct sums: more than the grounder enumerates for an assignment.
+        either { Kasp.solve("{a(0..17)}. s(N) :- N = #sum{2**X,X : a(X)}.") }.shouldBeLeft()
+            .shouldBeInstanceOf<KaspError.GroundingError>().detail shouldBe "too many possible values for #sum assignment"
     }
 
     test("#min and #max can only be compared with integers, #inf and #sup") {

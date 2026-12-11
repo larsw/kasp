@@ -147,7 +147,7 @@ by component with semi-naive evaluation. A conflict-driven solver for the Boolea
 problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
 unfounded sets, and checks disjunctive programs for minimality. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 145 tests cover 91.6\% of the
+implementation of the semantics on 1,200 random programs, and 191 tests cover 97.9\% of the
 lines. On a desktop computer, a Hamiltonian cycle on a $14 \times 14$ grid, 3-coloring of a
 graph with 1,000 nodes, and the first solution of 40 queens each take less than a second. These
 times include the start of the JVM.
@@ -1087,8 +1087,8 @@ line on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 145 tests in 15 Kotest~\cite{kotest} specifications, listed in
-Table~\ref{tab:tests}: 128 for the core library and 17 for kasp-rdf. They pass with OpenJDK 25
+The build runs 191 tests in 17 Kotest~\cite{kotest} specifications, listed in
+Table~\ref{tab:tests}: 173 for the core library and 18 for kasp-rdf. They pass with OpenJDK 25
 on the development machine. The JDBC tests use an in-memory H2~\cite{h2} database. The RDF tests
 use local Jena datasets and a Fuseki server that each test run starts on a free port of the
 loopback interface. The examples of the JASP paper (Figures~1, 4, and~6) are
@@ -1108,43 +1108,50 @@ stratified negation), disjunctive programs including a non-HCF case, choice rule
 cardinality ($n$ queens for $n = 4, 5, 6, 8$), aggregates (negative weights, distinct tuples,
 assignments over guesses), optimization (levels, tuples counted once, \code{\#maximize},
 improving mode), and language features. \\
-\code{ModuleSpec} & 20 & The JASP paper's examples: 3-colorability, dynamic module composition,
-named notation, navigation, team building, and errors. \\
-\code{MappingSpec} & 14 & Basic values, embedded values, entities, associations, generated
-identifiers, codecs, \code{URI} values as \code{iri} terms, conversion and arity errors, round
-trips. \\
-\code{KaspErrorSpec} & 12 & Messages and equality of every error, \code{KaspException}, and the
-errors the library raises with the messages users see. \\
+\code{ModuleSpec} & 27 & The JASP paper's examples: 3-colorability, dynamic module composition,
+named notation, navigation, team building; facts, fact sources, and map inputs; errors. \\
+\code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
+body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
+projection, division by zero, constants. \\
+\code{MappingSpec} & 17 & Basic values, embedded values, entities, associations of every
+collection kind, keys made of references, generated identifiers, codecs, \code{URI} values as
+\code{iri} terms, mapping, conversion, and arity errors, round trips. \\
+\code{KaspErrorSpec} & 14 & Messages and equality of every error, \code{KaspException}, and the
+errors the library raises with the messages users see, including syntax errors. \\
 \code{TermPropertySpec} & 8 & Terms and integers print and parse back to themselves; the term
 order is a total order bounded by \code{\#inf} and \code{\#sup}; arithmetic agrees with exact
 integer arithmetic. \\
-\code{CliSpec} & 6 & Input from files and standard input, enumeration, optimization output,
-\code{--ground}, errors and usage. \\
-\code{OracleSpec} & 6 & Agreement with a brute-force oracle and metamorphic properties
-(Section~\ref{sec:oracle}). \\
-\code{MappingPropertySpec} & 6 & Codec round trips through ASP text, maps and arrays, entity
-graphs rebuilt from facts alone, fresh generated identifiers, cyclic references. \\
+\code{OracleSpec} & 8 & Agreement with a brute-force oracle, also under extreme solver settings,
+and metamorphic properties (Section~\ref{sec:oracle}). \\
+\code{JdbcSpec} & 8 & \code{fromTable}, \code{fromQuery} with parameters, column schemas,
+\code{toTable}, drivers without \code{java.time} support, \code{jdbcDataSource}, database
+errors. \\
+\code{CliSpec} & 7 & Input from files and standard input, enumeration, optimization output and
+modes, \code{--ground}, errors, unreadable files, and usage. \\
+\code{MappingPropertySpec} & 7 & Codec round trips through ASP text, integers read from strings,
+maps and arrays, entity graphs rebuilt from facts alone, fresh generated identifiers, cyclic
+references. \\
 \code{ErrorPropertySpec} & 5 & The parser never throws and locates errors inside the text;
 a rule is reported unsafe exactly when it is; all unsafe rules are reported; schema errors. \\
-\code{JdbcSpec} & 5 & \code{fromTable}, \code{fromQuery} with parameters, column schemas,
-\code{toTable}, database errors. \\
 \code{JdbcPropertySpec} & 5 & Rows survive the way from a table through a rule into another
 table; \code{toTable} writes all rows or none; identifier checks; arities. \\
-\code{SatSolverPropertySpec} & 2 & The SAT core against exhaustive search on random formulas;
-enumeration yields every model exactly once. \\
+\code{SatSolverPropertySpec} & 5 & The SAT core against exhaustive search on random formulas,
+also under extreme settings; enumeration yields every model exactly once. \\
+\code{SyntaxTreeSpec} & 3 & Programs built as Kotlin values: combined, printed, and solved with
+extra facts. \\
 \midrule
 \multicolumn{3}{@{}l}{\textit{kasp-rdf}} \\
-\code{SparqlSpec} & 11 & \code{SELECT} solutions with IRIs, named notation, \code{OPTIONAL},
+\code{SparqlSpec} & 12 & \code{SELECT} solutions with IRIs, named notation, \code{OPTIONAL},
 literals, and parameters of every supported type; \code{fromGraph} on the default and a named
 graph; \code{toGraph} with and without a property; failed writes leave the store unchanged;
-errors; local datasets; \code{URI} properties joined with RDF data. \\
+edge cases of the term conversion; errors; local datasets; \code{URI} properties joined with RDF data. \\
 \code{RdfPropertySpec} & 5 & Terms survive the way to RDF and back, and integer and string
 literals the way to ASP and back; a graph copied by a rule is unchanged, locally and through
 Fuseki; \code{fromSparql} never throws. \\
 \code{MapColoringDemoSpec} & 1 & The Fuseki demo paints one country yellow and no two neighbors
 alike, and stores the coloring. \\
 \midrule
-Total & 145 & \\
+Total & 191 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1165,6 +1172,16 @@ does not change the answer sets. Adding \code{:- a.} or \code{:- not a.} keeps e
 answer sets without or with \code{a}, respectively. The rendered ground program has the same
 answer sets as the program. Each property is checked on 150 random programs.
 
+The solver has internal settings for the restart interval, the number of learnt clauses it
+keeps, and the thresholds at which it rescales variable and clause activities. With the
+defaults, no other test reaches the code that deletes learnt clauses or rescales activities.
+The oracle checks therefore run a second time with extreme settings: a restart after every
+conflict, an initial limit of one learnt clause, and rescaling at small thresholds. This run
+covers 300 programs of each of the three kinds. On 150 further programs with weak constraints,
+the optimal answer sets must be the same under both settings. \code{SatSolverPropertySpec} applies the extreme settings
+to random 3-SAT formulas with four to five clauses per variable, close to the threshold between
+satisfiable and unsatisfiable formulas.
+
 Property-based tests also cover terms, the mapping, errors, the database access, and the RDF
 access. They found
 five defects that the example-based tests had missed. All five are fixed:
@@ -1183,13 +1200,22 @@ five defects that the example-based tests had missed. All five are fixed:
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
-\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 91.6\%
-of the executable lines (2,978 of 3,250) and 78.6\% of the branches (2,270 of 2,889) of both
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.9\%
+of the executable lines (3,150 of 3,219) and 86.4\% of the branches (2,484 of 2,874) of both
 modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
 Among the larger packages, the solver has the highest branch coverage; the public API, the
 mapping, and the schema rewriter have the lowest.
+
+Most of the 69 lines that JaCoCo reports as missed are artifacts of the measurement. JaCoCo
+records execution through probes placed after groups of instructions. A line that ends in a
+call that raises an error never reaches its probe, so it counts as missed even when a test checks
+that very error. Of the missed lines, 26 are of this kind. Another 17 belong to inline functions,
+whose code the compiler copies into each caller; the functions themselves never run. Five lines
+are the \code{main} function of the command line, which ends the JVM; the tests call the
+functions it delegates to. The remaining 21 lines are consistency checks of internal invariants,
+branches that earlier stages of the pipeline exclude, and a few rare cases without a test.
 
 \begin{table}[htbp]
 \centering
@@ -1201,20 +1227,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 187 & 84.5\% & 88 & 69.3\% \\
-\code{syntax} (terms, parser) & 745 & 91.1\% & 805 & 79.9\% \\
-\code{module} (schema rewriter) & 118 & 92.4\% & 70 & 72.9\% \\
-\code{ground} (rewriting, grounder) & 649 & 92.8\% & 595 & 75.3\% \\
-\code{solve} (SAT core, ASP theory) & 784 & 93.8\% & 707 & 84.7\% \\
-\code{mapping} (mapper, codecs) & 424 & 92.2\% & 418 & 70.8\% \\
-\code{jdbc} & 128 & 86.7\% & 49 & 83.7\% \\
-\code{cli} & 62 & 80.6\% & 44 & 77.3\% \\
-\code{util} (integer lists) & 18 & 88.9\% & 6 & 100.0\% \\
+\code{io.kasp} (public API) & 187 & 90.4\% & 88 & 73.9\% \\
+\code{syntax} (terms, parser) & 719 & 98.6\% & 786 & 87.2\% \\
+\code{module} (schema rewriter) & 118 & 96.6\% & 70 & 81.4\% \\
+\code{ground} (rewriting, grounder) & 646 & 98.8\% & 599 & 85.5\% \\
+\code{solve} (SAT core, ASP theory) & 786 & 99.0\% & 707 & 92.2\% \\
+\code{mapping} (mapper, codecs) & 422 & 96.9\% & 418 & 77.3\% \\
+\code{jdbc} & 128 & 100.0\% & 49 & 98.0\% \\
+\code{cli} & 62 & 91.9\% & 44 & 84.1\% \\
+\code{util} (integer lists) & 16 & 100.0\% & 6 & 100.0\% \\
 \midrule
-Core library & 3,115 & 91.5\% & 2,782 & 78.3\% \\
-\code{io.kasp.rdf} (kasp-rdf) & 135 & 94.1\% & 107 & 85.0\% \\
+Core library & 3,084 & 97.9\% & 2,767 & 86.2\% \\
+\code{io.kasp.rdf} (kasp-rdf) & 135 & 97.8\% & 107 & 92.5\% \\
 \midrule
-All & 3,250 & 91.6\% & 2,889 & 78.6\% \\
+All & 3,219 & 97.9\% & 2,874 & 86.4\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1331,7 +1357,7 @@ The following limitations apply to the current version.
 \item \emph{Language.} Aggregates must be stratified. Pools (\code{p(1;2)}), absolute values
   (\code{|X|}), \code{\#include}, \code{\#external}, \code{\#program}, and theory atoms are not
   supported. Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
-  Division by zero makes a rule instance inapplicable.
+  Division by zero makes an instance of a rule or weak constraint inapplicable.
 \item \emph{Memory.} The ground program, the rows of database tables, the solutions of SPARQL
   queries, and the blocking clauses of an enumeration are held in memory.
 \item \emph{Validation at run time.} Rules are checked when a module is solved, not when the
@@ -1404,7 +1430,7 @@ coverage reports are written to \file{kasp/target/site/jacoco/index.html} and
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 145 tests, write the coverage reports
+mvn verify                      # build, run the 191 tests, write the coverage reports
 scripts/benchmark.sh            # the performance table: median of three runs
 scripts/fuseki-demo.sh          # map coloring over Fuseki; --serve keeps it running
 scripts/build-whitepaper.sh     # this report

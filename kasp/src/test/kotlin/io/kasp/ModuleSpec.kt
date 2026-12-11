@@ -4,6 +4,9 @@ import arrow.core.Option
 import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspId
+import io.kasp.mapping.Mapper
+import io.kasp.syntax.Atom
+import io.kasp.syntax.Term
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeNone
 import io.kotest.assertions.arrow.core.shouldBeSome
@@ -12,6 +15,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import jakarta.persistence.ElementCollection
@@ -76,6 +80,7 @@ internal data class Flight(
     @AspAssociation val passengers: Set<Traveller>,
 )
 internal data class AirCompany(@AspId val name: String, @AspAssociation val flights: List<Flight>)
+internal data class Office(@AspId val code: String, val address: Address)
 
 // ------------------------------------------------------------------------------------------------
 // Figures 5 and 6: team building, mapped with JPA annotations
@@ -350,6 +355,15 @@ internal class ModuleSpec : FunSpec({
                 .shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
         }
 
+        test("navigation reaches embedded values, but not transient properties") {
+            val module = aspModule {
+                input("office", listOf(Office("hq", Address("Oslo", 150))), alias = "o")
+                +"city(O, C) :- [o.address](O, C, _)."
+            }
+            kasp { module.solve().single() }.atoms("city").map { it.toString() } shouldBe listOf("city(hq,\"Oslo\")")
+            either { aspModule { input("emp", listOf(Emp(1, "Ann")), alias = "e"); +"c(E, C) :- [e.cache](E, C)." }.solve() }
+                .shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>().detail shouldBe "'cache' is transient"
+        }
     }
 
     context("Figure 6: team building") {
@@ -402,7 +416,58 @@ internal class ModuleSpec : FunSpec({
         }
     }
 
+    context("building modules") {
+        test("a module has a name, and the default mapper unless given another") {
+            AspModule().toString() shouldBe "AspModule(module)"
+            AspModule().mapper shouldBeSameInstanceAs Mapper.Default
+            aspModule("coloring").toString() shouldBe "AspModule(coloring)"
+        }
+
+        test("facts, and fact sources without columns or with fixed or computed ones") {
+            val module = aspModule {
+                facts(Atom("p", Term.of(1)), Atom("p", Term.of(2L)))
+                source("mark") { listOf(Atom("mark", Term.Sym("x"))) }
+                source("edge", listOf("from", "to")) { listOf(Atom("edge", Term.of(1), Term.of(2))) }
+                source("load", { listOf("name", "kg") }) { listOf(Atom("load", Term.Sym("crate"), Term.of(3))) }
+                +"start(X) :- edge(from: X). heavy(N) :- load(name: N, kg: K), K > 2."
+            }
+            kasp { module.solve().single() }.atoms.map { it.toString() }.toSet() shouldBe
+                setOf("p(1)", "p(2)", "mark(x)", "edge(1,2)", "load(crate,3)", "start(1)", "heavy(crate)")
+        }
+
+        test("map inputs with object values get the value's columns") {
+            val module = aspModule {
+                input("home", mapOf("ann" to Address("Oslo", 150), "bob" to Address("Rome", 100)))
+                +"inOslo(N) :- home(key: N, city: \"Oslo\")."
+            }
+            kasp { module.solve().single() }.atoms("inOslo").map { it.toString() } shouldBe listOf("inOslo(ann)")
+        }
+
+        test("named notation in choices, weak constraints and #show") {
+            val module = aspModule {
+                input("person", listOf(Human("ann", Gender.F, 205), Human("bob", Gender.M, 190)))
+                +"""
+                    {pick(N) : person(name: N, height: H), H > 195}.
+                    :~ person(name: N), not pick(N). [1@1, N]
+                    #show pick/1.
+                """
+            }
+            kasp { module.solve().single() }.atoms.map { it.toString() } shouldBe listOf("pick(ann)")
+        }
+    }
+
     context("errors") {
+        test("a predicate mapped from two types must keep one arity") {
+            either { aspModule { input("x", listOf(Address("Oslo", 150))); input("x", listOf(Human("ann", Gender.F))) }.solve() }
+                .shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>().context shouldBe "conflicting mappings"
+        }
+
+        test("a head atom in named notation must give every column that is not generated") {
+            either { aspModule { input("person", listOf(Human("ann", Gender.F))); +"person(name: bob)." }.solve() }
+                .shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>()
+                .detail shouldContain "column 'gender' must be given in the head atom"
+        }
+
         test("parse errors carry positions") {
             val error = either { aspModule { +"p(X :- q(X)." }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()
             error.line shouldBe 1

@@ -7,8 +7,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
 import kotlin.random.Random
@@ -38,8 +40,32 @@ internal class OracleSpec : FunSpec({
         }
     }
 
+    test("the oracle agrees when the solver restarts constantly and deletes learnt clauses eagerly") {
+        // Restarts, clause deletion and activity rescaling never happen on these small programs with
+        // the production settings; AGGRESSIVE makes them happen all the time.
+        val kinds = listOf(
+            21L to programs(disjunction = false, choice = false, aggregates = false),
+            22L to programs(disjunction = true, choice = false, aggregates = false),
+            23L to programs(disjunction = true, choice = true, aggregates = true),
+        )
+        for ((seed, kind) in kinds) {
+            checkAll(PropTestConfig(iterations = 300, seed = seed), kind) { p ->
+                withClue(p.text) { tunedAnswers(p.text, AGGRESSIVE) shouldBe p.oracle() }
+            }
+        }
+    }
+
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
     val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
+
+    test("the optimal answer sets do not depend on the solver's restart and deletion settings") {
+        val weak = Arb.list(Arb.bind(Arb.int(0..11), Arb.int(1..3), Arb.int(1..2)) { k, w, l -> Triple(k, w, l) }, 1..4)
+        checkAll(PropTestConfig(iterations = 150, seed = 31), larger, weak) { p, ws ->
+            val text = p.text + ws.joinToString("") { (k, w, l) -> "\n:~ a${k % p.atoms}. [$w@$l, $k]" }
+            val all = SolveOptions(models = 0)
+            withClue(text) { tunedAnswers(text, AGGRESSIVE, all) shouldBe answers(text, all) }
+        }
+    }
 
     test("the order of the rules does not change the answer sets") {
         checkAll(150, larger, Arb.long()) { p, seed ->

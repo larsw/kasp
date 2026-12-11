@@ -7,13 +7,48 @@ import io.kasp.jdbc.toTable
 import arrow.core.raise.either
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeSome
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.SQLException
+import java.sql.SQLFeatureNotSupportedException
+import java.sql.Statement
 import java.time.LocalDate
 import javax.sql.DataSource
 
 internal data class Absence(val person: String, val day: LocalDate)
+
+/**
+ * Wraps a JDBC object so that `ResultSet.getObject(column, Class)` is unsupported, as in drivers
+ * written before JDBC 4.1. Connections, statements and result sets it returns are wrapped as well.
+ */
+private fun <T : Any> withoutTypedGetObject(iface: Class<T>, target: T): T = iface.cast(
+    Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
+        if (method.name == "getObject" && args?.size == 2 && args[1] is Class<*>) {
+            throw SQLFeatureNotSupportedException("getObject(int, Class)")
+        }
+        val result = try {
+            method.invoke(target, *args.orEmpty())
+        } catch (e: InvocationTargetException) {
+            throw e.targetException
+        }
+        @Suppress("UNCHECKED_CAST")
+        when (val type = method.returnType) {
+            Connection::class.java, Statement::class.java, PreparedStatement::class.java, ResultSet::class.java ->
+                result?.let { withoutTypedGetObject(type as Class<Any>, it) }
+            else -> result
+        }
+    },
+)
 
 internal class JdbcSpec : FunSpec({
 
@@ -97,6 +132,38 @@ internal class JdbcSpec : FunSpec({
         kasp { module.solve().single().toTable(db, "reaches", "Reached") } shouldBe 5
         query("SELECT city FROM Reached ORDER BY city").map { it.single() } shouldBe
             listOf("Bergen", "Milan", "Oslo", "Rome", "Zurich")
+    }
+
+    test("toTable writes function terms as text, into the table named after the predicate by default") {
+        sql("CREATE TABLE label (name VARCHAR(40))")
+        kasp { Kasp.solve("label(f(1)). label(a).").single().toTable(db, "label") } shouldBe 2
+        query("SELECT name FROM label ORDER BY name").map { it.single() } shouldBe listOf("a", "f(1)")
+    }
+
+    test("drivers without java.time support in getObject still give dates and times") {
+        val old = withoutTypedGetObject(DataSource::class.java, db)
+        val answer = kasp {
+            aspModule { fromQuery(old, "SELECT DATE '2026-12-14', TIMESTAMP '2026-12-14 08:30:00', TIME '08:30:00'", "t") }.solve().single()
+        }
+        answer.atoms("t").single().toString() shouldBe "t(\"2026-12-14\",\"2026-12-14T08:30\",\"08:30\")"
+    }
+
+    test("jdbcDataSource behaves as a plain javax.sql.DataSource") {
+        val url = "jdbc:h2:mem:kasp_ds;DB_CLOSE_DELAY=-1"
+        val ds = jdbcDataSource(url, "sa", "")
+        ds.toString() shouldBe "DataSource($url)"
+        ds.connection.use { it.isValid(1) shouldBe true }
+        ds.getConnection("sa", "").use { it.isValid(1) shouldBe true }
+        ds.loginTimeout = 5
+        ds.loginTimeout shouldBe 5
+        val log = PrintWriter(StringWriter())
+        ds.logWriter = log
+        ds.logWriter shouldBeSameInstanceAs log
+        shouldThrow<SQLFeatureNotSupportedException> { ds.parentLogger }
+        ds.isWrapperFor(DataSource::class.java) shouldBe true
+        ds.unwrap(DataSource::class.java) shouldBeSameInstanceAs ds
+        ds.isWrapperFor(Connection::class.java) shouldBe false
+        shouldThrow<SQLException> { ds.unwrap(Connection::class.java) }
     }
 
     test("database errors are reported as values") {
