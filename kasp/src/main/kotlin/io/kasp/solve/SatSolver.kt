@@ -151,10 +151,19 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
     }
 
     /** Sorted, duplicate-free literals, or null for a tautology. */
-    private fun normalize(input: IntArray): IntArray? {
-        val sorted = input.distinct().sorted()
-        for (i in 1 until sorted.size) if (sorted[i] == negate(sorted[i - 1])) return null
-        return sorted.toIntArray()
+    internal fun normalize(input: IntArray): IntArray? {
+        val sorted = input.copyOf()
+        sorted.sort()
+        var n = 0
+        for (l in sorted) {
+            if (n > 0) {
+                val prev = sorted[n - 1]
+                if (l == prev) continue
+                if (l == negate(prev)) return null
+            }
+            sorted[n++] = l
+        }
+        return if (n == sorted.size) sorted else sorted.copyOf(n)
     }
 
     private fun attach(c: Clause): Clause {
@@ -375,13 +384,47 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
         if (lits.isEmpty()) {
             ok = false; return false
         }
-        // Order: true/unassigned literals first, then false literals by decreasing level.
-        val ordered = lits.sortedWith(
-            compareBy<Int> { if (value(it) == FALSE) 1 else 0 }
-                .thenByDescending { if (value(it) == FALSE) levels[varOf(it)] else 0 },
-        ).toIntArray()
-        val nonFalse = ordered.count { value(it) != FALSE }
-        val maxFalseLevel = ordered.filter { value(it) == FALSE }.maxOfOrNull { levels[varOf(it)] } ?: 0
+        // Order: two watch literals first (non-false, else false with the highest levels).
+        var nonFalse = 0
+        var maxFalseLevel = 0
+        var w0 = -1 // first watch candidate index
+        var w1 = -1 // second watch candidate index
+        var f0 = -1 // false literal with the highest level
+        var f1 = -1 // false literal with the second highest level
+        for (i in lits.indices) {
+            val l = lits[i]
+            if (value(l) != FALSE) {
+                nonFalse++
+                if (w0 < 0) w0 = i else if (w1 < 0) w1 = i
+            } else {
+                val lv = levels[varOf(l)]
+                if (f0 < 0 || lv > levels[varOf(lits[f0])]) {
+                    f1 = f0; f0 = i
+                } else if (f1 < 0 || lv > levels[varOf(lits[f1])]) {
+                    f1 = i
+                }
+            }
+        }
+        if (f0 >= 0) maxFalseLevel = levels[varOf(lits[f0])]
+        if (w0 < 0) { w0 = f0; w1 = f1 } else if (w1 < 0) w1 = f0
+        val ordered = IntArray(lits.size)
+        ordered[0] = lits[w0]
+        if (lits.size > 1) {
+            ordered[1] = lits[w1]
+            // Remaining literals: non-false ones first, so replacement watches are found early.
+            var k = 2
+            for (i in lits.indices) if (i != w0 && i != w1 && value(lits[i]) != FALSE) ordered[k++] = lits[i]
+            // False ones by decreasing level (stable), packed into longs to avoid boxing.
+            val rest = LongArray(lits.size - k)
+            var m = 0
+            for (i in lits.indices) {
+                if (i != w0 && i != w1 && value(lits[i]) == FALSE) {
+                    rest[m++] = ((Int.MAX_VALUE - levels[varOf(lits[i])]).toLong() shl 32) or i.toLong()
+                }
+            }
+            java.util.Arrays.sort(rest, 0, m)
+            for (j in 0 until m) ordered[k++] = lits[(rest[j] and 0xffffffffL).toInt()]
+        }
 
         if (nonFalse == 0) {
             if (ordered.size == 1) {
