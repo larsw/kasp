@@ -30,6 +30,9 @@ private const val REMOVED = 2
 private const val LBD_SHIFT = 2
 private const val MAX_LBD = Int.MAX_VALUE ushr LBD_SHIFT
 
+/** Learnt clauses with an LBD of at most this (and all units and binary clauses) go to the [ClauseExchange]. */
+private const val SHARED_LBD = 2
+
 // Reason of an assigned variable: a cref, or one of these.
 private const val NO_REASON = -1
 private const val EXT_REASON = -2 // a propagator's reason, kept in extReasons
@@ -65,6 +68,44 @@ internal enum class RestartPolicy {
     GLUCOSE,
 }
 
+/** The value a variable gets when it is decided for the first time (later: the value it had last). */
+internal enum class InitialPhase {
+    /** The value asked for when the variable was created ([SatSolver.newVar]). */
+    HINT,
+    FALSE,
+    TRUE,
+
+    /** A value drawn from [SatTuning.seed]. */
+    RANDOM,
+}
+
+/**
+ * A request to stop searching, shared by the threads of a parallel run. A solver polls
+ * [requested] at every conflict and every decision; nothing is ever interrupted or stopped from
+ * the outside. A cancellation with a [parent] is also requested when its parent is.
+ */
+internal class Cancellation(private val parent: Cancellation? = null) {
+    @Volatile
+    private var flag = false
+
+    val requested: Boolean get() = flag || (parent != null && parent.requested)
+
+    fun request() {
+        flag = true
+    }
+}
+
+/**
+ * Exchange of short learnt clauses between the solvers of a portfolio. All solvers must hold the
+ * same variables and clauses that are equivalent with respect to the models searched for; then a
+ * clause learnt by one is implied by the clauses of every other one. [export] is called for each
+ * such clause when it is learnt, [poll] at decision level 0 until it returns null.
+ */
+internal interface ClauseExchange {
+    fun export(lits: IntArray, lbd: Int)
+    fun poll(): IntArray?
+}
+
 /**
  * Search parameters of [SatSolver]. The defaults are the production settings; tests use small
  * values so that restarts, learnt clause deletion and activity rescaling happen on small inputs.
@@ -75,6 +116,10 @@ internal enum class RestartPolicy {
  * @property clauseActivityLimit clause activity at which all learnt clause activities are rescaled
  * @property glueLbd learnt clauses with an LBD of at most this are never deleted (Glucose's glue clauses)
  * @property restartPolicy when to restart; [restartBase] applies to [RestartPolicy.LUBY] only
+ * @property seed seed of the solver's random choices; 0 means none are made: the initial variable
+ *   activities are then all zero, otherwise tiny random values that only break ties
+ * @property initialPhase the value a variable gets when it is first decided
+ * @property randomDecisions share of the decisions that pick a random variable instead of the most active one
  */
 internal data class SatTuning(
     val restartBase: Int = 100,
@@ -83,6 +128,9 @@ internal data class SatTuning(
     val clauseActivityLimit: Double = 1e20,
     val glueLbd: Int = 2,
     val restartPolicy: RestartPolicy = RestartPolicy.LUBY,
+    val seed: Long = 0,
+    val initialPhase: InitialPhase = InitialPhase.HINT,
+    val randomDecisions: Double = 0.0,
 ) {
     companion object {
         val DEFAULT: SatTuning = SatTuning()
@@ -184,6 +232,23 @@ internal class SatSolver(
 
     var theory: Theory? = null
 
+    /** Polled during [solve]; once requested, [solve] returns false and [cancelled] is true. */
+    var cancellation: Cancellation? = null
+
+    /** Whether the last [solve] gave up because of its [cancellation]; its result then means nothing. */
+    var cancelled: Boolean = false
+        private set
+
+    /** Where short learnt clauses go to and come from, if anywhere. */
+    var exchange: ClauseExchange? = null
+
+    /** Clauses taken from the [exchange] so far. */
+    var imported: Long = 0
+        private set
+
+    private val random: java.util.SplittableRandom? =
+        if (tuning.seed != 0L || tuning.initialPhase == InitialPhase.RANDOM || tuning.randomDecisions > 0.0) java.util.SplittableRandom(tuning.seed) else null
+
     private var assumptions: IntArray = NO_LITERALS
 
     /**
@@ -207,7 +272,13 @@ internal class SatSolver(
     fun newVar(preferFalse: Boolean = true): Int {
         val v = ++numVars
         if (v >= levels.size) grow(maxOf(v + 1, levels.size * 2))
-        preferNegative[v] = preferFalse
+        preferNegative[v] = when (tuning.initialPhase) {
+            InitialPhase.HINT -> preferFalse
+            InitialPhase.FALSE -> true
+            InitialPhase.TRUE -> false
+            InitialPhase.RANDOM -> random!!.nextBoolean()
+        }
+        if (tuning.seed != 0L) activity[v] = random!!.nextDouble() * 1e-6
         heap.insert(v)
         return v
     }
@@ -536,6 +607,8 @@ internal class SatSolver(
         if (recentLbds != null) noteConflict(lbd)
         val btLevel = if (learnt.size > 1) levels[varOf(learnt[1])] else 0
         backtrack(btLevel)
+        val ex = exchange
+        if (ex != null && (learnt.size <= 2 || lbd <= SHARED_LBD)) ex.export(learnt.copyOf(), lbd)
         if (learnt.size == 1) {
             counters.learntClauses++
             uncheckedEnqueue(learnt[0], NO_REASON)
@@ -796,7 +869,41 @@ internal class SatSolver(
         counters.learntClauses++
     }
 
-    private enum class Status { SAT, UNSAT, FAILED_ASSUMPTIONS, RESTART }
+    private enum class Status { SAT, UNSAT, FAILED_ASSUMPTIONS, RESTART, CANCELLED }
+
+    /**
+     * Adds the clauses waiting in the [exchange] as learnt clauses; only at decision level 0.
+     * Clauses over variables this solver does not have are dropped.
+     */
+    private fun importClauses() {
+        val ex = exchange ?: return
+        while (ok) {
+            val input = ex.poll() ?: return
+            val pruned = IntList(input.size)
+            var satisfied = false
+            for (l in input) {
+                if (varOf(l) > numVars) {
+                    satisfied = true; break
+                }
+                when (value(l)) {
+                    TRUE -> {
+                        satisfied = true; break
+                    }
+                    UNDEF -> pruned.add(l)
+                }
+            }
+            if (satisfied) continue
+            imported++
+            when (pruned.size) {
+                0 -> ok = false
+                1 -> {
+                    uncheckedEnqueue(pruned[0], NO_REASON)
+                    if (propagate() != NO_CONFLICT) ok = false
+                }
+                else -> keepLearnt(attach(allocClause(pruned.toIntArray(), learnt = true, lbd = pruned.size)))
+            }
+        }
+    }
 
     private fun newDecisionLevel() = trailLim.add(trail.size)
 
@@ -829,10 +936,15 @@ internal class SatSolver(
      */
     fun solve(assumptions: IntArray): Boolean {
         failedAssumptions = NO_LITERALS
+        cancelled = false
         if (!ok) return false
         if (assumptions.isNotEmpty() || this.assumptions.isNotEmpty()) backtrack(0)
         this.assumptions = assumptions
         while (true) {
+            if (exchange != null && decisionLevel == 0) {
+                importClauses()
+                if (!ok) return false
+            }
             val budget = if (glucose) Int.MAX_VALUE else (luby(restarts) * tuning.restartBase).toInt()
             when (search(budget)) {
                 Status.SAT -> return true
@@ -848,23 +960,32 @@ internal class SatSolver(
                     counters.restarts++
                     backtrack(0)
                 }
+                Status.CANCELLED -> {
+                    backtrack(0)
+                    cancelled = true
+                    return false
+                }
             }
         }
     }
 
     private fun search(maxConflicts: Int): Status {
         var local = 0
+        val cancel = cancellation
         while (true) {
             val conflict = propagate()
             if (conflict != NO_CONFLICT) {
                 local++
                 if (!handleConflict(conflict)) return Status.UNSAT
+                if (cancel != null && cancel.requested) return Status.CANCELLED
                 continue
             }
             val total = trail.size == numVars
             val th = theory
             if (th != null) {
                 val extra = th.check(this, total)
+                // A cancelled check may have given up, so its verdict does not count.
+                if (cancel != null && cancel.requested) return Status.CANCELLED
                 if (extra.isNotEmpty()) {
                     for (c in extra) if (!addTheoryClause(c)) return Status.UNSAT
                     continue
@@ -891,6 +1012,7 @@ internal class SatSolver(
                 if (total) return Status.SAT
                 if (local >= maxConflicts || (glucose && glucoseRestart())) return Status.RESTART
                 if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
+                if (cancel != null && cancel.requested) return Status.CANCELLED
                 val v = pickBranchVar()
                 counters.decisions++
                 next = if (preferNegative[v]) negLit(v) else posLit(v)
@@ -929,6 +1051,11 @@ internal class SatSolver(
     }
 
     private fun pickBranchVar(): Int {
+        if (tuning.randomDecisions > 0.0 && random!!.nextDouble() < tuning.randomDecisions) {
+            // The variable stays in the heap; it is skipped there once it is assigned.
+            val v = 1 + random.nextInt(numVars)
+            if (vals[posLit(v)].toInt() == UNDEF) return v
+        }
         while (heap.size > 0) {
             val v = heap.removeMax()
             if (vals[posLit(v)].toInt() == UNDEF) return v

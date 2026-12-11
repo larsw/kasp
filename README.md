@@ -89,8 +89,9 @@ module has no answer set (JASP's `if_no_answerset`) and `Some(emptySet())` for a
 without such atoms. A `TermCodec` decodes a term to `None` when the term does not denote a value
 of its type. Callers who prefer Kotlin's nullable types write `.getOrNull()`.
 
-`solve` returns a lazy `Sequence<AnswerSet>`: the next answer set is searched for only when the
-sequence is advanced. An `AnswerSet` exposes its shown `atoms`, its `cost` per weak-constraint
+`solve` returns `AnswerSets`, a lazy `Sequence<AnswerSet>`: the next answer set is searched for
+only when the sequence is advanced. (It is also `AutoCloseable`, which matters only with several
+solver threads; see [Parallel solving](#parallel-solving).) An `AnswerSet` exposes its shown `atoms`, its `cost` per weak-constraint
 level, `"col(a,red)" in answer`, and typed views (`answer[relation]`, `answer.objects<T>("p")`).
 
 Weak constraints (`:~`, `#minimize`, `#maximize`) are used as `SolveOptions.optimization` says:
@@ -111,6 +112,74 @@ before an optimal one. Both strategies give the same optimal costs and the same 
 answer sets, possibly in a different order. Core-guided optimisation is usually much faster
 (solving the minimum vertex cover with 50 nodes from the benchmarks takes 30 ms instead of 49 s),
 but branch and bound can win when cores are large, for example on n-queens with a cost per queen.
+
+### Parallel solving
+
+`SolveOptions(threads = N)` (command line: `-t N`) lets the solver use N threads. The default
+is 1: everything runs on the calling thread, and a program always gives the same answer sets in
+the same order. With more threads, what happens depends on what is asked for:
+
+- **One answer set** (`models = 1`): a *portfolio*. N engines search the same ground program
+  with different seeds, restart policies (Luby, Glucose), initial phases and a few random
+  decisions; engine 0 is the sequential search. The first to finish wins and the others are
+  cancelled (they poll a flag at every conflict and decision; no thread is ever stopped from
+  outside). The engines exchange their short learnt clauses (units, binary clauses and clauses
+  with an LBD of at most 2) through lock-free queues.
+- **The optimum** (`Optimization.OPTIMAL`): a portfolio in which core-guided engines race
+  branch-and-bound engines; `optimizationStrategy` decides which kind engine 0 is. All engines
+  share the best answer set found: it is the bound of the branch-and-bound engines and the upper
+  bound of the core-guided ones. No clauses are exchanged here.
+- **Several answer sets** (`models = 0` or more than 1, also all optimal ones once the optimum
+  is known): the search space is split into disjoint *cubes* (assumptions on a few atoms that
+  an aggregate counts together, such as the cells of one row in n-queens), and each thread
+  enumerates one cube after the other. Every answer set lies in exactly one cube, so none is
+  lost or found twice.
+- `Optimization.IMPROVING` and grounding always run on one thread.
+
+What to expect:
+
+- **Results.** The same *set* of answer sets and the same optimal cost as with one thread. The
+  *order* of the answer sets, and which answer set a portfolio returns first, can differ from
+  run to run. Use one thread when a run must be reproducible.
+- **Memory.** Every engine has its own copy of the SAT problem and its own learnt clauses, so
+  memory grows with the number of threads.
+- **Speed.** An enumeration can be at most N times faster, and is less than that in practice,
+  because the engines do not share what they learn and the cubes differ in size. A portfolio
+  helps when the search is heavy-tailed (one configuration is lucky), which can be far more than
+  a factor of N, and not at all when the sequential search is already fast: then the extra
+  engines only cost start-up time and memory.
+- **Threads.** They are daemon threads, started when the first answer set is asked for. They
+  search ahead of the consumer by at most 256 answer sets, and end when the sequence is
+  exhausted or `models` answer sets were produced. If you stop reading earlier, close the
+  sequence, or the threads wait (until the abandoned iterator is garbage collected):
+
+  ```kotlin
+  val three = kasp { Kasp.solve(text, SolveOptions(models = 0, threads = 4)) }.use { it.take(3).toList() }
+  ```
+
+Wall-clock times of the command line on the benchmark programs (cold JVM, median of 3 runs
+unless noted; a machine with 22 hardware threads, OpenJDK 25):
+
+| Program | 1 thread | 4 threads | 8 threads |
+|---|---|---|---|
+| Hamiltonian cycle 14 × 14, one answer set | 1.02 s | 1.28 s | 1.21 s |
+| Hamiltonian cycle 16 × 16, one answer set | 53.1 s | 1.87 s | 1.93 s |
+| Hamiltonian cycle 20 × 20, one answer set (single runs) | 90.2 s | 7.5 s | 2.4 s |
+| 12 queens, all 14,200 answer sets | 9.55 s | 4.41 s | 2.82 s |
+| Vertex cover, 50 nodes, `--opt-strategy bb` | 9.59 s | 0.46 s | |
+| Vertex cover, 50 nodes, core-guided (default) | 0.39 s | 0.39 s | |
+
+The portfolio times vary a lot between runs (other single runs of the 20 × 20 instance took
+12 s and 19 s with 4 threads, and 10 s with 8). The gain on the vertex cover with branch and
+bound comes from the core-guided engines in the portfolio, that is, from the strategy that is
+the default anyway.
+
+Grounding is not parallel. While a rule is instantiated, the grounder adds atoms to its atom
+table and indexes, matches against them, and simplifies with what is known to be certain at that
+moment, so the ground program depends on the order of these steps; doing them on several threads
+with the same output would need a different grounder. There is also little to gain: grounding
+takes at most half a second on the benchmark programs (0.48 s for the transitive closure with
+80,600 atoms), a large part of it JVM warm-up.
 
 ### Modules, increments and the host environment
 
@@ -247,6 +316,7 @@ usage: kasp [options] [file...]
   --opt-mode MODE      optimal (default), improving or ignore
   --opt-strategy S     how the optimum is found: core (core-guided, default) or
                        bb (branch and bound); improving always uses bb
+  -t, --threads N      solver threads (default 1); see "Parallel solving"
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
 ```
@@ -257,7 +327,10 @@ conflicts, decisions, restarts, learnt clauses, unfounded-set checks and loop no
 From the API, pass a `SolveMonitor` in `SolveOptions(monitor = ...)` and read
 `monitor.statistics()` (an Arrow `Option<SolveStatistics>`, absent before solving starts) at
 any time, also while consuming the lazy sequence. Solving time covers the translation to SAT
-and every search call, not the time the consumer spends between answer sets.
+and every search call, not the time the consumer spends between answer sets. With several
+threads the statistics also show the thread count and, for a portfolio, the engine that won
+(`portfolio winner: engine 3 (glucose restarts, seed 3, 0.02 random decisions)`); the counters
+are sums over all engines, and the solving time is the time the consumer waited for them.
 
 ### Faster start-up (optional)
 
@@ -303,14 +376,16 @@ Restrictions: aggregates must not be involved in recursion (aggregate-stratified
    checked for minimality with a nested SAT call. Weak constraints are optimised level by level
    with core-guided OLL over solving under assumptions (MiniSat's `analyzeFinal` yields the
    cores, native weight constraints relax them), or by lexicographic branch and bound.
-   Enumeration blocks previously found answer sets.
+   Enumeration blocks previously found answer sets. With several threads, a portfolio of
+   engines searches for one answer set or the optimum, and an enumeration is split into
+   disjoint cubes (see [Parallel solving](#parallel-solving)).
 5. **Mapping** (`mapping`): facts are built from objects before grounding and objects are
    rebuilt from the answer sets on demand.
 
 The solver is checked against a brute-force reference implementation on 1,200 random
 programs, and both optimization strategies on 1,500 random programs with weak constraints
 ([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
-based specs.
+based specs. The same oracle checks the answer sets and optimal costs found with four threads.
 
 ## Layout
 

@@ -1,5 +1,6 @@
 package io.kasp
 
+import io.kasp.solve.SatTuning
 import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
@@ -195,6 +196,140 @@ internal class OracleSpec : FunSpec({
         checkAll(150, larger) { p ->
             val ground = kasp { Kasp.ground(p.text) }
             withClue(p.text + "\n---\n" + ground) { visible(answers(ground)) shouldBe answers(p.text) }
+        }
+    }
+
+    // Parallel solving: with four threads the same answer sets must come out as from the oracle
+    // (and so as with one thread), each exactly once, whatever the threads' timing.
+
+    test("four threads enumerate exactly the oracle's answer sets, each once") {
+        val kinds = listOf(
+            41L to programs(disjunction = false, choice = false, aggregates = false),
+            42L to programs(disjunction = true, choice = false, aggregates = false),
+            43L to programs(disjunction = true, choice = true, aggregates = true),
+        )
+        val all = SolveOptions(models = 0, threads = 4)
+        for ((seed, kind) in kinds) {
+            checkAll(PropTestConfig(iterations = 200, seed = seed), kind) { p ->
+                withClue(p.text) {
+                    val found = answerList(p.text, all)
+                    found.size shouldBe found.toSet().size
+                    found.toSet() shouldBe p.oracle()
+                    answers(p.text) shouldBe found.toSet()
+                }
+            }
+        }
+    }
+
+    test("four threads enumerate the oracle's answer sets when the solvers restart and delete clauses constantly") {
+        val all = SolveOptions(models = 0, threads = 4)
+        for (tuning in listOf(AGGRESSIVE, NO_GLUE_GLUCOSE)) {
+            checkAll(PropTestConfig(iterations = 150, seed = 44), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 10)) { p ->
+                withClue("${tuning.restartPolicy}\n${p.text}") {
+                    val found = answerList(p.text, all, tuning)
+                    found.size shouldBe found.toSet().size
+                    found.toSet() shouldBe p.oracle()
+                }
+            }
+        }
+    }
+
+    test("a portfolio of four engines finds one of the oracle's answer sets, or none if there is none") {
+        val one = SolveOptions(models = 1, threads = 4)
+        for (tuning in listOf(SatTuning.DEFAULT, AGGRESSIVE)) {
+            checkAll(PropTestConfig(iterations = 200, seed = 45), programs(disjunction = true, choice = true, aggregates = true, atomCount = 3..8, maxRules = 12)) { p ->
+                withClue(p.text) {
+                    val expected = p.oracle()
+                    val found = answerList(p.text, one, tuning)
+                    found.size shouldBe minOf(1, expected.size)
+                    found.all { it in expected } shouldBe true
+                }
+            }
+        }
+    }
+
+    test("a limit on the number of answer sets holds with four threads") {
+        checkAll(PropTestConfig(iterations = 150, seed = 46), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 6), Arb.int(2..5)) { p, n ->
+            withClue(p.text) {
+                val expected = p.oracle()
+                val found = answerList(p.text, SolveOptions(models = n, threads = 4))
+                found.size shouldBe minOf(n, expected.size)
+                found.toSet().size shouldBe found.size
+                found.all { it in expected } shouldBe true
+            }
+        }
+    }
+
+    test("four threads find the oracle's optimal answer sets and costs with both strategies") {
+        checkAll(PropTestConfig(iterations = 150, seed = 47), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
+            val weak = ws.map { it.over(p.atoms) }
+            val text = p.text + "\n" + weak.joinToString("\n")
+            val expected = p.optimal(weak)
+            for (strategy in OptimizationStrategy.entries) {
+                for (tuning in listOf(SatTuning.DEFAULT, AGGRESSIVE)) {
+                    withClue("$strategy\n$text") {
+                        val found = costedAnswerList(text, SolveOptions(models = 0, optimizationStrategy = strategy, threads = 4), tuning)
+                        found.size shouldBe found.toMap().size
+                        found.toMap() shouldBe expected
+                        // One optimal answer set: any of them, at the optimal cost.
+                        val first = costedAnswerList(text, SolveOptions(models = 1, optimizationStrategy = strategy, threads = 4), tuning)
+                        first.size shouldBe minOf(1, expected.size)
+                        first.forEach { (answer, cost) -> expected[answer] shouldBe cost }
+                    }
+                }
+            }
+        }
+    }
+
+    test("four threads find the oracle's optimal answer sets of weighted covering problems") {
+        checkAll(PropTestConfig(iterations = 150, seed = 48), coveringPrograms(3..8), atomCosts(), weakConstraints(3)) { p, costs, ws ->
+            val weak = costs.take(p.atoms) + ws.map { it.over(p.atoms) }
+            val text = p.text + "\n" + weak.joinToString("\n")
+            val expected = p.optimal(weak)
+            for (strategy in OptimizationStrategy.entries) {
+                withClue("$strategy\n$text") {
+                    val found = costedAnswerList(text, SolveOptions(models = 0, optimizationStrategy = strategy, threads = 4))
+                    found.size shouldBe found.toMap().size
+                    found.toMap() shouldBe expected
+                }
+            }
+        }
+    }
+
+    test("one thread and four threads agree on larger programs: answer sets, optimal answer sets and costs") {
+        checkAll(PropTestConfig(iterations = 100, seed = 49), larger, weakConstraints(8)) { p, ws ->
+            val weak = "\n" + ws.joinToString("\n") { it.over(p.atoms).toString() }
+            withClue(p.text + weak) {
+                val plain = answerList(p.text, SolveOptions(models = 0, threads = 4))
+                plain.size shouldBe plain.toSet().size
+                plain.toSet() shouldBe answers(p.text)
+                for (mode in listOf(Optimization.OPTIMAL, Optimization.IGNORE, Optimization.IMPROVING)) {
+                    val sequential = costedAnswerList(p.text + weak, SolveOptions(models = 0, optimization = mode))
+                    val parallel = costedAnswerList(p.text + weak, SolveOptions(models = 0, optimization = mode, threads = 4))
+                    withClue(mode) {
+                        if (mode == Optimization.IMPROVING) {
+                            parallel.lastOrNull()?.second shouldBe sequential.lastOrNull()?.second
+                        } else {
+                            parallel.size shouldBe sequential.size
+                            parallel.toMap() shouldBe sequential.toMap()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    test("one thread and four threads find the same optimal cost of larger covering problems") {
+        checkAll(PropTestConfig(iterations = 60, seed = 50), coveringPrograms(9..14), atomCosts(), weakConstraints(4)) { p, costs, ws ->
+            val text = p.text + "\n" + (costs.take(p.atoms) + ws.map { it.over(p.atoms) }).joinToString("\n")
+            withClue(text) {
+                val expected = optimalAnswers(text, OptimizationStrategy.CORE_GUIDED, models = 0).toMap()
+                for (strategy in OptimizationStrategy.entries) {
+                    costedAnswerList(text, SolveOptions(models = 0, optimizationStrategy = strategy, threads = 4)).toMap() shouldBe expected
+                    costedAnswerList(text, SolveOptions(models = 1, optimizationStrategy = strategy, threads = 4)).map { it.second }.toSet() shouldBe
+                        expected.values.toSet()
+                }
+            }
         }
     }
 })

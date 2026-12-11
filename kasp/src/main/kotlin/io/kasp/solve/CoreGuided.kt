@@ -27,9 +27,25 @@ package io.kasp.solve
  * Once a level is optimal, its remaining cost literals become unit clauses (false), and the next
  * level is optimised. The assumptions are never added as clauses while a level is optimised, so
  * learnt clauses stay valid when they change.
+ *
+ * In a portfolio, [shared] holds the best answer set any engine has found. Every answer set found
+ * here is offered to it, and its cost is an upper bound here as soon as it is optimal at the
+ * levels above the one being optimised: cost literals heavier than the gap are then false, and a
+ * level whose lower bound meets it is optimal without an answer set of this engine's own. So
+ * after [optimize] returned true, the optimal answer set is the one in [shared].
  */
-internal class CoreGuided(private val engine: Engine) {
+internal class CoreGuided(private val engine: Engine, private val shared: SharedBound? = null) {
     private val sat = engine.sat
+
+    /** The optimal (raw) cost of the levels optimised so far. */
+    private val optima = LongArray(engine.levelCount)
+
+    /** The cost of the best shared answer set at [level], if it is optimal at all the levels above. */
+    private fun sharedUpperBound(level: Int): Long {
+        val cost = shared?.model?.rawCost ?: return Long.MAX_VALUE
+        for (i in 0 until level) if (cost[i] != optima[i]) return Long.MAX_VALUE
+        return cost[level]
+    }
 
     /** A cost literal of the level being optimised, with its remaining weight. */
     private class Soft(val lit: Int, var weight: Long) {
@@ -52,7 +68,7 @@ internal class CoreGuided(private val engine: Engine) {
      * an optimal answer set.
      */
     fun optimize(): Boolean {
-        if (engine.levelCount == 0) return sat.solve()
+        if (engine.levelCount == 0) return sat.solve().also { if (it) shared?.offer(engine.model()) }
         for (level in 0 until engine.levelCount) {
             if (level > 0) {
                 // The optimum of the levels above is fixed from now on.
@@ -78,8 +94,20 @@ internal class CoreGuided(private val engine: Engine) {
         // to the next weight whenever the assumptions hold, until every cost literal is assumed.
         var threshold = softs.values.maxOfOrNull { it.weight } ?: 0L
         while (true) {
+            if (shared != null) {
+                // Never above this engine's own upper bound, since its answer sets are offered to [shared].
+                val foreign = sharedUpperBound(level)
+                // The best shared answer set meets the lower bound: the level is optimal.
+                if (foreign == lowerBound) break
+                if (foreign < upperBound) {
+                    upperBound = foreign
+                    sat.backtrackToRoot()
+                    for (s in softs.values) if (s.weight > upperBound - lowerBound) sat.addClause(intArrayOf(negate(s.lit)))
+                }
+            }
             assumptions = softs.values.filter { it.weight > 0 && it.weight >= threshold }.map { negate(it.lit) }.toIntArray()
             if (sat.solve(assumptions)) {
+                shared?.offer(engine.model())
                 val cost = engine.rawCost()[level]
                 if (cost == lowerBound) break
                 check(cost > lowerBound) { "core-guided optimisation: the cost is below the lower bound" }
@@ -105,6 +133,7 @@ internal class CoreGuided(private val engine: Engine) {
             for (o in expand) if (o.bound < o.core.size) addOutput(o.core, o.bound + 1, o.weight)
             if (core.size > 1) addOutput(IntArray(core.size) { core[it].lit }, 2, m)
         }
+        optima[level] = lowerBound
         // The answer set found is optimal; so is every answer set in which all cost literals left are false.
         assumptions = softs.values.filter { it.weight > 0 }.map { negate(it.lit) }.toIntArray()
         return true

@@ -30,6 +30,11 @@ options:
   --opt-mode MODE      optimal (default), improving or ignore
   --opt-strategy S     how the optimum is found: core (core-guided, default) or
                        bb (branch and bound); improving always uses bb
+  -t, --threads N      solver threads (default 1). With more, one answer set or the
+                       optimum is searched by a portfolio of engines (the first to
+                       finish wins, so the answer set shown can differ between runs),
+                       and several answer sets are enumerated in parallel, in no fixed
+                       order. Memory grows with N; the speed-up is at most N
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
   -h, --help           show this help
@@ -45,6 +50,7 @@ internal data class Command(
     val strategy: OptimizationStrategy = SolveOptions().optimizationStrategy,
     val ground: Boolean = false,
     val stats: Boolean = false,
+    val threads: Int = 1,
     val help: Boolean = false,
 )
 
@@ -69,6 +75,11 @@ private tailrec fun parseArguments(command: Command, args: List<String>): Comman
             val n = value.toIntOrNull()
             ensure(n != null && n >= 0) { "$name expects a non-negative number" }
             command.copy(models = n)
+        }
+        "-t", "--threads" -> withValue { value ->
+            val n = value.toIntOrNull()
+            ensure(n != null && n >= 1) { "$name expects a positive number" }
+            command.copy(threads = n)
         }
         "-c", "--const" -> withValue { definition ->
             ensure('=' in definition) { "$name expects NAME=TERM" }
@@ -114,8 +125,8 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         return either { Kasp.ground(text, command.constants) }.fold({ report(it, err) }) { out.println(it); 0 }
     }
     val monitor = SolveMonitor()
-    val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy)
-    return either { Kasp.solve(text, options) }.fold({ report(it, err) }) { answers ->
+    val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy, command.threads)
+    return either { Kasp.solve(text, options) }.fold({ report(it, err) }) { answers -> answers.use {
         // Answer sets are printed as they are found, so the enumeration stays lazy.
         val (count, optimized) = answers.fold(0 to false) { (count, optimized), answer ->
             out.println("Answer: ${count + 1}")
@@ -130,7 +141,7 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         out.println("Models: $count")
         if (command.stats) monitor.statistics().onSome { err.println(it) }
         0
-    }
+    } }
 }
 
 private fun report(error: KaspError, err: PrintStream): Int {

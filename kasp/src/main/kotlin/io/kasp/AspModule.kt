@@ -145,7 +145,7 @@ public class AspModule(
      * searches for the next answer set only when the sequence is advanced.
      */
     context(raise: Raise<KaspError>)
-    public fun solve(options: SolveOptions = SolveOptions()): Sequence<AnswerSet> {
+    public fun solve(options: SolveOptions = SolveOptions()): AnswerSets {
         val program = buildProgram(options)
         val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { it.produce(raise) }
         // FactWriter accumulates facts and the identity map of entities across all object inputs.

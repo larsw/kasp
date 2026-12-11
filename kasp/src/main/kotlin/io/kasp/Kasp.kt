@@ -68,7 +68,58 @@ public data class SolveOptions(
     val monitor: SolveMonitor? = null,
     /** How [Optimization.OPTIMAL] finds the optimum; [Optimization.IMPROVING] always uses branch and bound. */
     val optimizationStrategy: OptimizationStrategy = OptimizationStrategy.CORE_GUIDED,
-)
+    /**
+     * Solver threads. With 1 (the default) everything runs on the calling thread, and a program
+     * always gives the same answer sets in the same order. With more:
+     *  - one answer set (`models = 1`), or the optimum: a portfolio of engines with different
+     *    seeds, restart policies and phases searches the same ground program, and the first to
+     *    finish wins; when optimizing, core-guided engines race branch-and-bound engines and all
+     *    share the best cost found. Which answer set comes first can differ from run to run.
+     *  - several answer sets: the search space is split into disjoint parts, one thread
+     *    enumerates each. The same answer sets come out as with one thread, each once, in an
+     *    order that can differ from run to run.
+     *
+     * Every engine has its own copy of the SAT problem and its own learnt clauses, so memory
+     * grows with the number of threads, and the speed-up is at most the number of threads
+     * (a portfolio can be luckier than that, or gain nothing). Grounding always runs on the calling
+     * thread, and so does [Optimization.IMPROVING]. See [AnswerSets] for when the threads end.
+     */
+    val threads: Int = 1,
+) {
+    init {
+        require(threads >= 1) { "threads must be at least 1, but is $threads" }
+    }
+}
+
+/**
+ * The answer sets of a program, enumerated lazily; every iteration solves anew.
+ *
+ * With one solver thread ([SolveOptions.threads]) the search runs on the thread that iterates,
+ * only while it asks for the next answer set, and [close] does nothing.
+ *
+ * With more threads, an iteration starts daemon threads when its first answer set is asked for.
+ * They search ahead of the consumer by a bounded number of answer sets, and end when the iteration
+ * is over: after the last answer set, or after [SolveOptions.models] of them. An iteration that is
+ * abandoned earlier (`take(1)`, `first { ... }`, an exception in the consumer) leaves its threads
+ * waiting until [close] is called, which stops the threads of all iterations and makes them end
+ * early; so close the sequence, for example with `use`, unless it is always read to its end:
+ *
+ * ```
+ * Kasp.solve(text, SolveOptions(threads = 4)).use { answers -> answers.take(3).toList() }
+ * ```
+ *
+ * As a safety net the threads of an iteration also stop once its iterator is garbage collected,
+ * and being daemon threads they never keep the JVM alive.
+ */
+public class AnswerSets internal constructor(
+    private val source: Sequence<AnswerSet>,
+    private val onClose: () -> Unit,
+) : Sequence<AnswerSet>, AutoCloseable {
+    override fun iterator(): Iterator<AnswerSet> = source.iterator()
+
+    /** Stops the solver threads of every iteration of this sequence; iterations in progress end early. */
+    override fun close(): Unit = onClose()
+}
 
 /** Cost of an answer set at one priority level of the weak constraints. */
 public data class Cost(val level: Long, val value: Long)
@@ -169,7 +220,7 @@ public object Kasp {
 
     /** Answer sets of an ASP program given as text, enumerated lazily. */
     context(_: Raise<KaspError>)
-    public fun solve(text: String, options: SolveOptions = SolveOptions()): Sequence<AnswerSet> =
+    public fun solve(text: String, options: SolveOptions = SolveOptions()): AnswerSets =
         solvePipeline(parseProgram(text, options.constants), emptyList(), options, ObjectContext.EMPTY)
 
     /** Answer sets of a parsed program together with additional ground facts. */
@@ -178,7 +229,7 @@ public object Kasp {
         program: Program,
         facts: Collection<Atom> = emptyList(),
         options: SolveOptions = SolveOptions(),
-    ): Sequence<AnswerSet> = solvePipeline(program, facts, options, ObjectContext.EMPTY)
+    ): AnswerSets = solvePipeline(program, facts, options, ObjectContext.EMPTY)
 
     /** The ground program (after simplification), rendered in ASP syntax; useful for debugging. */
     context(_: Raise<KaspError>)
@@ -193,7 +244,7 @@ internal fun solvePipeline(
     options: SolveOptions,
     context: ObjectContext,
     tuning: SatTuning = SatTuning.DEFAULT,
-): Sequence<AnswerSet> {
+): AnswerSets {
     val counters = SolverCounters()
     options.monitor?.attach(counters)
     val groundStart = System.nanoTime()
@@ -201,7 +252,8 @@ internal fun solvePipeline(
     counters.groundNanos = System.nanoTime() - groundStart
     counters.groundAtoms = gp.size.toLong()
     counters.groundRules = gp.rules.size.toLong()
-    return answerSets(gp, options.models, options.optimization, options.optimizationStrategy, tuning, counters).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
+    val models = answerSets(gp, options.models, options.optimization, options.optimizationStrategy, tuning, counters, options.threads)
+    return AnswerSets(models.map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }, models::close)
 }
 
 private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, Long>>, context: ObjectContext): AnswerSet {

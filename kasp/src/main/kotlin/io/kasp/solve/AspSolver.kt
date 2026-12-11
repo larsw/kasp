@@ -15,10 +15,32 @@ import io.kasp.util.IntList
 internal class Model(val trueAtoms: IntArray, val cost: List<Pair<Long, Long>>, val rawCost: LongArray)
 
 /**
- * Plain counters of one solving run. Unsynchronised `Long` fields: a run is driven by one thread
- * at a time (the consumer of the lazy sequence), and the fields are only bumped, never allocated.
+ * Plain counters of one solving run. Unsynchronised `Long` fields: an engine is driven by one
+ * thread at a time, and the fields are only bumped, never allocated. In a parallel run every
+ * engine has counters of its own ([worker]), and [total] adds them up; a thread reading the
+ * counters of a running engine may see values that are a little out of date, and sees the final
+ * ones once the engine's thread has ended.
  */
 internal class SolverCounters {
+    private val workers = java.util.concurrent.CopyOnWriteArrayList<SolverCounters>()
+
+    /** Threads of the run. */
+    @JvmField var threads = 1
+
+    /** The engine of a portfolio that finished first, if a portfolio ran. */
+    @Volatile
+    @JvmField var winner: String? = null
+
+    /** New counters for an engine on a thread of its own. */
+    fun worker(): SolverCounters = SolverCounters().also { workers += it }
+
+    /** The sum of a counter over this object and its workers. */
+    inline fun total(counter: (SolverCounters) -> Long): Long {
+        var sum = counter(this)
+        for (w in workers) sum += counter(w)
+        return sum
+    }
+
     @JvmField var groundNanos = 0L
     @JvmField var solveNanos = 0L
     @JvmField var groundAtoms = 0L
@@ -33,7 +55,11 @@ internal class SolverCounters {
     @JvmField var loopNogoods = 0L
 }
 
-/** Lazily enumerates answer sets of a ground program. */
+/**
+ * Lazily enumerates answer sets of a ground program. With more than one thread the work is done
+ * by [parallelAnswerSets], except for [Optimization.IMPROVING] with weak constraints, whose answer
+ * sets come in an order that one search produces.
+ */
 internal fun answerSets(
     gp: GroundProgram,
     models: Int,
@@ -41,6 +67,20 @@ internal fun answerSets(
     strategy: OptimizationStrategy,
     tuning: SatTuning,
     counters: SolverCounters = SolverCounters(),
+    threads: Int = 1,
+): ModelSequence {
+    val improving = gp.weak.isNotEmpty() && optimization == Optimization.IMPROVING
+    if (threads > 1 && !improving) return parallelAnswerSets(gp, models, optimization, strategy, tuning, counters, threads)
+    return ModelSequence.of(sequentialAnswerSets(gp, models, optimization, strategy, tuning, counters))
+}
+
+private fun sequentialAnswerSets(
+    gp: GroundProgram,
+    models: Int,
+    optimization: Optimization,
+    strategy: OptimizationStrategy,
+    tuning: SatTuning,
+    counters: SolverCounters,
 ): Sequence<Model> = sequence {
     if (gp.weak.isEmpty() || optimization == Optimization.IGNORE) {
         enumerate(timedEngine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty(), tuning, counters), models)
@@ -144,8 +184,11 @@ internal class Engine(
     useCosts: Boolean,
     private val tuning: SatTuning,
     counters: SolverCounters = SolverCounters(),
+    private val cancellation: Cancellation? = null,
+    /** In a portfolio: the best answer set of all engines, whose cost is the bound instead of [bound]. */
+    private val shared: SharedBound? = null,
 ) : Theory {
-    val sat = SatSolver(tuning, counters)
+    val sat = SatSolver(tuning, counters).also { it.cancellation = cancellation }
     private val n = gp.size
     private val atomVar = IntArray(n)
     private val trueLit: Int
@@ -194,6 +237,9 @@ internal class Engine(
     // ==========================================================================================
 
     private fun atomLit(id: Int): Int = posLit(atomVar[id])
+
+    /** The literal of the atom with the given id in the ground program. */
+    fun atomLiteral(id: Int): Int = atomLit(id)
 
     /** Literal equivalent to the conjunction of [input]. */
     private fun andLit(input: List<Int>): Int {
@@ -409,7 +455,7 @@ internal class Engine(
     }
 
     private fun boundViolation(): IntArray? {
-        val b = bound ?: return null
+        val b = (if (shared != null) shared.model?.rawCost else bound) ?: return null
         val lb = currentCost()
         var deciding = -1
         var cmp = 0
@@ -593,6 +639,7 @@ internal class Engine(
         val inM = c.atoms.filter { sat.isTrue(atomLit(it)) }
         if (inM.isEmpty()) return null
         val sub = SatSolver(tuning, sat.counters)
+        sub.cancellation = cancellation
         val x = HashMap<Int, Int>()
         for (a in inM) x[a] = sub.newVar()
         fun internalPremises(rulePos: List<Int>) = rulePos.filter { componentOf[it] == c.id }.map { negLit(x.getValue(it)) }
@@ -616,6 +663,7 @@ internal class Engine(
             sub.addClause(clause.toIntArray())
         }
         sub.addClause(inM.map { negLit(x.getValue(it)) }.toIntArray())
+        // After a cancellation the verdict means nothing; the outer search gives up as well.
         if (!sub.solve()) return null
 
         val u = inM.filter { !sub.modelValue(x.getValue(it)) }.toSet()

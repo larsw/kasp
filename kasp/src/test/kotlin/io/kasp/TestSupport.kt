@@ -47,3 +47,18 @@ internal fun optimalAnswers(
         .map { a -> a.toString() to a.cost.filter { it.value != 0L }.associate { it.level to it.value } }
         .toList()
 }
+
+/**
+ * The answer sets of [program] in the order found, duplicates included, with the SAT core running
+ * on [tuning]; the sequence is closed afterwards, which ends the threads of a parallel run.
+ */
+internal fun answerList(program: String, options: SolveOptions, tuning: SatTuning = SatTuning.DEFAULT): List<String> = kasp {
+    solvePipeline(parseProgram(program, options.constants), emptyList(), options, ObjectContext.EMPTY, tuning)
+        .use { answers -> answers.map { it.toString() }.toList() }
+}
+
+/** Like [answerList], with each answer set's cost per level (zero costs left out). */
+internal fun costedAnswerList(program: String, options: SolveOptions, tuning: SatTuning = SatTuning.DEFAULT): List<Pair<String, Map<Long, Long>>> = kasp {
+    solvePipeline(parseProgram(program, options.constants), emptyList(), options, ObjectContext.EMPTY, tuning)
+        .use { answers -> answers.map { a -> a.toString() to a.cost.filter { it.value != 0L }.associate { it.level to it.value } }.toList() }
+}

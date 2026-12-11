@@ -3,6 +3,7 @@ package io.kasp
 import arrow.core.Option
 import arrow.core.none
 import arrow.core.some
+import arrow.core.toOption
 import io.kasp.solve.SolverCounters
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
@@ -34,6 +35,14 @@ public data class SolveStatistics(
     val unfoundedSetChecks: Long,
     /** Loop nogoods (clauses excluding unfounded sets) added to the solver. */
     val loopNogoods: Long,
+    /**
+     * Solver threads ([SolveOptions.threads]). With more than one, the counters are sums over all
+     * engines, [solvingTime] is the time the consumer waited for the threads, and a snapshot taken
+     * while threads are running may lag behind them.
+     */
+    val threads: Int = 1,
+    /** With a portfolio: the engine that finished first and so produced the result. */
+    val portfolioWinner: Option<String> = none(),
 ) {
     /** One `name: value` line per statistic, for humans. */
     override fun toString(): String = listOf(
@@ -49,7 +58,9 @@ public data class SolveStatistics(
         "learnt clauses" to learntClauses,
         "unfounded-set checks" to unfoundedSetChecks,
         "loop nogoods" to loopNogoods,
-    ).joinToString("\n") { (name, value) -> "$name: $value" }
+    ).plus(if (threads > 1) listOf("threads" to threads) else emptyList())
+        .plus(portfolioWinner.fold({ emptyList() }) { listOf("portfolio winner" to it) })
+        .joinToString("\n") { (name, value) -> "$name: $value" }
 }
 
 /**
@@ -72,12 +83,14 @@ public class SolveMonitor {
             groundRules = c.groundRules,
             satVariables = c.satVariables,
             satClauses = c.satClauses,
-            conflicts = c.conflicts,
-            decisions = c.decisions,
-            restarts = c.restarts,
-            learntClauses = c.learntClauses,
-            unfoundedSetChecks = c.unfoundedChecks,
-            loopNogoods = c.loopNogoods,
+            conflicts = c.total { it.conflicts },
+            decisions = c.total { it.decisions },
+            restarts = c.total { it.restarts },
+            learntClauses = c.total { it.learntClauses },
+            unfoundedSetChecks = c.total { it.unfoundedChecks },
+            loopNogoods = c.total { it.loopNogoods },
+            threads = c.threads,
+            portfolioWinner = c.winner.toOption(),
         ).some()
     } ?: none()
 }
