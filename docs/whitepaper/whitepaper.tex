@@ -13,6 +13,7 @@
 \usepackage[varqu,varl,scaled=0.95]{inconsolata}
 \usepackage[a4paper,left=28mm,right=28mm,top=26mm,bottom=30mm]{geometry}
 \usepackage{microtype}
+\DisableLigatures[-]{encoding = T1, family = tt*}  % keep -- in code and options as two hyphens
 \usepackage{xcolor}
 \usepackage{titlesec}
 \usepackage{fancyhdr}
@@ -138,13 +139,15 @@ modules are values built with a Kotlin domain-specific language (DSL). Objects a
 facts and back by reflection; the mapping follows JASP's rules and honors the annotations of the
 Java Persistence API (JPA). Named notation and navigation along associations are rewritten into
 plain ASP and checked against the mapped classes. Tables and queries of any data source with a
-Java Database Connectivity (JDBC) driver can be read as facts. Grounding and solving run in the
+Java Database Connectivity (JDBC) driver can be read as facts. An optional module does the same
+for data in the Resource Description Framework (RDF): it reads the results of SPARQL queries as
+facts and writes answer sets back as triples. Grounding and solving run in the
 application's Java virtual machine (JVM). A bottom-up grounder instantiates the program component
 by component with semi-naive evaluation. A conflict-driven solver for the Boolean satisfiability
 problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
 unfounded sets, and checks disjunctive programs for minimality. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 126 tests cover 91.6\% of the
+implementation of the semantics on 1,200 random programs, and 144 tests cover 91.6\% of the
 lines. On a desktop computer, a Hamiltonian cycle on a $14 \times 14$ grid, 3-coloring of a
 graph with 1,000 nodes, and the first solution of 40 queens each take less than a second. These
 times include the start of the JVM.
@@ -185,7 +188,9 @@ obstacles for Kotlin. For an organization, this has the following effects.
   exceptions get them with one wrapper.
 \item[Data from where it lives.] Tables and SQL queries of any data source with a Java Database
   Connectivity (JDBC) driver become facts,
-  with column names usable in the rules, and results can be written back in one transaction.
+  with column names usable in the rules, and results can be written back in one transaction. An
+  optional module reads data in the Resource Description Framework (RDF) with SPARQL queries,
+  from a local dataset or a SPARQL endpoint, and writes results back as triples.
 \item[Results checked against the definition.] Besides example-based tests, the solver is
   checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
   programs, and against further properties on larger random programs.
@@ -194,7 +199,7 @@ obstacles for Kotlin. For an organization, this has the following effects.
 kasp is at an early, unreleased version (0.1.0-SNAPSHOT), and its API may still change. It covers the core of the
 ASP-Core-2 standard, with stratified aggregates only. It has not been compared with mature ASP
 systems such as clingo or DLV, which are likely to be much faster on large or hard instances.
-Database tables are read into memory. Section~\ref{sec:discussion} discusses these limits.
+Database tables and query results are read into memory. Section~\ref{sec:discussion} discusses these limits.
 \clearpage
 
 \setcounter{tocdepth}{1}
@@ -234,9 +239,10 @@ from two research questions (RQ):
 Section~\ref{sec:background} gives the background on ASP, on solving ASP with techniques for the Boolean
 satisfiability problem (SAT),
 on JASP, and on Kotlin and Arrow. For RQ1, Section~\ref{sec:embedding} describes the library's
-interface. It covers modules built with a Kotlin domain-specific language (DSL), the mapping between objects and facts,
-named notation and navigation, database access, and error handling with Arrow's \code{Raise}
-DSL~\cite{arrow}. For RQ2, Section~\ref{sec:grounding} describes the grounder and
+interface. It covers modules built with a Kotlin domain-specific language (DSL), the mapping
+between objects and facts, and named notation and navigation. It also covers access to
+databases and to data in the Resource Description Framework (RDF)~\cite{rdf11}, and error
+handling with Arrow's \code{Raise} DSL~\cite{arrow}. For RQ2, Section~\ref{sec:grounding} describes the grounder and
 Section~\ref{sec:solving} the solver. Section~\ref{sec:eval} reports the tests and
 measurements, and Section~\ref{sec:discussion} compares kasp with JASP and lists its
 limitations.
@@ -276,7 +282,7 @@ objects from each answer set.
 \node[ext] (rules) at (-7.9,0) {Rules\\(Kotlin strings)};
 \node[ext, minimum height=8mm] (objects) at (-7.9,-4.5) {Input objects};
 \node[ext, minimum height=8mm] (outputs) at (-7.9,-5.5) {Output objects};
-\node[store] (db) at (4.45,-3.75) {JDBC\\data source};
+\node[store] (db) at (4.45,-3.75) {JDBC source\\or SPARQL\\store};
 
 \draw[->] (rules.east) -- (parse.west);
 \draw[->] (objects.east) -- (objects.east -| mapper.west);
@@ -289,21 +295,24 @@ objects from each answer set.
 \draw[->, dashed] ([xshift=-6mm]mapper.north) |- node[lbl, pos=0.78, above=1pt] {schemas} (schema.west);
 \draw[->] ([xshift=6mm]mapper.north) |- node[lbl, pos=0.75, above=1pt] {facts} (ground.west);
 \draw[->] (answers.west) -| node[lbl, pos=0.3, below=1pt] {atoms} (mapper.south);
-\draw[->] (db.west) -- node[lbl, above=1pt] {rows} (ground.east);
-\draw[->, dashed] (db.north) |- node[lbl, pos=0.75, above=1pt] {columns} (schema.east);
-\draw[<-] (db.south) |- node[lbl, pos=0.75, below=1pt] {\texttt{toTable}} (answers.east);
+\draw[->] (db.west) -- node[lbl, above=1pt] {rows,\\solutions} (ground.east);
+\draw[->, dashed] (db.north) |- node[lbl, pos=0.75, above=1pt] {columns,\\variables} (schema.east);
+\draw[<-] (db.south) |- node[lbl, pos=0.75, below=1pt] {\texttt{toTable},\\\texttt{toGraph}} (answers.east);
 \end{tikzpicture}
-\caption{Components of kasp and the path of a module. Rules arrive as text, inputs as objects
-or database rows. The mapper turns objects into facts and supplies the column layout of their
-predicates; database tables supply theirs from their column names. Answer sets are produced on
-demand, and the mapper reads typed objects from them.}
+\caption{Components of kasp and the path of a module. Rules arrive as text, inputs as objects,
+database rows, or solutions of SPARQL queries. The mapper turns objects into facts and supplies
+the column layout of their predicates. Database tables supply theirs from their column names,
+SPARQL queries from their variables. Answer sets are produced on demand, and the mapper reads
+typed objects from them. Results can be written back as rows or triples.}
 \label{fig:architecture}
 \end{figure}
 
 kasp is written in Kotlin~2.5 (about 5,600 source lines, including documentation comments). It
 runs on a Java virtual machine (JVM) for Java~21 or later. The only libraries it needs at run time are the Kotlin standard library,
 \code{kotlin-reflect}, and Arrow. The Maven coordinates are \code{io.kasp:kasp}, and the
-packages are under \code{io.kasp}. A command-line front end reads ASP programs from files and
+packages are under \code{io.kasp}. The optional module \code{io.kasp:kasp-rdf} (about 300
+source lines) adds access to RDF data and depends on Apache Jena~\cite{jena}
+(Section~\ref{sec:rdf}). A command-line front end reads ASP programs from files and
 prints answer sets in the familiar format of ASP systems.
 
 \paragraph{Conventions.} Constant width marks code, ASP syntax, and identifiers. Italic marks file names and terms at
@@ -675,18 +684,114 @@ column names are checked against an identifier pattern before any SQL is built. 
 database modules inside the database with DLV-DB. kasp reads the rows into memory instead. It
 therefore works with any JDBC driver, but not with tables that do not fit into memory.
 
+\subsection{RDF Data via SPARQL}
+\label{sec:rdf}
+
+The module \code{kasp-rdf} gives RDF data the same access as database tables. RDF~\cite{rdf11}
+describes resources with triples of subject, property, and object. (RDF calls the middle element
+the predicate; this report says property to avoid confusion with ASP predicates.) Resources are
+named by Internationalized Resource Identifiers (IRIs) or are blank nodes without a global name.
+Objects can also be literals, such as strings and numbers. SPARQL~\cite{sparql11} is the query
+language for RDF. kasp-rdf is built on Apache Jena~\cite{jena}; the core library does not
+depend on Jena. An \code{RdfStore} says where queries and updates go: to a local Jena dataset or
+to a SPARQL endpoint, such as a dataset served by Jena's SPARQL server Fuseki. As with a JDBC data
+source, kasp opens a connection for each query or update and closes it afterwards.
+Example~\ref{lst:rdf} reads a map from Fuseki, colors it, and writes the coloring back.
+
+\Needspace{17\baselineskip}
+\begin{lstlisting}[language=Kotlin, caption={Map coloring over a SPARQL endpoint, from the Fuseki demo (prefix declarations left out).}, label={lst:rdf}]
+val store = RdfStore("http://localhost:3030/geo")        // a Fuseki dataset
+val map = aspModule {
+    fromSparql(store, "SELECT ?c WHERE { ?c a geo:Country }", "country")
+    fromSparql(store, "SELECT ?a ?b WHERE { ?a geo:borders ?b }", "border")
+    +"""
+        color(red). color(green). color(blue). color(yellow).
+        neighbors(A,B) :- border(A,B).  neighbors(B,A) :- border(A,B).
+        1 { paint(C,K) : color(K) } 1 :- country(C).
+        :- neighbors(A,B), paint(A,K), paint(B,K).
+        :~ paint(C,yellow). [1@1,C]
+    """
+}
+kasp {
+    val answer = map.solve(SolveOptions(models = 1)).single()
+    answer.toGraph(store, "paint", property = "http://example.org/geo#color",
+                   graph = "http://example.org/geo/coloring")
+}
+\end{lstlisting}
+
+\code{fromSparql(store, query, "border")} maps the solutions of a SPARQL \code{SELECT} query to
+facts of \code{border} each time the module is solved, with one argument per projected variable.
+The variable names become the predicate's schema, so rules can use named notation on the
+results, as they can on the columns of a table. Values in an optional map of parameters are
+substituted for variables of the query before it runs, like the bound parameters of an SQL
+query. \code{fromGraph} reads all triples of the default graph or of a named graph as facts
+\code{triple(S,P,O)}.
+
+\code{answer.toGraph(store, "paint", property = \ldots)} writes the atoms of a predicate as
+triples. With a property, an atom \code{paint(S,O)} becomes the triple \emph{S property O}, and
+an atom \code{p(S)} the triple \emph{S property} \code{true}. Without a property, the atoms must
+have three arguments. kasp converts all atoms first and then sends the triples in one update
+request. SPARQL~1.1 Update~\cite{sparql11update} asks servers to apply each request atomically,
+as Fuseki does, so all triples are written or none.
+
+Table~\ref{tab:rdf} lists how RDF terms become ASP terms. IRIs become function terms
+\code{iri("\ldots")}, not strings. Rules can therefore tell an IRI from a string with the same
+text, and \code{toGraph} knows which terms to write as IRIs. The core library maps
+\code{java.net.URI} values to the same form, so rules can join objects with \code{URI} properties
+to RDF data without conversion. Literals follow the conventions of the database access
+(Section~\ref{sec:databases}).
+
+\begin{table}[htbp]
+\centering
+\caption{RDF terms, the ASP terms they become, and what \code{toGraph} writes for those terms.}
+\label{tab:rdf}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{30mm}@{}}
+\toprule
+RDF term & ASP term & Written back as \\
+\midrule
+IRI & \code{iri("http://example.org/geo\#Brazil")} & the IRI \\
+blank node & \code{bnode("b0")} & a blank node \\
+triple term (RDF~1.2) & \code{triple(S,P,O)} & a triple term \\
+\code{xsd:integer} and its subtypes & an integer; a string if the value needs more than 64 bits
+& \code{xsd:integer} or a string \\
+\code{xsd:decimal} & an integer if the value is whole, a string otherwise & \code{xsd:integer}
+or a string \\
+\code{xsd:boolean} & \code{true} or \code{false} & \code{xsd:boolean} \\
+string, with or without a language tag & a symbol or a quoted string, as in the object mapping;
+the tag is dropped & a string \\
+any other literal & a string with the literal's lexical form & a string \\
+unbound variable (\code{OPTIONAL}) & \code{null} & an error \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The conversion loses information in two places. Language tags are dropped, and literals that are
+not integers, whole decimals, or booleans lose their datatype. A date is therefore written back
+as a plain string. A string that reads as an integer, such as \code{"42"}, becomes the number 42 and is written back
+as an \code{xsd:integer}. Blank-node labels are meaningful only within one read. Errors from
+Jena, such as a malformed query, an HTTP error of the endpoint, or a rejected update, are
+reported as a \code{DatabaseError} that keeps Jena's exception.
+
+The script \file{scripts/fuseki-demo.sh} runs the program of Example~\ref{lst:rdf} against an
+embedded Fuseki server that holds the 12 countries of South America, French Guiana, and their
+land borders. Three colors do not suffice, because Argentina, Bolivia, Brazil, and Paraguay all
+border each other. At least one country must therefore be yellow, and the optimal coloring paints
+exactly one. The demo writes it to the named graph and prints it. With \code{--serve}, the server keeps running on the loopback interface, so the
+stored coloring can be queried with any SPARQL client.
+
 \subsection{Errors as Values}
 \label{sec:errors}
 
 Every operation that can fail declares a \code{Raise<KaspError>} context parameter and returns
 its result as a plain value. Such operations include parsing, solving a module, reading objects
 from an answer set, and writing to a table. The caller decides how errors arrive
-(Example~\ref{lst:errors}). Inside Arrow's \code{either \{ \}}, they arrive as an
-\code{Either<KaspError, A>}. Inside kasp's \code{kasp \{ \}}, they arrive as a
+(Example~\ref{lst:errors}). Inside Arrow's \code{either~\{~\}}, they arrive as an
+\code{Either<KaspError, A>}. Inside kasp's \code{kasp~\{~\}}, they arrive as a
 \code{KaspException} that carries the error. Inside the caller's own functions with the same
 context parameter, they propagate without any wrapping.
 
-\Needspace{12\baselineskip}
+\Needspace{10\baselineskip}
 \begin{lstlisting}[language=Kotlin, caption={Three ways of receiving kasp's errors.}, label={lst:errors}]
 val result: Either<KaspError, Set<Colored>?> = either { module.first(col) }
 
@@ -721,7 +826,7 @@ Error & Raised when \\
 \code{MappingError} & a class cannot be mapped, or no fresh identifier is left \\
 \code{ConversionError} & a term does not fit the requested type \\
 \code{GroundingError} & the program uses an unsupported construct, such as recursion through an aggregate \\
-\code{DatabaseError} & a JDBC operation fails; keeps the driver's exception \\
+\code{DatabaseError} & a JDBC or SPARQL operation fails; keeps the driver's or Jena's exception \\
 \code{Many} & several independent errors occurred \\
 \bottomrule
 \end{tabularx}
@@ -730,7 +835,7 @@ Error & Raised when \\
 \subsection{Command Line}
 \label{sec:cli}
 
-The command-line front end, \code{java -jar target/kasp-<version>-cli.jar [options] [file\ldots]},
+The command-line front end, \code{java -jar kasp/target/kasp-<version>-cli.jar [options] [file\ldots]},
 solves programs from files or standard input. \code{-n} sets the number of answer sets (0 for all), \code{-c}
 defines constants, \code{--opt-mode} selects optimal, improving, or no optimization, and
 \code{--ground} prints the simplified ground program instead of solving. The output uses the
@@ -979,9 +1084,11 @@ line on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 126 tests in 12 Kotest~\cite{kotest} specifications, listed in
-Table~\ref{tab:tests}. They pass with OpenJDK 25 on the development machine. The JDBC tests use
-an in-memory H2~\cite{h2} database. The examples of the JASP paper (Figures~1, 4, and~6) are
+The build runs 144 tests in 15 Kotest~\cite{kotest} specifications, listed in
+Table~\ref{tab:tests}: 127 for the core library and 17 for kasp-rdf. They pass with OpenJDK 25
+on the development machine. The JDBC tests use an in-memory H2~\cite{h2} database. The RDF tests
+use local Jena datasets and a Fuseki server that each test run starts on a free port of the
+loopback interface. The examples of the JASP paper (Figures~1, 4, and~6) are
 reproduced in \code{ModuleSpec}.
 
 \begin{table}[htbp]
@@ -1000,8 +1107,9 @@ assignments over guesses), optimization (levels, tuples counted once, \code{\#ma
 improving mode), and language features. \\
 \code{ModuleSpec} & 19 & The JASP paper's examples: 3-colorability, dynamic module composition,
 named notation, navigation, team building, and errors. \\
-\code{MappingSpec} & 13 & Basic values, embedded values, entities, associations, generated
-identifiers, codecs, conversion and arity errors, round trips. \\
+\code{MappingSpec} & 14 & Basic values, embedded values, entities, associations, generated
+identifiers, codecs, \code{URI} values as \code{iri} terms, conversion and arity errors, round
+trips. \\
 \code{KaspErrorSpec} & 12 & Messages and equality of every error, \code{KaspException}, and the
 errors the library raises with the messages users see. \\
 \code{TermPropertySpec} & 8 & Terms and integers print and parse back to themselves; the term
@@ -1022,7 +1130,18 @@ table; \code{toTable} writes all rows or none; identifier checks; arities. \\
 \code{SatSolverPropertySpec} & 2 & The SAT core against exhaustive search on random formulas;
 enumeration yields every model exactly once. \\
 \midrule
-Total & 126 & \\
+\multicolumn{3}{@{}l}{\textit{kasp-rdf}} \\
+\code{SparqlSpec} & 11 & \code{SELECT} solutions with IRIs, named notation, \code{OPTIONAL},
+literals, and parameters of every supported type; \code{fromGraph} on the default and a named
+graph; \code{toGraph} with and without a property; failed writes leave the store unchanged;
+errors; local datasets; \code{URI} properties joined with RDF data. \\
+\code{RdfPropertySpec} & 5 & Terms survive the way to RDF and back, and integer and string
+literals the way to ASP and back; a graph copied by a rule is unchanged, locally and through
+Fuseki; \code{fromSparql} never throws. \\
+\code{MapColoringDemoSpec} & 1 & The Fuseki demo paints one country yellow and no two neighbors
+alike, and stores the coloring. \\
+\midrule
+Total & 144 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1043,7 +1162,8 @@ does not change the answer sets. Adding \code{:- a.} or \code{:- not a.} keeps e
 answer sets without or with \code{a}, respectively. The rendered ground program has the same
 answer sets as the program. Each property is checked on 150 random programs.
 
-Property-based tests also cover terms, the mapping, errors, and the database access. They found
+Property-based tests also cover terms, the mapping, errors, the database access, and the RDF
+access. They found
 five defects that the example-based tests had missed. All five are fixed:
 
 \begin{itemize}
@@ -1059,8 +1179,10 @@ five defects that the example-based tests had missed. All five are fixed:
 \label{sec:coverage}
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
-version 0.8.14, and writes a coverage report to \file{target/site/jacoco}. The test suite covers 91.6\% of the
-executable lines (2,847 of 3,109) and 78.2\% of the branches (2,168 of 2,772) of the library.
+version 0.8.14, and writes a coverage report for each module to
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 91.6\%
+of the executable lines (2,975 of 3,248) and 78.8\% of the branches (2,283 of 2,899) of both
+modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
 Among the larger packages, the solver has the highest branch coverage; the public API, the
@@ -1068,24 +1190,28 @@ mapping, and the schema rewriter have the lowest.
 
 \begin{table}[htbp]
 \centering
-\caption{Line and branch coverage by package, measured by JaCoCo during \code{mvn verify}.}
+\caption{Line and branch coverage by package, measured by JaCoCo during \code{mvn verify}. All
+packages except \code{io.kasp.rdf} belong to the core library.}
 \label{tab:coverage}
 \small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 186 & 84.9\% & 90 & 70.0\% \\
-\code{syntax} (terms, parser) & 743 & 91.3\% & 791 & 79.3\% \\
+\code{io.kasp} (public API) & 187 & 84.5\% & 90 & 70.0\% \\
+\code{syntax} (terms, parser) & 745 & 90.9\% & 805 & 80.1\% \\
 \code{module} (schema rewriter) & 118 & 92.4\% & 70 & 72.9\% \\
 \code{ground} (rewriting, grounder) & 649 & 92.8\% & 595 & 75.3\% \\
-\code{solve} (SAT core, ASP theory) & 784 & 93.8\% & 707 & 84.9\% \\
-\code{mapping} (mapper, codecs) & 421 & 92.2\% & 420 & 71.0\% \\
+\code{solve} (SAT core, ASP theory) & 784 & 93.9\% & 707 & 85.1\% \\
+\code{mapping} (mapper, codecs) & 424 & 92.2\% & 420 & 71.0\% \\
 \code{jdbc} & 128 & 86.7\% & 49 & 83.7\% \\
 \code{cli} & 62 & 80.6\% & 44 & 77.3\% \\
 \code{util} (integer lists) & 18 & 88.9\% & 6 & 100.0\% \\
 \midrule
-All & 3,109 & 91.6\% & 2,772 & 78.2\% \\
+Core library & 3,115 & 91.5\% & 2,786 & 78.5\% \\
+\code{io.kasp.rdf} (kasp-rdf) & 133 & 94.0\% & 113 & 84.1\% \\
+\midrule
+All & 3,248 & 91.6\% & 2,899 & 78.8\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1203,14 +1329,16 @@ The following limitations apply to the current version.
   (\code{|X|}), \code{\#include}, \code{\#external}, \code{\#program}, and theory atoms are not
   supported. Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
   Division by zero makes a rule instance inapplicable.
-\item \emph{Memory.} The ground program, the rows of database tables, and the blocking clauses
-  of an enumeration are held in memory.
+\item \emph{Memory.} The ground program, the rows of database tables, the solutions of SPARQL
+  queries, and the blocking clauses of an enumeration are held in memory.
 \item \emph{Validation at run time.} Rules are checked when a module is solved, not when the
   application is compiled.
 \item \emph{SQL \textup{\code{NULL}}.} \code{NULL} becomes the symbol \code{null}. The term order
   places all symbols after all integers, so \code{H > 20} holds for \code{H = null}. Rules have
   to exclude \code{null} explicitly. The strings \code{"null"} and \code{"generatedvalue"} map to
   the same symbols as \code{null} and a generated identifier.
+\item \emph{RDF literals.} Language tags and most datatypes are lost on the way to ASP terms
+  (Section~\ref{sec:rdf}).
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
@@ -1229,7 +1357,8 @@ calls instead of starting over.
 
 On the integration side, a Kotlin compiler plug-in or symbol processor could check the ASP text
 of modules at compile time against the mapped classes, as Jdlvc did. Database modules could push
-selections and joins into SQL instead of reading whole tables. A pluggable back end could hand
+selections and joins into SQL or SPARQL instead of reading whole tables or graphs. kasp-rdf could
+keep datatypes and language tags in function terms. A pluggable back end could hand
 very large instances to an external solver while keeping kasp's mapping and API.
 
 % ====================================================================================
@@ -1240,7 +1369,7 @@ Both research questions have a positive answer. For RQ1, the integration that JA
 with a language extension and a compiler works as an ordinary Kotlin library. Modules are values
 built with a DSL, and objects of the application's own classes, including JPA entities, go in
 and come out. Named notation and navigation are rewritten and checked against the mappings, and
-database tables become facts. Every failure is a typed value that callers receive as an
+database tables and the results of SPARQL queries become facts. Every failure is a typed value that callers receive as an
 \code{Either}, as an exception, or through their own \code{Raise} context. For RQ2, a grounder
 and solver written in Kotlin cover the core of ASP-Core-2, including disjunction, choice rules,
 stratified aggregates, and weak constraints. These constructs suffice for all examples of the
@@ -1266,15 +1395,17 @@ hard to use from the JVM.
 \label{app:reproduce}
 
 The repository contains everything needed to repeat the measurements in this report. The
-coverage report is written to \file{target/site/jacoco/index.html}. The commands below assume Maven and Java~21 or later, and TeX Live with \code{latexmk} and
+coverage reports are written to \file{kasp/target/site/jacoco/index.html} and
+\file{kasp-rdf/target/site/jacoco/index.html}. The commands below assume Maven and Java~21 or later, and TeX Live with \code{latexmk} and
 \code{biber} for this report.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 126 tests, write the coverage report
+mvn verify                      # build, run the 144 tests, write the coverage reports
 scripts/benchmark.sh            # the performance table: median of three runs
+scripts/fuseki-demo.sh          # map coloring over Fuseki; --serve keeps it running
 scripts/build-whitepaper.sh     # this report
-java -jar target/kasp-*-cli.jar docs/whitepaper/bench/queens.lp -n 0 -c n=10
+java -jar kasp/target/kasp-*-cli.jar docs/whitepaper/bench/queens.lp -n 0 -c n=10
 \end{lstlisting}
 
 \section{Supported Language}

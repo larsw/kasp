@@ -31,8 +31,9 @@ val coloring: Set<Colored>? = kasp {       // errors are thrown as KaspException
 Requirements: JDK 21+ (built and tested with JDK 25), Maven 3.9.
 
 ```sh
-mvn verify                       # build, run all tests, write target/site/jacoco/index.html
-java -jar target/kasp-*-cli.jar program.lp -n 0
+mvn verify                       # build, run all tests, write <module>/target/site/jacoco/index.html
+java -jar kasp/target/kasp-*-cli.jar program.lp -n 0
+scripts/fuseki-demo.sh           # map coloring over RDF in an embedded Fuseki (--serve keeps it running)
 scripts/benchmark.sh             # time the CLI on docs/whitepaper/bench (median of 3 runs)
 scripts/build-whitepaper.sh      # docs/whitepaper/build/whitepaper.pdf (needs TeX Live with latexmk)
 ```
@@ -138,7 +139,7 @@ teambuilding += """
 ```
 
 The id of `assign` is left out in the head, so it is filled with `generatedvalue` and generated
-when `Allocation` objects are created. [`ModuleSpec`](src/test/kotlin/io/kasp/ModuleSpec.kt)
+when `Allocation` objects are created. [`ModuleSpec`](kasp/src/test/kotlin/io/kasp/ModuleSpec.kt)
 reproduces the paper's Figure 6 in full.
 
 Navigation paths start from an input's alias (`input("employee", e, alias = "e")`) or predicate,
@@ -164,6 +165,54 @@ schema for named notation. JASP evaluates such modules inside the DBMS through D
 reads the rows into memory instead, so it works with any JDBC driver but not with tables that
 do not fit in memory. SQL `NULL` becomes the symbol `null`. Note that ASP orders all symbols
 after all integers, so `H > 20` holds for `H = null`; exclude nulls explicitly.
+
+### RDF and SPARQL
+
+The `kasp-rdf` module (`io.kasp:kasp-rdf`, built on Apache Jena 6) does for RDF what the JDBC
+support does for tables. The core `kasp` artifact stays free of Jena.
+
+```kotlin
+val store = RdfStore("http://localhost:3030/ds")      // a Fuseki dataset; or RdfStore(jenaDataset)
+val module = aspModule {
+    fromSparql(store, """
+        PREFIX foaf: <http://xmlns.com/foaf/0.1/>
+        SELECT ?person ?age WHERE { ?person foaf:age ?age FILTER(?age >= ?min) }
+    """, "age", mapOf("min" to 18))                    // parameters are substituted, not spliced
+    fromGraph(store)                                   // every triple as triple(S, P, O)
+    +"""
+        knows(X, Y) :- triple(X, iri("http://xmlns.com/foaf/0.1/knows"), Y).
+        reaches(X, Y) :- knows(X, Y).
+        reaches(X, Z) :- reaches(X, Y), knows(Y, Z).
+        adult(P) :- age(person: P).
+    """
+}
+kasp {
+    val answer = module.solve().first()
+    answer.toGraph(store, "reaches", property = "http://example.org/reaches",
+                   graph = "http://example.org/derived")   // one SPARQL update: all or nothing
+}
+```
+
+- `fromSparql` maps the solutions of a `SELECT` query to facts, one argument per projected
+  variable; the variable names are the columns for named notation. `fromGraph` reads the
+  default graph or a named graph as `triple(S, P, O)` with the columns `s`, `p`, `o`.
+- An IRI becomes `iri("http://...")`, so it never collides with a string; `java.net.URI`
+  properties of mapped classes use the same form, so RDF data joins with objects. A blank
+  node becomes `bnode("label")` and an RDF 1.2 triple term `triple(S, P, O)`.
+- Literals follow the JDBC conventions: integers become numbers (whole `xsd:decimal` values
+  too), booleans `true`/`false`, strings a symbol or a quoted string as in the object mapping
+  (language tags are dropped), and every other literal its lexical form. An unbound
+  `OPTIONAL` variable becomes `null`.
+- `toGraph` writes atoms of arity 3 as triples, or `p(S, O)` and `p(S)` with a given
+  `property` as `S property O` and `S property true`. Numbers become `xsd:integer`,
+  `true`/`false` `xsd:boolean`, other values string literals.
+- Query errors, HTTP failures and refused updates are `KaspError.DatabaseError` values.
+
+`scripts/fuseki-demo.sh` starts an embedded Fuseki with the countries of South America, lets
+kasp color the map with as little yellow as possible, writes the coloring back into a named
+graph, and prints it; with `--serve` the server stays up on `http://localhost:3030/geo`. The
+integration tests (`kasp-rdf/src/test/kotlin/io/kasp/rdf`) run against an embedded Fuseki on
+a free port.
 
 ### Command line
 
@@ -210,13 +259,13 @@ Restrictions: aggregates must not be involved in recursion (aggregate-stratified
    rebuilt from the answer sets on demand.
 
 The solver is checked against a brute-force reference implementation on 1,200 random
-programs ([`OracleSpec`](src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
+programs ([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
 based specs.
 
 ## Layout
 
 ```
-src/main/kotlin/io/kasp/
+kasp/src/main/kotlin/io/kasp/        the library (io.kasp:kasp)
   Kasp.kt, AspModule.kt, KaspError.kt   public API
   syntax/    terms, AST, lexer, parser
   ground/    core rewriting and grounder
@@ -225,8 +274,10 @@ src/main/kotlin/io/kasp/
   module/    named notation, navigation, schema validation
   jdbc/      fromTable / fromQuery / toTable
   cli/       command-line front end
+kasp-rdf/src/main/kotlin/io/kasp/rdf/   RDF via SPARQL on Apache Jena (io.kasp:kasp-rdf)
+kasp-rdf/src/test/kotlin/io/kasp/rdf/   Fuseki integration tests; demo/ the map-coloring demo
 docs/
   whitepaper/        whitepaper source (LaTeX) and benchmark programs (bench/)
   theory/            the JASP paper
-scripts/             benchmark and whitepaper build
+scripts/             benchmark, Fuseki demo, and whitepaper build
 ```

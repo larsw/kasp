@@ -73,6 +73,16 @@ public sealed interface Term {
         public fun of(value: Long): Term = Num(value)
         public fun of(value: Int): Term = Num(value.toLong())
 
+        /** Name of the function term that represents an IRI: `iri("http://example.org/a")`. */
+        public const val IRI: String = "iri"
+
+        /** The term for an IRI, `iri("...")`, as used for `java.net.URI` values and RDF data. */
+        public fun iri(value: String): Fn = Fn(IRI, listOf(Str(value)))
+
+        /** The IRI that [term] denotes, if it has the form `iri("...")`. */
+        public fun iriOf(term: Term): String? =
+            ((term as? Fn)?.takeIf { it.name == IRI }?.args?.singleOrNull() as? Str)?.value
+
         /** Renders [value] as an ASP string literal (with escapes). */
         public fun quote(value: String): String = buildString {
             append('"')

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.kasp</groupId>
+        <artifactId>kasp-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>kasp-rdf</artifactId>
+    <packaging>jar</packaging>
+
+    <name>kasp-rdf</name>
+    <description>
+        RDF data for kasp modules: SPARQL query results and graphs as facts, answer sets written
+        back as triples. Works with local Apache Jena datasets and remote SPARQL endpoints.
+    </description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.kasp</groupId>
+            <artifactId>kasp</artifactId>
+        </dependency>
+        <!-- RDFConnection: one API for local datasets and remote SPARQL endpoints (brings jena-arq) -->
+        <dependency>
+            <groupId>org.apache.jena</groupId>
+            <artifactId>jena-rdfconnection</artifactId>
+        </dependency>
+
+        <!-- Test -->
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-runner-junit5-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-assertions-core-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-property-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-assertions-arrow-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- An embedded Fuseki server for the integration tests and the demo -->
+        <dependency>
+            <groupId>org.apache.jena</groupId>
+            <artifactId>jena-fuseki-main</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

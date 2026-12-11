@@ -1,0 +1,29 @@
+# The countries of South America and their land borders, for the map-coloring demo.
+# Each border is stated once; the ASP rules make it symmetric.
+
+@prefix geo:  <http://example.org/geo#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+geo:Argentina    a geo:Country ; rdfs:label "Argentina" .
+geo:Bolivia      a geo:Country ; rdfs:label "Bolivia" .
+geo:Brazil       a geo:Country ; rdfs:label "Brazil" .
+geo:Chile        a geo:Country ; rdfs:label "Chile" .
+geo:Colombia     a geo:Country ; rdfs:label "Colombia" .
+geo:Ecuador      a geo:Country ; rdfs:label "Ecuador" .
+geo:FrenchGuiana a geo:Country ; rdfs:label "French Guiana" .
+geo:Guyana       a geo:Country ; rdfs:label "Guyana" .
+geo:Paraguay     a geo:Country ; rdfs:label "Paraguay" .
+geo:Peru         a geo:Country ; rdfs:label "Peru" .
+geo:Suriname     a geo:Country ; rdfs:label "Suriname" .
+geo:Uruguay      a geo:Country ; rdfs:label "Uruguay" .
+geo:Venezuela    a geo:Country ; rdfs:label "Venezuela" .
+
+geo:Argentina geo:borders geo:Bolivia, geo:Brazil, geo:Chile, geo:Paraguay, geo:Uruguay .
+geo:Bolivia   geo:borders geo:Brazil, geo:Chile, geo:Paraguay, geo:Peru .
+geo:Brazil    geo:borders geo:Colombia, geo:FrenchGuiana, geo:Guyana, geo:Paraguay, geo:Peru,
+                          geo:Suriname, geo:Uruguay, geo:Venezuela .
+geo:Chile     geo:borders geo:Peru .
+geo:Colombia  geo:borders geo:Ecuador, geo:Peru, geo:Venezuela .
+geo:Ecuador   geo:borders geo:Peru .
+geo:Guyana    geo:borders geo:Suriname, geo:Venezuela .
+geo:Suriname  geo:borders geo:FrenchGuiana .

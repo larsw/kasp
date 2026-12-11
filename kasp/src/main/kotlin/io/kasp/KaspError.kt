@@ -55,7 +55,7 @@ public sealed interface KaspError {
         override val message: String get() = "grounding error: $detail"
     }
 
-    /** A JDBC operation failed. */
+    /** A database operation failed: JDBC, or SPARQL with kasp-rdf. */
     public data class DatabaseError(val detail: String, val cause: Throwable? = null) : KaspError {
         override val message: String get() = "database error: $detail"
     }

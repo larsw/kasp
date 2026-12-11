@@ -29,6 +29,7 @@ import io.kotest.property.arbitrary.printableAscii
 import io.kotest.property.arbitrary.set
 import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
+import java.net.URI
 import java.time.LocalDate
 
 internal enum class Colour { RED, GREEN, DARK_BLUE }
@@ -38,6 +39,7 @@ internal data class Person(val name: String, val age: Int, val address: Address,
 internal data class Tree(val label: String, val child: Tree?)
 internal data class Bag(val items: List<String>)
 internal data class Event(val name: String, val day: LocalDate)
+internal data class Link(val name: String, val target: URI)
 
 @AspPredicate("emp")
 internal data class Emp(@AspId val id: Int, @AspColumn("fullName") val name: String, @AspTransient val cache: String = "")
@@ -91,6 +93,23 @@ internal class MappingSpec : FunSpec({
         val answer = kasp { module.solve().single() }
         ("late(launch)" in answer) shouldBe true
         kasp { answer.list(relation<Money>("price")) }.single().cents shouldBe 250
+    }
+
+    test("java.net.URI values become iri terms and back; plain strings are read as URIs too") {
+        val alice = Link("alice", URI("http://example.org/alice"))
+        facts { input("link", listOf(alice)) } shouldBe setOf("link(alice,iri(\"http://example.org/alice\"))")
+        val module = aspModule {
+            input("link", listOf(alice))
+            rules(
+                """
+                copy(N, U) :- link(N, U).
+                copy(bob, "http://example.org/bob").
+                """,
+            )
+        }
+        kasp { module.solve().single().objects<Link>("copy") } shouldBe setOf(alice, Link("bob", URI("http://example.org/bob")))
+        Term.iriOf(Term.iri("http://example.org/a")) shouldBe "http://example.org/a"
+        Term.iriOf(Term.Str("http://example.org/a")) shouldBe null
     }
 
     test("conversion errors are reported") {

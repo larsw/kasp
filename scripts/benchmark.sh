@@ -13,10 +13,10 @@ export LC_ALL=C
 
 cd "$(dirname "$0")/.."
 RUNS="${1:-3}"
-JAR=$(ls target/kasp-*-cli.jar 2>/dev/null | head -1 || true)
+JAR=$(ls kasp/target/kasp-*-cli.jar 2>/dev/null | head -1 || true)
 if [[ -z "$JAR" ]]; then
-  mvn -q package -DskipTests >&2
-  JAR=$(ls target/kasp-*-cli.jar | head -1)
+  mvn -q -pl kasp package -DskipTests >&2
+  JAR=$(ls kasp/target/kasp-*-cli.jar | head -1)
 fi
 BENCH=docs/whitepaper/bench
 

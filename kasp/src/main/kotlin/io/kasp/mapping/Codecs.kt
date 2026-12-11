@@ -3,6 +3,7 @@ package io.kasp.mapping
 import io.kasp.syntax.Term
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.net.URI
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -78,6 +79,11 @@ internal object BuiltinCodecs {
         LocalTime::class to textual(LocalTime::parse),
         Instant::class to textual(Instant::parse),
         UUID::class to textual(UUID::fromString),
+        // IRIs: iri("http://..."); a plain string is accepted as well when reading.
+        URI::class to codec(
+            { Term.iri(it.toString()) },
+            { t -> (Term.iriOf(t) ?: (t as? Term.Str)?.value)?.let { runCatching { URI(it) }.getOrNull() } },
+        ),
         // Raw terms map to themselves.
         Term::class to codec({ it }, { it }),
         Term.Num::class to codec({ it }, { it as? Term.Num }),

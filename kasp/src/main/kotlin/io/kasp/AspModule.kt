@@ -99,7 +99,16 @@ public class AspModule(
     public fun source(predicate: String, columns: List<String>? = null, produce: Raise<KaspError>.() -> Collection<Atom>): AspModule =
         lazySource(predicate, { columns }, produce)
 
-    /** Like [source], with a schema that is computed (e.g. read from a database) when the module is solved. */
+    /**
+     * Like [source], with a schema that is computed when the module is solved, for example from
+     * the metadata of a database query. Both functions run in the [Raise] context of the solve.
+     */
+    public fun source(
+        predicate: String,
+        columns: Raise<KaspError>.() -> List<String>?,
+        produce: Raise<KaspError>.() -> Collection<Atom>,
+    ): AspModule = lazySource(predicate, columns, produce)
+
     internal fun lazySource(
         predicate: String,
         columns: Raise<KaspError>.() -> List<String>?,
