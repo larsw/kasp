@@ -76,6 +76,13 @@ internal class MappingSpec : FunSpec({
     fun facts(block: AspModule.() -> Unit): Set<String> =
         kasp { aspModule(block = block).solve().single() }.atoms.map { it.toString() }.toSet()
 
+    test("strings that are not canonical integers stay strings, so they round-trip") {
+        for (text in listOf("-0", "00", "-01", "+1")) {
+            val module = aspModule { input("v", listOf(text)); +"copy(X) :- v(X)." }
+            kasp { module.solve().single().objects<String>("copy") } shouldBe setOf(text)
+        }
+    }
+
     test("basic values become terms following JASP's toString rule") {
         facts {
             input("v", listOf("rome", "New York", "42", "007"))

@@ -110,7 +110,7 @@ public sealed interface Term {
         }
 
         private val IDENTIFIER = Regex("[a-z][A-Za-z0-9_]*")
-        private val INTEGER = Regex("-?(0|[1-9][0-9]*)")
+        private val INTEGER = Regex("0|-?[1-9][0-9]*")
 
         /** True if [text] is a valid symbolic constant (and not a reserved word). */
         public fun isSymbol(text: String): Boolean = IDENTIFIER.matches(text) && text != "not"
