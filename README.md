@@ -13,15 +13,16 @@ nothing external (no DLV, no clingo) is needed.
 data class Arc(val start: String, val end: String)
 data class Colored(val node: String, val color: String)
 
-val coloring: Set<Colored>? = aspModule {
-    input("node", nodes)            // in=nodes::node
-    input("arc", arcs)              // in=arcs::arc
-    +"""
-        col(X,red) | col(X,green) | col(X,blue) :- node(X).
-        :- col(X,C), col(Y,C), arc(X,Y).
-    """
-}.first(relation<Colored>("col"))   // out=res::col; null = if_no_answerset
- .getOrElse { throw KaspException(it) }
+val coloring: Set<Colored>? = kasp {       // errors are thrown as KaspException
+    aspModule {
+        input("node", nodes)                // in=nodes::node
+        input("arc", arcs)                  // in=arcs::arc
+        +"""
+            col(X,red) | col(X,green) | col(X,blue) :- node(X).
+            :- col(X,C), col(Y,C), arc(X,Y).
+        """
+    }.first(relation<Colored>("col"))       // out=res::col; null = if_no_answerset
+}
 ```
 
 Requirements: JDK 21+ (built and tested with JDK 25), Maven 3.9.
@@ -38,7 +39,7 @@ java -jar target/kasp-*-cli.jar program.lp -n 0
 | `<# in=arcs::arc out=res::col ... #>`             | `aspModule { input("arc", arcs); +"..." }`, `answer[relation<Colored>("col")]` |
 | `in=V::@` (class name as predicate)               | `input(values)` / `relation<T>()`                                  |
 | `<#+ (m) ... #>` module increment                 | `m += "..."` or `m.rules("...")`; nothing is solved until `solve()` |
-| `<# (m) #>` run a module                          | `m.solve(): Either<KaspError, Sequence<AnswerSet>>` (lazy)         |
+| `<# (m) #>` run a module                          | `m.solve(): Sequence<AnswerSet>` (lazy), inside `kasp { }` or `either { }` |
 | `for_each_answerset { } if_no_answerset { }`      | `answers.forEachAnswerSet(ifNone = { ... }) { answer -> ... }`     |
 | `${javaExpr}`                                     | Kotlin string templates; `term(value)` renders any value as a term |
 | JASP-core ORM (one fact per object, `A(N)` arity) | `Mapper`: data classes ↔ facts, nested values embedded            |
@@ -54,18 +55,28 @@ java -jar target/kasp-*-cli.jar program.lp -n 0
 ### Plain ASP
 
 ```kotlin
-val answers: List<String> = Kasp.solve("a | b. c :- a.")
-    .map { seq -> seq.map { it.toString() }.toList() }
-    .getOrElse { throw KaspException(it) }
+val answers: List<String> = kasp { Kasp.solve("a | b. c :- a.").map { it.toString() }.toList() }
 // the two answer sets "a c" and "b"
 
-Kasp.solve(text, SolveOptions(models = 0, optimization = Optimization.OPTIMAL))
+val result: Either<KaspError, List<AnswerSet>> = either {
+    Kasp.solve(text, SolveOptions(models = 0, optimization = Optimization.OPTIMAL)).toList()
+}
 ```
 
-Every public entry point returns `Either<KaspError, T>` (Arrow); internally the library is
-written in the `Raise<KaspError>` DSL. `KaspError` is a sealed hierarchy (`ParseError`,
-`UnsafeRule`, `ArityMismatch`, `UnknownColumn`, `MappingError`, `ConversionError`,
-`DatabaseError`, ...). Use `getOrElse { throw KaspException(it) }` if you prefer exceptions.
+Operations that can fail (`Kasp.parse`, `Kasp.solve`, `module.solve()`, `answer[relation]`,
+`answer.objects<T>(...)`, `answer.toTable(...)`, ...) use Arrow's `Raise<KaspError>` as a context
+parameter and return plain values. Call them where a `Raise<KaspError>` is in scope, and pick
+how errors arrive:
+
+- `either { ... }` gives an `Either<KaspError, T>`;
+- `kasp { ... }` returns the value and throws a `KaspException` that carries the error;
+- inside your own `context(_: Raise<KaspError>)` functions (or `Raise<E>` with `withError`),
+  they compose without wrapping.
+
+`KaspError` is a sealed hierarchy (`ParseError`, `UnsafeRule`, `ArityMismatch`, `UnknownColumn`,
+`MappingError`, `ConversionError`, `DatabaseError`, ...); several independent errors (for
+example all unsafe rules of a program) arrive together as `KaspError.Many`. The few operations
+that cannot take a context (`term(value)`, `"p(a)" in answer`) throw `KaspException`.
 
 `solve` returns a lazy `Sequence<AnswerSet>`: the next answer set is searched for only when the
 sequence is advanced. An `AnswerSet` exposes its shown `atoms`, its `cost` per weak-constraint
@@ -82,7 +93,7 @@ m1 += """
 """
 if (forceMixedGenders) m1 += ":- inTeam(X,G), inTeam(Y,G), X != Y."
 val inTeam = m1.output<Membership>("inTeam")
-m1.solve().getOrElse { throw KaspException(it) }.forEachAnswerSet { team -> use(team[inTeam]) }
+kasp { m1.solve().forEachAnswerSet { team -> use(team[inTeam]) } }
 
 for (i in 1..10) dyn += "a(${i},${i + 1})."
 module.constant("limit", 3)            // #const limit = 3.
@@ -140,7 +151,7 @@ val module = aspModule {
         reaches(Y) :- reachable("Rome",Y).
     """
 }
-module.solve().map { it.first().toTable(dataSource, "reaches", "Reached") }
+val written: Int = kasp { module.solve().first().toTable(dataSource, "reaches", "Reached") }
 ```
 
 Tables are read each time the module is solved, and their column names give the predicate a

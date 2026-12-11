@@ -1,8 +1,9 @@
 package io.kasp.jdbc
 
-import arrow.core.Either
 import arrow.core.raise.Raise
-import arrow.core.raise.either
+import arrow.core.raise.context.ensure
+import arrow.core.raise.context.raise
+import arrow.core.raise.recover
 import io.kasp.AnswerSet
 import io.kasp.AspModule
 import io.kasp.KaspError
@@ -70,25 +71,31 @@ public fun AspModule.fromQuery(dataSource: DataSource, sql: String, predicate: S
  * in a single transaction. [columns] optionally names the target columns, in argument order.
  * Returns the number of rows inserted.
  */
+context(_: Raise<KaspError>)
 public fun AnswerSet.toTable(
     dataSource: DataSource,
     predicate: String,
     table: String = predicate,
     columns: List<String>? = null,
-): Either<KaspError, Int> = either {
+): Int {
     checkIdentifier(table)
     columns?.forEach { checkIdentifier(it) }
     val atoms = atoms(predicate)
-    if (atoms.isEmpty()) return@either 0
+    if (atoms.isEmpty()) return 0
     val arity = atoms.first().args.size
-    if (atoms.any { it.args.size != arity }) {
-        raise(KaspError.DatabaseError("predicate '$predicate' is used with several arities"))
+    ensure(atoms.all { it.args.size == arity }) {
+        KaspError.DatabaseError("predicate '$predicate' is used with several arities")
     }
-    if (columns != null && columns.size != arity) {
-        raise(KaspError.ArityMismatch(predicate, columns.size, arity, "toTable($table)"))
-    }
+    columns?.let { ensure(it.size == arity) { KaspError.ArityMismatch(predicate, it.size, arity, "toTable($table)") } }
     val target = columns?.joinToString(", ", " (", ")").orEmpty()
-    val sql = "INSERT INTO $table$target VALUES (${List(arity) { "?" }.joinToString(", ")})"
+    val sql = buildString {
+        append("INSERT INTO ")
+        append(table)
+        append(target)
+        append(" VALUES (")
+        append(List(arity) { "?" }.joinToString(", "))
+        append(")")
+    }
     database {
         dataSource.connection.use { c ->
             val autoCommit = c.autoCommit
@@ -110,7 +117,7 @@ public fun AnswerSet.toTable(
             }
         }
     }
-    atoms.size
+    return atoms.size
 }
 
 /** A minimal [DataSource] over [DriverManager], for a JDBC URL (as in `fromTable=t@jdbc:...`). */
@@ -119,17 +126,20 @@ public fun jdbcDataSource(url: String, user: String? = null, password: String? =
 
 // ----------------------------------------------------------------------------------------------
 
-private fun Raise<KaspError>.checkIdentifier(name: String) {
-    if (!IDENTIFIER.matches(name)) raise(KaspError.DatabaseError("not a valid SQL identifier: '$name'"))
+context(_: Raise<KaspError>)
+private fun checkIdentifier(name: String) {
+    ensure(IDENTIFIER.matches(name)) { KaspError.DatabaseError("not a valid SQL identifier: '$name'") }
 }
 
-private inline fun <T> Raise<KaspError>.database(block: () -> T): T = try {
+context(_: Raise<KaspError>)
+private inline fun <T> database(block: () -> T): T = try {
     block()
 } catch (e: SQLException) {
     raise(KaspError.DatabaseError(e.message ?: e.toString(), e))
 }
 
-private fun Raise<KaspError>.columnsOf(dataSource: DataSource, sql: String, params: List<Any?> = emptyList()): List<String> =
+context(_: Raise<KaspError>)
+private fun columnsOf(dataSource: DataSource, sql: String, params: List<Any?> = emptyList()): List<String> =
     database {
         dataSource.connection.use { c ->
             c.prepareStatement(sql).use { st ->
@@ -144,7 +154,8 @@ private fun Raise<KaspError>.columnsOf(dataSource: DataSource, sql: String, para
 
 private fun columnName(label: String): String = if (label == label.uppercase()) label.lowercase() else label
 
-private fun Raise<KaspError>.rows(
+context(_: Raise<KaspError>)
+private fun rows(
     dataSource: DataSource,
     sql: String,
     params: List<Any?>,
@@ -166,9 +177,9 @@ private fun bind(st: PreparedStatement, params: List<Any?>) {
 private fun readAll(rs: ResultSet, predicate: String, mapper: Mapper): List<Atom> {
     val n = rs.metaData.columnCount
     val types = IntArray(n) { rs.metaData.getColumnType(it + 1) }
-    val out = ArrayList<Atom>()
-    while (rs.next()) out += Atom(predicate, (1..n).map { termOf(rs.value(it, types[it - 1]), mapper) })
-    return out
+    return generateSequence { rs.takeIf { it.next() } }
+        .map { row -> Atom(predicate, (1..n).map { termOf(row.value(it, types[it - 1]), mapper) }) }
+        .toList()
 }
 
 /**
@@ -182,7 +193,7 @@ private fun ResultSet.value(column: Int, type: Int): Any? = try {
         Types.TIME -> getObject(column, LocalTime::class.java)
         else -> getObject(column)
     }
-} catch (e: SQLFeatureNotSupportedException) {
+} catch (_: SQLFeatureNotSupportedException) {
     getObject(column)
 }
 
@@ -197,7 +208,7 @@ private fun termOf(value: Any?, mapper: Mapper): Term {
         is BigDecimal -> runCatching { value.longValueExact() }.getOrElse { value }
         else -> value
     }
-    return mapper.encode(normalized).getOrNull() ?: Term.Str(normalized.toString())
+    return recover({ mapper.encode(normalized) }) { Term.Str(normalized.toString()) }
 }
 
 /** Term -> SQL value: integers as numbers, `null` as SQL NULL, everything else as text. */
@@ -235,7 +246,7 @@ private class DriverManagerDataSource(
     override fun getLoginTimeout(): Int = timeout
     override fun getParentLogger(): Logger = throw SQLFeatureNotSupportedException()
 
-    override fun <T : Any?> unwrap(iface: Class<T>): T =
+    override fun <T> unwrap(iface: Class<T>): T =
         if (iface.isInstance(this)) iface.cast(this) else throw SQLException("not a wrapper for $iface")
 
     override fun isWrapperFor(iface: Class<*>): Boolean = iface.isInstance(this)

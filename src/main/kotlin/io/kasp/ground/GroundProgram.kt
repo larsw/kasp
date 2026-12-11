@@ -31,7 +31,7 @@ internal data class GRule(val kind: HeadKind, val head: List<Int>, val body: GBo
 
 internal data class GAggLit(val aggregate: GAggregate, val negated: Boolean)
 
-/** Ground aggregate with normalised guards `AGG op value`. */
+/** Ground aggregate with normalized guards `AGG op value`. */
 internal data class GAggregate(val function: AggFunction, val elements: List<GAggElement>, val guards: List<GGuard>)
 
 internal data class GGuard(val op: CmpOp, val value: Term)
@@ -62,24 +62,24 @@ internal class GroundProgram(
         fun body(b: GBody): String = buildList {
             b.pos.forEach { add(atoms[it].toString()) }
             b.neg.forEach { add("not ${atoms[it]}") }
-            b.aggs.forEach { a ->
-                val elems = a.aggregate.elements.joinToString(";") { e ->
-                    val cond = e.pos.map { atoms[it].toString() } + e.neg.map { "not ${atoms[it]}" }
-                    e.tuple.joinToString(",") + if (cond.isEmpty()) "" else ":" + cond.joinToString(",")
+            b.aggs.forEach { (val aggregate, val negated) ->
+                val elems = aggregate.elements.joinToString(";") { (val tuple, val pos, val neg) ->
+                    val cond = pos.map { atoms[it].toString() } + neg.map { "not ${atoms[it]}" }
+                    tuple.joinToString(",") + if (cond.isEmpty()) "" else ":" + cond.joinToString(",")
                 }
-                val guards = a.aggregate.guards.joinToString("") { "${it.op.symbol}${it.value}" }
-                add((if (a.negated) "not " else "") + "${a.aggregate.function.symbol}{$elems}$guards")
+                val guards = aggregate.guards.joinToString("") { (val op, val value) -> "${op.symbol}$value" }
+                add((if (negated) "not " else "") + "${aggregate.function.symbol}{$elems}$guards")
             }
         }.joinToString(", ")
 
         atoms.indices.filter { certain[it] }.forEach { appendLine("${atoms[it]}.") }
-        for (r in rules) {
-            val head = when (r.kind) {
-                HeadKind.DISJUNCTIVE -> r.head.joinToString(" | ") { atoms[it].toString() }
-                HeadKind.CHOICE -> "{${atoms[r.head.single()]}}"
+        for ((val kind, val head1 = head, val body) in rules) {
+            val head = when (kind) {
+                HeadKind.DISJUNCTIVE -> head1.joinToString(" | ") { atoms[it].toString() }
+                HeadKind.CHOICE -> "{${atoms[head1.single()]}}"
                 HeadKind.CONSTRAINT -> ""
             }
-            val b = body(r.body)
+            val b = body(body)
             appendLine(
                 when {
                     b.isEmpty() -> "$head."
@@ -88,9 +88,9 @@ internal class GroundProgram(
                 },
             )
         }
-        for (w in weak) {
-            val key = if (w.key.isEmpty()) "" else "," + w.key.joinToString(",")
-            appendLine(":~ ${body(w.body)}. [${w.weight}@${w.level}$key]")
+        for ((val body, val weight, val level, val key1 = key) in weak) {
+            val key = if (key1.isEmpty()) "" else "," + key1.joinToString(",")
+            appendLine(":~ ${body(body)}. [$weight@$level$key]")
         }
         // A constraint that always fires, written so that the output parses again (`:- .` does not).
         if (inconsistent) appendLine(":- 1 = 1.")

@@ -1,10 +1,12 @@
 package io.kasp
 
 import arrow.core.NonEmptyList
+import arrow.core.nonEmptyListOf
 
 /**
- * Every failure kasp can report. Public APIs return `Either<KaspError, T>`; internally the
- * library is written against Arrow's `Raise<KaspError>` DSL.
+ * Every failure kasp can report. Operations that can fail take a `Raise<KaspError>` context
+ * parameter: call them inside `either { }` for an `Either<KaspError, T>`, or inside [kasp] to
+ * get a [KaspException] instead.
  */
 public sealed interface KaspError {
     public val message: String
@@ -64,5 +66,13 @@ public sealed interface KaspError {
     }
 }
 
-/** Exception wrapper for callers that prefer exceptions over `Either`. */
+/**
+ * Combines two errors into one [KaspError.Many], keeping their order and flattening nested ones:
+ * the `combine` function for accumulating errors with Arrow's `mapOrAccumulate`.
+ */
+internal operator fun KaspError.plus(other: KaspError): KaspError = KaspError.Many(causes() + other.causes())
+
+private fun KaspError.causes(): NonEmptyList<KaspError> = if (this is KaspError.Many) errors else nonEmptyListOf(this)
+
+/** Exception wrapper for callers that prefer exceptions over typed errors; see [kasp]. */
 public class KaspException(public val error: KaspError) : RuntimeException(error.message)

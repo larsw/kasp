@@ -1,9 +1,9 @@
 package io.kasp
 
-import arrow.core.Either
 import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.either
+import arrow.core.raise.ensureNotNull
 import io.kasp.ground.CoreRewriter
 import io.kasp.ground.GroundProgram
 import io.kasp.ground.Grounder.Companion.ground
@@ -16,8 +16,8 @@ import io.kasp.syntax.Program
 import io.kasp.syntax.Rule
 import io.kasp.syntax.Disjunction
 import io.kasp.syntax.Term
-import io.kasp.syntax.parse
 import io.kasp.syntax.isGround
+import io.kasp.syntax.parseProgram
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -86,62 +86,80 @@ public class AnswerSet internal constructor(
 
     public operator fun contains(atom: Atom): Boolean = atom in atoms
 
-    /** Membership test with an atom in ASP syntax, e.g. `"col(a,red)" in answerSet`. */
+    /**
+     * Membership test with an atom in ASP syntax, e.g. `"col(a,red)" in answerSet`.
+     *
+     * @throws KaspException if [atom] is not a ground atom in ASP syntax.
+     */
     public operator fun contains(atom: String): Boolean = parseGroundAtom(atom) in atoms
 
     /** The facts of the relation's predicate as objects (JASP's output mapping `out=V::P`). */
-    public operator fun <T : Any> get(relation: Relation<T>): Either<KaspError, Set<T>> =
-        list(relation).map { it.toSet() }
+    context(_: Raise<KaspError>)
+    public operator fun <T : Any> get(relation: Relation<T>): Set<T> = list(relation).toSet()
 
     /** Like [get], keeping one object per fact. */
+    context(_: Raise<KaspError>)
     @Suppress("UNCHECKED_CAST")
-    public fun <T : Any> list(relation: Relation<T>): Either<KaspError, List<T>> = either {
-        synchronized(reader) { with(reader) { read(relation.predicate, relation.type) } } as List<T>
-    }
+    public fun <T : Any> list(relation: Relation<T>): List<T> =
+        synchronized(reader) { reader.read(relation.predicate, relation.type) } as List<T>
 
     /** The facts of [predicate] as objects of type [T]. */
-    public inline fun <reified T : Any> objects(predicate: String): Either<KaspError, Set<T>> = get(relation<T>(predicate))
+    context(_: Raise<KaspError>)
+    public inline fun <reified T : Any> objects(predicate: String): Set<T> = get(relation<T>(predicate))
 
     override fun toString(): String = atoms.map { it.toString() }.sorted().joinToString(" ")
 }
 
 /** JASP's `for_each_answerset { ... } if_no_answerset { ... }`. */
 public inline fun Sequence<AnswerSet>.forEachAnswerSet(ifNone: () -> Unit = {}, action: (AnswerSet) -> Unit) {
-    var any = false
-    for (answer in this) {
-        any = true
-        action(answer)
-    }
+    val any = fold(false) { _, answer -> action(answer); true }
     if (!any) ifNone()
 }
 
-/** Renders a Kotlin value as an ASP term, for splicing host values into rules: `"a(${term(x)})."`. */
-public fun term(value: Any?, mapper: Mapper = Mapper.Default): Term =
-    mapper.encode(value).getOrElse { throw KaspException(it) }
+/**
+ * Runs [block], which may use every kasp operation directly, and returns its result; a
+ * [KaspError] is thrown as a [KaspException]. For an `Either` instead, use Arrow's `either { }`:
+ *
+ * ```
+ * val people: Set<Person> = kasp { Kasp.solve(text).first()[persons] }
+ * val result: Either<KaspError, Set<Person>> = either { Kasp.solve(text).first()[persons] }
+ * ```
+ */
+public inline fun <A> kasp(block: Raise<KaspError>.() -> A): A = either(block).getOrElse { throw KaspException(it) }
+
+/**
+ * Renders a Kotlin value as an ASP term, for splicing host values into rules: `"a(${term(x)})."`.
+ *
+ * @throws KaspException if [value] is not of a basic type of [mapper].
+ */
+public fun term(value: Any?, mapper: Mapper = Mapper.Default): Term = kasp { mapper.encode(value) }
 
 /** Entry points for plain ASP programs (no object mapping). */
 public object Kasp {
-    public fun parse(text: String, constants: Map<String, Term> = emptyMap()): Either<KaspError, Program> =
-        either { parse(text, constants) }
+    context(_: Raise<KaspError>)
+    public fun parse(text: String, constants: Map<String, Term> = emptyMap()): Program = parseProgram(text, constants)
 
-    /** Answer sets of an ASP program given as text. */
-    public fun solve(text: String, options: SolveOptions = SolveOptions()): Either<KaspError, Sequence<AnswerSet>> =
-        either { solvePipeline(parse(text, options.constants), emptyList(), options, ObjectContext.EMPTY) }
+    /** Answer sets of an ASP program given as text, enumerated lazily. */
+    context(_: Raise<KaspError>)
+    public fun solve(text: String, options: SolveOptions = SolveOptions()): Sequence<AnswerSet> =
+        solvePipeline(parseProgram(text, options.constants), emptyList(), options, ObjectContext.EMPTY)
 
     /** Answer sets of a parsed program together with additional ground facts. */
+    context(_: Raise<KaspError>)
     public fun solve(
         program: Program,
         facts: Collection<Atom> = emptyList(),
         options: SolveOptions = SolveOptions(),
-    ): Either<KaspError, Sequence<AnswerSet>> =
-        either { solvePipeline(program, facts, options, ObjectContext.EMPTY) }
+    ): Sequence<AnswerSet> = solvePipeline(program, facts, options, ObjectContext.EMPTY)
 
     /** The ground program (after simplification), rendered in ASP syntax; useful for debugging. */
-    public fun ground(text: String, constants: Map<String, Term> = emptyMap()): Either<KaspError, String> =
-        either { ground(CoreRewriter.rewrite(parse(text, constants)), emptyList()).toString() }
+    context(_: Raise<KaspError>)
+    public fun ground(text: String, constants: Map<String, Term> = emptyMap()): String =
+        ground(CoreRewriter.rewrite(parseProgram(text, constants)), emptyList()).toString()
 }
 
-internal fun Raise<KaspError>.solvePipeline(
+context(_: Raise<KaspError>)
+internal fun solvePipeline(
     program: Program,
     facts: Collection<Atom>,
     options: SolveOptions,
@@ -157,11 +175,10 @@ private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, 
     return AnswerSet(all, shown, cost.map { Cost(it.first, it.second) }, context)
 }
 
-private fun parseGroundAtom(text: String): Atom {
-    val program = either { parse("$text.") }.getOrElse { throw KaspException(it) }
-    val rule = program.statements.singleOrNull() as? Rule
-    val head = rule?.head as? Disjunction
-    val atom = head?.atoms?.singleOrNull()
-    require(atom != null && rule.body.isEmpty() && atom.args.all { it.isGround }) { "not a ground atom: $text" }
-    return atom
+private fun parseGroundAtom(text: String): Atom = kasp {
+    val atom = ((parseProgram("$text.").statements.singleOrNull() as? Rule)
+        ?.takeIf { it.body.isEmpty() }?.head as? Disjunction)
+        ?.atoms?.singleOrNull()
+        ?.takeIf { a -> a.args.all { it.isGround } }
+    ensureNotNull(atom) { KaspError.ConversionError(text, "ground atom", "not a single ground atom") }
 }

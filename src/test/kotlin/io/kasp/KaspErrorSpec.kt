@@ -1,5 +1,6 @@
 package io.kasp
 
+import arrow.core.raise.either
 import arrow.core.NonEmptyList
 import io.kasp.jdbc.fromQuery
 import io.kasp.jdbc.jdbcDataSource
@@ -7,7 +8,6 @@ import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.Program
 import io.kasp.syntax.Rule
 import io.kotest.assertions.arrow.core.shouldBeLeft
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -127,30 +127,30 @@ internal class KaspErrorSpec : FunSpec({
 
     test("intervals in a rule body are a grounding error") {
         checkAll(200, Arb.int(-5..5), Arb.int(-5..5)) { a, b ->
-            val e = Kasp.solve("p(1). h :- p($a..$b).").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            val e = either { Kasp.solve("p(1). h :- p($a..$b).") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
             e.message shouldStartWith "grounding error: intervals are only allowed in heads and assignments"
         }
     }
 
     test("aggregates in a rule body need a comparison, and cannot be nested") {
-        Kasp.solve("p(1). h :- #count{X : p(X)}.").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+        either { Kasp.solve("p(1). h :- #count{X : p(X)}.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
             .message shouldContain "aggregate without comparison"
         // The parser rejects nested aggregates in text; the grounder rejects them in programs built as syntax trees.
-        Kasp.solve("p(1). h :- #count{X : p(X), #count{Y : p(Y)} > 0} > 0.").shouldBeLeft()
+        either { Kasp.solve("p(1). h :- #count{X : p(X), #count{Y : p(Y)} > 0} > 0.") }.shouldBeLeft()
             .shouldBeInstanceOf<KaspError.ParseError>().message shouldContain "nested aggregates"
-        val rule = Kasp.parse("h :- #count{X : p(X)} > 0.").shouldBeRight().statements.single() as Rule
+        val rule = kasp { Kasp.parse("h :- #count{X : p(X)} > 0.") }.statements.single() as Rule
         val outer = rule.body.single() as AggregateLiteral
         val element = outer.aggregate.elements.single()
         val nested = rule.copy(
             body = listOf(outer.copy(aggregate = outer.aggregate.copy(elements = listOf(element.copy(condition = element.condition + outer))))),
         )
-        Kasp.solve(Program(listOf(nested))).shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+        either { Kasp.solve(Program(listOf(nested))) }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
             .message shouldContain "nested aggregates are not supported"
     }
 
     test("recursion through an aggregate is a grounding error") {
         checkAll(100, Arb.int(0..3)) { bound ->
-            val e = Kasp.solve("q(1). p(X) :- q(X), #count{Y : p(Y)} >= $bound.").shouldBeLeft()
+            val e = either { Kasp.solve("q(1). p(X) :- q(X), #count{Y : p(Y)} >= $bound.") }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.GroundingError>()
             e.detail shouldContain "recursion through aggregate"
             e.detail shouldContain "p/1"
@@ -159,25 +159,26 @@ internal class KaspErrorSpec : FunSpec({
 
     test("weights and levels of weak constraints must be integers") {
         checkAll(200, symbols, Arb.long(-9L..9L)) { s, n ->
-            Kasp.solve("p($s). :~ p(X). [X@$n]").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            either { Kasp.solve("p($s). :~ p(X). [X@$n]") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
                 .detail shouldContain "weight of weak constraint is not an integer"
-            Kasp.solve("p($s). :~ p(X). [$n@X]").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            either { Kasp.solve("p($s). :~ p(X). [$n@X]") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
                 .detail shouldContain "level of weak constraint is not an integer"
-            Kasp.solve("p($n). :~ p(X). [X@$n]").shouldBeRight()
+            kasp { Kasp.solve("p($n). :~ p(X). [X@$n]") }
         }
     }
 
     test("#min and #max can only be compared with integers, #inf and #sup") {
         checkAll(200, Arb.of("#min", "#max"), symbols) { fn, s ->
-            val e = Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < $s.").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            val e = either { Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < $s.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
             e.message shouldBe "grounding error: unsupported comparison of $fn with non-integer $s"
-            Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < #sup.").shouldBeRight()
+            kasp { Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < #sup.") }
         }
     }
 
     test("a term that does not fit the requested type is a conversion error") {
         checkAll(200, symbols) { s ->
-            val e = Kasp.solve("p($s).").shouldBeRight().single().objects<Int>("p").shouldBeLeft()
+            val answer = kasp { Kasp.solve("p($s).").single() }
+            val e = either { answer.objects<Int>("p") }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.ConversionError>()
             e.message shouldBe "cannot convert term $s to Int: incompatible term"
         }
@@ -186,7 +187,7 @@ internal class KaspErrorSpec : FunSpec({
     test("a failing SQL statement is a database error that keeps the driver's exception") {
         val db = jdbcDataSource("jdbc:h2:mem:kasp_errors;DB_CLOSE_DELAY=-1")
         checkAll(50, symbols) { table ->
-            val e = aspModule { fromQuery(db, "SELECT * FROM missing_$table", "p") }.solve().shouldBeLeft()
+            val e = either { aspModule { fromQuery(db, "SELECT * FROM missing_$table", "p") }.solve() }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.DatabaseError>()
             e.cause.shouldBeInstanceOf<SQLException>()
             e.message shouldStartWith "database error: "
@@ -197,7 +198,11 @@ internal class KaspErrorSpec : FunSpec({
     test("APIs that throw use KaspException with the error inside") {
         shouldThrow<KaspException> { term(Any()) }.error.shouldBeInstanceOf<KaspError.MappingError>()
             .message shouldContain "not a basic type"
-        val answer = Kasp.solve("p(1).").shouldBeRight().single()
+        val answer = kasp { Kasp.solve("p(1).") }.single()
         shouldThrow<KaspException> { "p(" in answer }.error.shouldBeInstanceOf<KaspError.ParseError>()
+        shouldThrow<KaspException> { "p(X)" in answer }.error.shouldBeInstanceOf<KaspError.ConversionError>()
+            .message shouldContain "not a single ground atom"
+        shouldThrow<KaspException> { kasp { Kasp.parse("p(") } }.error.shouldBeInstanceOf<KaspError.ParseError>()
+        kasp { Kasp.parse("p.") }.statements.size shouldBe 1
     }
 })

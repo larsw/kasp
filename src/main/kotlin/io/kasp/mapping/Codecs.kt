@@ -50,12 +50,12 @@ private inline fun <T : Any> textual(crossinline parse: (String) -> T): TermCode
 internal object BuiltinCodecs {
     val all: Map<KClass<*>, TermCodec<*>> = mapOf(
         // JASP's rule: toString(), kept as-is when it is a symbolic constant or integer, quoted otherwise.
-        String::class to codec<String>({ Term.fromText(it) }, ::textOf),
-        Int::class to codec<Int>({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt() }),
-        Long::class to codec<Long>({ Term.Num(it) }, ::longOf),
-        Short::class to codec<Short>({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Short.MIN_VALUE..Short.MAX_VALUE }?.toShort() }),
-        Byte::class to codec<Byte>({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Byte.MIN_VALUE..Byte.MAX_VALUE }?.toByte() }),
-        Boolean::class to codec<Boolean>(
+        String::class to codec({ Term.fromText(it) }, ::textOf),
+        Int::class to codec({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt() }),
+        Long::class to codec({ Term.Num(it) }, ::longOf),
+        Short::class to codec({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Short.MIN_VALUE..Short.MAX_VALUE }?.toShort() }),
+        Byte::class to codec({ Term.Num(it.toLong()) }, { t -> longOf(t)?.takeIf { it in Byte.MIN_VALUE..Byte.MAX_VALUE }?.toByte() }),
+        Boolean::class to codec(
             { if (it) Term.TRUE else Term.FALSE },
             { t ->
                 when (textOf(t)) {
@@ -65,13 +65,13 @@ internal object BuiltinCodecs {
                 }
             },
         ),
-        Char::class to codec<Char>({ Term.fromText(it.toString()) }, { t -> textOf(t)?.singleOrNull() }),
-        BigInteger::class to codec<BigInteger>(
+        Char::class to codec({ Term.fromText(it.toString()) }, { t -> textOf(t)?.singleOrNull() }),
+        BigInteger::class to codec(
             { v -> if (v.bitLength() < 64) Term.Num(v.toLong()) else Term.Str(v.toString()) },
             { t -> textOf(t)?.toBigIntegerOrNull() },
         ),
-        Double::class to codec<Double>({ Term.Str(it.toString()) }, { t -> textOf(t)?.toDoubleOrNull() }),
-        Float::class to codec<Float>({ Term.Str(it.toString()) }, { t -> textOf(t)?.toFloatOrNull() }),
+        Double::class to codec({ Term.Str(it.toString()) }, { t -> textOf(t)?.toDoubleOrNull() }),
+        Float::class to codec({ Term.Str(it.toString()) }, { t -> textOf(t)?.toFloatOrNull() }),
         BigDecimal::class to textual(::BigDecimal),
         LocalDate::class to textual(LocalDate::parse),
         LocalDateTime::class to textual(LocalDateTime::parse),
@@ -79,10 +79,10 @@ internal object BuiltinCodecs {
         Instant::class to textual(Instant::parse),
         UUID::class to textual(UUID::fromString),
         // Raw terms map to themselves.
-        Term::class to codec<Term>({ it }, { it }),
-        Term.Num::class to codec<Term.Num>({ it }, { it as? Term.Num }),
-        Term.Sym::class to codec<Term.Sym>({ it }, { it as? Term.Sym }),
-        Term.Str::class to codec<Term.Str>({ it }, { it as? Term.Str }),
+        Term::class to codec({ it }, { it }),
+        Term.Num::class to codec({ it }, { it as? Term.Num }),
+        Term.Sym::class to codec({ it }, { it as? Term.Sym }),
+        Term.Str::class to codec({ it }, { it as? Term.Str }),
     )
 
     /** Enum constants become lower-case symbols (`RED` -> `red`), quoted if not a valid symbol. */

@@ -4,6 +4,7 @@ import io.kasp.jdbc.fromTable
 import io.kasp.jdbc.jdbcDataSource
 import io.kasp.jdbc.toTable
 import io.kasp.syntax.Term
+import arrow.core.raise.either
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.withClue
@@ -114,12 +115,14 @@ internal class JdbcPropertySpec : FunSpec({
         checkAll(150, Arb.list(rows, 0..6)) { input ->
             sql("DELETE FROM Source", "DELETE FROM Target")
             insert("Source", input)
-            val answer = aspModule {
-                fromTable(db, "Source", "src")
-                rules("dst(A,B,C,D,E,F,G) :- src(A,B,C,D,E,F,G).")
-            }.solve().shouldBeRight().single()
-            answer.toTable(db, "dst", "Target").shouldBeRight() shouldBe table("Source").size
-            withClue(answer) { table("Target") shouldBe table("Source") }
+            kasp {
+                val answer = aspModule {
+                    fromTable(db, "Source", "src")
+                    rules("dst(A,B,C,D,E,F,G) :- src(A,B,C,D,E,F,G).")
+                }.solve().single()
+                answer.toTable(db, "dst", "Target") shouldBe table("Source").size
+                withClue(answer) { table("Target") shouldBe table("Source") }
+            }
         }
     }
 
@@ -127,8 +130,8 @@ internal class JdbcPropertySpec : FunSpec({
         checkAll(200, Arb.list(Arb.string(0..8, Codepoint.printableAscii()).filter { it != "null" }, 1..6)) { codes ->
             sql("DELETE FROM Short")
             val facts = codes.joinToString(" ") { "code(${Term.quote(it)})." }
-            val answer = Kasp.solve(facts).shouldBeRight().single()
-            val result = answer.toTable(db, "code", "Short")
+            val answer = kasp { Kasp.solve(facts).single() }
+            val result = either { answer.toTable(db, "code", "Short") }
             if (codes.all { it.length <= 5 }) {
                 result.shouldBeRight() shouldBe codes.toSet().size
                 table("Short") shouldBe codes.map { listOf(it) }.toSet()
@@ -142,8 +145,8 @@ internal class JdbcPropertySpec : FunSpec({
     test("a column list must match the arity of the predicate") {
         checkAll(100, Arb.int(1..4), Arb.int(1..5)) { arity, columns ->
             val args = (1..arity).joinToString(",")
-            val answer = Kasp.solve("p($args).").shouldBeRight().single()
-            val result = answer.toTable(db, "p", "Short", (1..columns).map { "c$it" })
+            val answer = kasp { Kasp.solve("p($args).").single() }
+            val result = either { answer.toTable(db, "p", "Short", (1..columns).map { "c$it" }) }
             if (columns != arity) {
                 result.shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>().message shouldContain "toTable(Short)"
             }
@@ -153,17 +156,17 @@ internal class JdbcPropertySpec : FunSpec({
     test("table and column names that are not SQL identifiers are rejected before reaching the database") {
         val nonIdentifiers = Arb.string(1..10, Codepoint.printableAscii()).filterNot { Regex("[A-Za-z_][A-Za-z0-9_$.]*").matches(it) }
         checkAll(200, nonIdentifiers) { name ->
-            val answer = Kasp.solve("p(1).").shouldBeRight().single()
-            answer.toTable(db, "p", name).shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>().message shouldContain "not a valid SQL identifier"
-            answer.toTable(db, "p", "Short", listOf(name)).shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
-            aspModule { fromTable(db, name, "q") }.solve().shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
+            val answer = kasp { Kasp.solve("p(1).").single() }
+            either { answer.toTable(db, "p", name) }.shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>().message shouldContain "not a valid SQL identifier"
+            either { answer.toTable(db, "p", "Short", listOf(name)) }.shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
+            either { aspModule { fromTable(db, name, "q") }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
         }
     }
 
     test("a predicate used with several arities cannot be written to one table") {
         checkAll(50, Arb.int(1..3), Arb.int(1..3).filter { it != 1 }) { a, b ->
             val atoms = "p(${(1..a).joinToString(",")}). p(${(1..a + b - 1).joinToString(",")})."
-            Kasp.solve(atoms).shouldBeRight().single().toTable(db, "p", "Short").shouldBeLeft()
+            either { Kasp.solve(atoms).single().toTable(db, "p", "Short") }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.DatabaseError>().message shouldContain "several arities"
         }
     }

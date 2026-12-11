@@ -1,8 +1,7 @@
 package io.kasp
 
-import arrow.core.Either
 import arrow.core.raise.Raise
-import arrow.core.raise.either
+import arrow.core.raise.context.raise
 import io.kasp.mapping.ClassMapping
 import io.kasp.mapping.FactWriter
 import io.kasp.mapping.FieldMapping
@@ -13,7 +12,7 @@ import io.kasp.module.SchemaRewriter
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
 import io.kasp.syntax.Term
-import io.kasp.syntax.parse
+import io.kasp.syntax.parseProgram
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.full.isSubclassOf
@@ -127,38 +126,37 @@ public class AspModule(
     // ------------------------------------------------------------------------------------------
 
     /** The program after JASP-specific rewriting (named notation, navigation), for inspection. */
-    public fun program(options: SolveOptions = SolveOptions()): Either<KaspError, Program> = either { buildProgram(options) }
+    context(_: Raise<KaspError>)
+    public fun program(options: SolveOptions = SolveOptions()): Program = buildProgram(options)
 
     /**
      * Builds the facts from the current inputs and returns the answer sets, lazily: the solver
      * searches for the next answer set only when the sequence is advanced.
      */
-    public fun solve(options: SolveOptions = SolveOptions()): Either<KaspError, Sequence<AnswerSet>> = either {
+    context(raise: Raise<KaspError>)
+    public fun solve(options: SolveOptions = SolveOptions()): Sequence<AnswerSet> {
         val program = buildProgram(options)
+        val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { it.produce(raise) }
+        // FactWriter accumulates facts and the identity map of entities across all object inputs.
         val writer = FactWriter(mapper)
-        val facts = LinkedHashSet<Atom>()
-        for (input in inputs) when (input) {
-            is ModuleInput.Objects -> with(writer) { input(input.predicate, input.value, input.type) }
-            is ModuleInput.Source -> facts += input.produce(this)
-        }
-        facts += writer.facts
-        solvePipeline(program, facts, options, ObjectContext(mapper, writer.identity))
+        inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
+        return solvePipeline(program, LinkedHashSet(sourced) + writer.facts, options, ObjectContext(mapper, writer.identity))
     }
 
     /** Objects of [relation] in the first answer set, or `null` if there is none. */
-    public fun <T : Any> first(relation: Relation<T>, options: SolveOptions = SolveOptions()): Either<KaspError, Set<T>?> =
-        either {
-            val answer = solve(options.copy(models = 1)).bind().firstOrNull()
-            answer?.get(relation)?.bind()
-        }
+    context(_: Raise<KaspError>)
+    public fun <T : Any> first(relation: Relation<T>, options: SolveOptions = SolveOptions()): Set<T>? =
+        solve(options.copy(models = 1)).firstOrNull()?.get(relation)
 
-    private fun Raise<KaspError>.buildProgram(options: SolveOptions): Program {
-        val parsed = parse(fragments.joinToString("\n"), constants + options.constants)
+    context(_: Raise<KaspError>)
+    private fun buildProgram(options: SolveOptions): Program {
+        val parsed = parseProgram(fragments.joinToString("\n"), constants + options.constants)
         val (schemas, roots) = collectSchemas()
-        return with(SchemaRewriter(schemas, roots, mapper)) { rewrite(parsed) }
+        return SchemaRewriter(schemas, roots, mapper).rewrite(parsed)
     }
 
-    private fun Raise<KaspError>.collectSchemas(): Pair<Map<String, PredicateSchema>, Map<String, String>> {
+    context(raise: Raise<KaspError>)
+    private fun collectSchemas(): Pair<Map<String, PredicateSchema>, Map<String, String>> {
         val schemas = LinkedHashMap<String, PredicateSchema>()
         val roots = LinkedHashMap<String, String>()
         val visited = HashSet<KClass<*>>()
@@ -177,7 +175,7 @@ public class AspModule(
             roots.putIfAbsent(predicate, predicate)
             if (!visited.add(m.kClass)) return
             fun entity(cls: KClass<*>) {
-                val target = with(mapper) { mapping(cls, emptySet()) }
+                val target = mapper.mapping(cls)
                 registerClass(target.predicate, target)
             }
             fun shape(s: ValueShape?) {
@@ -210,7 +208,7 @@ public class AspModule(
                 cls.isSubclassOf(Iterable::class) || cls.java.isArray ->
                     type.arguments.getOrNull(0)?.type?.let { registerType(predicate, it) }
                 mapper.isBasic(cls) -> register(predicate, PredicateSchema(listOf("value"), emptySet(), null))
-                else -> registerClass(predicate, with(mapper) { mapping(cls, emptySet()) })
+                else -> registerClass(predicate, mapper.mapping(cls))
             }
         }
 
@@ -221,7 +219,7 @@ public class AspModule(
                 input.alias?.let { roots[it] = input.predicate }
             }
             is ModuleInput.Source -> if (input.predicate != null) {
-                input.columns(this)?.let { register(input.predicate, PredicateSchema(it, emptySet(), null)) }
+                input.columns(raise)?.let { register(input.predicate, PredicateSchema(it, emptySet(), null)) }
             }
         }
         for (r in outputs) registerType(r.predicate, r.type)
@@ -229,10 +227,11 @@ public class AspModule(
         return schemas to roots
     }
 
-    private fun Raise<KaspError>.columnsOf(type: KType, prefix: String): List<String> {
+    context(raise: Raise<KaspError>)
+    private fun columnsOf(type: KType, prefix: String): List<String> {
         val cls = type.classifier as? KClass<*> ?: return listOf(prefix)
         if (mapper.isBasic(cls)) return listOf(prefix)
-        return with(mapper) { shapeOf(type) }.columns(prefix)
+        return mapper.shapeOf(type).columns(prefix)
     }
 
     override fun toString(): String = "AspModule($name)"

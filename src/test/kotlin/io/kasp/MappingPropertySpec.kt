@@ -1,5 +1,6 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspId
 import io.kasp.mapping.AspPredicate
@@ -111,7 +112,7 @@ private fun <T : Any> codec(cls: KClass<T>): TermCodec<T> = BuiltinCodecs.all.ge
 /** Encodes, renders, parses and decodes: the path a value takes into a program text and back. */
 private fun <T : Any> KClass<T>.roundTrip(value: T): T? {
     val c = codec(this)
-    return c.decode(parseTerm(c.encode(value).toString()).shouldBeRight())
+    return c.decode(kasp { parseTerm(c.encode(value).toString()) })
 }
 
 internal class MappingPropertySpec : FunSpec({
@@ -137,16 +138,14 @@ internal class MappingPropertySpec : FunSpec({
 
     test("map inputs become one fact per entry and read back as the same entries") {
         checkAll(200, Arb.map(strings, Arb.int(), 0, 6)) { input ->
-            val answer = aspModule { input("m", input) }.solve().shouldBeRight().single()
-            answer.objects<KeyValue>("m").shouldBeRight() shouldBe input.map { KeyValue(it.key, it.value) }.toSet()
+            kasp { aspModule { input("m", input) }.solve().single().objects<KeyValue>("m") } shouldBe input.map { KeyValue(it.key, it.value) }.toSet()
         }
     }
 
     test("array inputs become one fact per element") {
         // Dept is an entity: distinct objects need distinct keys.
         checkAll(200, Arb.list(depts, 0..6).map { l -> l.distinctBy { it.code } }) { input ->
-            val answer = aspModule { input("d", input.toTypedArray()) }.solve().shouldBeRight().single()
-            answer.objects<Dept>("d").shouldBeRight() shouldBe input.toSet()
+            kasp { aspModule { input("d", input.toTypedArray()) }.solve().single().objects<Dept>("d") } shouldBe input.toSet()
         }
     }
 
@@ -154,10 +153,9 @@ internal class MappingPropertySpec : FunSpec({
         checkAll(200, staffLists) { staff ->
             // Facts written by one module, then solved again as plain text: no identity map is available,
             // so every reference has to be resolved from the facts of the referenced entity.
-            val facts = aspModule { input("staff", staff) }.solve().shouldBeRight().single().atoms.joinToString("\n") { "$it." }
+            val facts = kasp { aspModule { input("staff", staff) }.solve().single() }.atoms.joinToString("\n") { "$it." }
             withClue(facts) {
-                val answer = Kasp.solve(facts).shouldBeRight().single()
-                answer.objects<Staff>("staff").shouldBeRight() shouldBe staff.toSet()
+                kasp { Kasp.solve(facts).single().objects<Staff>("staff") } shouldBe staff.toSet()
             }
         }
     }
@@ -172,11 +170,13 @@ internal class MappingPropertySpec : FunSpec({
             maxId: Long,
             addInputs: AspModule.(List<T>) -> Unit,
         ) = checkAll(150, inputs, Arb.int(1..5)) { given, n ->
-            val result = aspModule {
-                addInputs(given)
-                output(relation)
-                rules((1..n).joinToString(" ") { "${relation.predicate}(label: \"gen#$it\")." })
-            }.solve().shouldBeRight().single().list(relation)
+            val result = either {
+                aspModule {
+                    addInputs(given)
+                    output(relation)
+                    rules((1..n).joinToString(" ") { "${relation.predicate}(label: \"gen#$it\")." })
+                }.solve().single().list(relation)
+            }
             val largest = given.mapNotNull { (id(it) as? Number)?.toLong() }.maxOrNull() ?: 0L
             withClue("input ids ${given.map(id)}, $n to generate") {
                 if (largest + n > maxId) {
@@ -210,8 +210,7 @@ internal class MappingPropertySpec : FunSpec({
 
     test("cyclic references in facts are reported instead of looping") {
         checkAll(100, Arb.int(), Arb.int()) { a, b ->
-            val answer = Kasp.solve("cyc_a($a,$b). cyc_b($b,$a).").shouldBeRight().single()
-            answer.objects<CycA>("cyc_a").shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>().detail shouldContain "cyclic"
+            either { Kasp.solve("cyc_a($a,$b). cyc_b($b,$a).").single().objects<CycA>("cyc_a") }.shouldBeLeft().shouldBeInstanceOf<KaspError.MappingError>().detail shouldContain "cyclic"
         }
     }
 })

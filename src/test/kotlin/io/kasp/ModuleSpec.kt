@@ -1,10 +1,9 @@
 package io.kasp
 
-import arrow.core.getOrElse
+import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspId
 import io.kotest.assertions.arrow.core.shouldBeLeft
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -44,14 +43,16 @@ internal class Graph {
     }
 
     /** A 3-coloring, or `null` if there is none (JASP's `if_no_answerset { res = null; }`). */
-    fun compute3Coloring(): Set<Colored>? = aspModule {
-        input("arc", arcs)
-        input("node", nodes)
-        +"""
-            col(X,red) | col(X,green) | col(X,blue) :- node(X).
-            :- col(X,C), col(Y,C), arc(X,Y).
-        """
-    }.first(relation<Colored>("col")).getOrElse { throw KaspException(it) }
+    fun compute3Coloring(): Set<Colored>? = kasp {
+        aspModule {
+            input("arc", arcs)
+            input("node", nodes)
+            +"""
+                col(X,red) | col(X,green) | col(X,blue) :- node(X).
+                :- col(X,C), col(Y,C), arc(X,Y).
+            """
+        }.first(relation<Colored>("col"))
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -181,10 +182,10 @@ internal fun computeTeam(
         :- prefByFairness(Em1,Em2,Sh,Sk), assign(_,Em2,Sh,Sk),
            not assign(employee: Em1, shift: Sh, skill: Sk).
     """
-    teambuilding.solve(SolveOptions(models = 1)).getOrElse { throw KaspException(it) }
-        .forEachAnswerSet(ifNone = { throw NoAllocationFound() }) { answer ->
-            teams = answer[assign].getOrElse { throw KaspException(it) }
-        }
+    kasp {
+        teambuilding.solve(SolveOptions(models = 1))
+            .forEachAnswerSet(ifNone = { throw NoAllocationFound() }) { answer -> teams = answer[assign] }
+    }
     return teams
 }
 
@@ -217,7 +218,7 @@ internal class ModuleSpec : FunSpec({
                 +"col(X,red) | col(X,green) | col(X,blue) :- node(X). :- col(X,C), col(Y,C), arc(X,Y)."
             }
             val col = module.output<Colored>("col")
-            val colorings = module.solve().shouldBeRight().map { it[col].shouldBeRight() }.toList()
+            val colorings = kasp { module.solve().map { it[col] }.toList() }
             colorings shouldHaveSize 6
             colorings.toSet() shouldHaveSize 6
         }
@@ -237,7 +238,7 @@ internal class ModuleSpec : FunSpec({
                 m1 += ":- inTeam(X,G), inTeam(Y,G), X != Y."
             }
             val inTeam = m1.output<Membership>("inTeam")
-            return m1.solve().shouldBeRight().map { it[inTeam].shouldBeRight() }.toList()
+            return kasp { m1.solve().map { it[inTeam] }.toList() }
         }
 
         test("increments accumulate rules; solving happens on demand") {
@@ -250,9 +251,9 @@ internal class ModuleSpec : FunSpec({
         test("inputs are mapped when the module is executed, not when declared") {
             val names = mutableListOf("x")
             val module = aspModule { input("n", names); +"count(C) :- C = #count{N : n(N)}." }
-            module.solve().shouldBeRight().single().contains("count(1)") shouldBe true
+            kasp { module.solve().single() }.contains("count(1)") shouldBe true
             names += "y"
-            module.solve().shouldBeRight().single().contains("count(2)") shouldBe true
+            kasp { module.solve().single() }.contains("count(2)") shouldBe true
         }
     }
 
@@ -260,9 +261,9 @@ internal class ModuleSpec : FunSpec({
         test("\${expr} becomes Kotlin string templates") {
             val dyn = aspModule("dyn")
             for (i in 1..10) dyn += "a(${i},${i + 1})."
-            val atoms = dyn.solve().shouldBeRight().single().atoms("a")
+            val atoms = kasp { dyn.solve().single() }.atoms("a")
             atoms shouldHaveSize 10
-            ("a(10,11)" in dyn.solve().shouldBeRight().single()) shouldBe true
+            ("a(10,11)" in kasp { dyn.solve().single() }) shouldBe true
         }
 
         test("term() renders host values safely, and constants can be set") {
@@ -271,10 +272,10 @@ internal class ModuleSpec : FunSpec({
                 constant("limit", 3)
                 +"""lives(${term(city)}). n(1..limit)."""
             }
-            val answer = module.solve().shouldBeRight().single()
+            val answer = kasp { module.solve().single() }
             ("lives(\"New York\")" in answer) shouldBe true
             answer.atoms("n") shouldHaveSize 3
-            module.solve(SolveOptions(constants = mapOf("limit" to term(5)))).shouldBeRight().single().atoms("n") shouldHaveSize 5
+            kasp { module.solve(SolveOptions(constants = mapOf("limit" to term(5)))).single() }.atoms("n") shouldHaveSize 5
         }
     }
 
@@ -284,7 +285,7 @@ internal class ModuleSpec : FunSpec({
                 input("person", listOf(Human("ann", Gender.F, 205), Human("bob", Gender.M, 190)))
                 +"veryTall(X) :- person(name: X, height: H), H > 200."
             }
-            module.solve().shouldBeRight().single().atoms("veryTall").map { it.toString() } shouldBe listOf("veryTall(ann)")
+            kasp { module.solve().single() }.atoms("veryTall").map { it.toString() } shouldBe listOf("veryTall(ann)")
         }
 
         test("declared schemas enable named notation for plain predicates") {
@@ -292,11 +293,11 @@ internal class ModuleSpec : FunSpec({
                 schema("edge", "from", "to")
                 +"edge(1,2). edge(2,3). start(X) :- edge(from: X)."
             }
-            module.solve().shouldBeRight().single().atoms("start") shouldHaveSize 2
+            kasp { module.solve().single() }.atoms("start") shouldHaveSize 2
         }
 
         test("named notation needs a schema") {
-            aspModule { +"p(X) :- q(name: X)." }.solve().shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownSchema>()
+            either { aspModule { +"p(X) :- q(name: X)." }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownSchema>()
         }
 
         test("the rewritten program can be inspected") {
@@ -304,7 +305,7 @@ internal class ModuleSpec : FunSpec({
                 input("person", listOf(Human("ann", Gender.F)))
                 +"tall(X) :- person(name: X, height: H), H > 200."
             }
-            module.program().shouldBeRight().toString() shouldBe "tall(X) :- person(X,_,H), H>200."
+            kasp { module.program() }.toString() shouldBe "tall(X) :- person(X,_,H), H>200."
         }
     }
 
@@ -329,17 +330,17 @@ internal class ModuleSpec : FunSpec({
                     country(C) :- [b.flights.passengers.passport.country](_, C).
                 """
             }
-            val answer = module.solve().shouldBeRight().single()
+            val answer = kasp { module.solve().single() }
             answer.atoms("p").map { it.toString() }.toSet() shouldBe setOf("p(\"N1\")", "p(\"I7\")")
             answer.atoms("italian").map { it.toString() } shouldBe listOf("italian(bruno)")
             answer.atoms("country").map { it.toString() }.toSet() shouldBe setOf("country(no)", "country(it)")
         }
 
         test("navigation paths are validated") {
-            aspModule { input("company", b, alias = "b"); +"p(N) :- [b.planes](_, N)." }
-                .solve().shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>().column shouldBe "planes"
-            aspModule { input("company", b, alias = "b"); +"p(N) :- [b.flights](N)." }
-                .solve().shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
+            either { aspModule { input("company", b, alias = "b"); +"p(N) :- [b.planes](_, N)." }.solve() }
+                .shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>().column shouldBe "planes"
+            either { aspModule { input("company", b, alias = "b"); +"p(N) :- [b.flights](N)." }.solve() }
+                .shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
         }
     }
 
@@ -395,16 +396,16 @@ internal class ModuleSpec : FunSpec({
 
     context("errors") {
         test("parse errors carry positions") {
-            val error = aspModule { +"p(X :- q(X)." }.solve().shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()
+            val error = either { aspModule { +"p(X :- q(X)." }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()
             error.line shouldBe 1
         }
 
         test("unsafe rules are rejected") {
-            aspModule { +"p(X) :- not q(X)." }.solve().shouldBeLeft().shouldBeInstanceOf<KaspError.UnsafeRule>()
+            either { aspModule { +"p(X) :- not q(X)." }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.UnsafeRule>()
         }
 
         test("an incoherent program has no answer sets") {
-            aspModule { +"a :- not a." }.solve().shouldBeRight().toList().shouldBeEmpty()
+            kasp { aspModule { +"a :- not a." }.solve().toList() }.shouldBeEmpty()
         }
     }
 })

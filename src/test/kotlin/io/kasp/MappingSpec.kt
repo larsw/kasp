@@ -1,5 +1,6 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kasp.mapping.AspAssociation
 import io.kasp.mapping.AspColumn
 import io.kasp.mapping.AspId
@@ -9,7 +10,6 @@ import io.kasp.mapping.Mapper
 import io.kasp.mapping.TermCodec
 import io.kasp.syntax.Term
 import io.kotest.assertions.arrow.core.shouldBeLeft
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
@@ -49,7 +49,7 @@ internal class Money(val cents: Long)
 internal class MappingSpec : FunSpec({
 
     fun facts(block: AspModule.() -> Unit): Set<String> =
-        aspModule(block = block).solve().shouldBeRight().single().atoms.map { it.toString() }.toSet()
+        kasp { aspModule(block = block).solve().single() }.atoms.map { it.toString() }.toSet()
 
     test("basic values become terms following JASP's toString rule") {
         facts {
@@ -69,11 +69,11 @@ internal class MappingSpec : FunSpec({
 
     test("facts round-trip to objects") {
         val people = setOf(Person("ann", 31, Address("Oslo", 150), Colour.RED), Person("bob", 40, Address("Rome", 100)))
-        val answer = aspModule {
+        val module = aspModule {
             input("person", people)
             rules("copy(N,A,C,Z,F) :- person(N,A,C,Z,F).")
-        }.solve().shouldBeRight().single()
-        answer.objects<Person>("copy").shouldBeRight() shouldBe people
+        }
+        kasp { module.solve().single().objects<Person>("copy") } shouldBe people
     }
 
     test("dates and custom codecs") {
@@ -88,28 +88,26 @@ internal class MappingSpec : FunSpec({
             input("price", listOf(Money(250)))
             rules("""late(N) :- event(N, D), D > "2026-06-01". total(S) :- S = #sum{C : price(C)}.""")
         }
-        val answer = module.solve().shouldBeRight().single()
+        val answer = kasp { module.solve().single() }
         ("late(launch)" in answer) shouldBe true
-        answer.list(relation<Money>("price")).shouldBeRight().single().cents shouldBe 250
+        kasp { answer.list(relation<Money>("price")) }.single().cents shouldBe 250
     }
 
     test("conversion errors are reported") {
-        val answer = Kasp.solve("p(a).").shouldBeRight().single()
-        answer.objects<Int>("p").shouldBeLeft().shouldBeInstanceOf<KaspError.ConversionError>()
+        either { Kasp.solve("p(a).").single().objects<Int>("p") }.shouldBeLeft().shouldBeInstanceOf<KaspError.ConversionError>()
     }
 
     test("reading with the wrong arity is reported") {
-        val answer = Kasp.solve("p(1,2).").shouldBeRight().single()
-        answer.objects<Int>("p").shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
+        either { Kasp.solve("p(1,2).").single().objects<Int>("p") }.shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>()
     }
 
     test("recursive types are rejected (JASP-core)") {
-        aspModule { input("tree", listOf(Tree("a", null))) }.solve().shouldBeLeft()
+        either { aspModule { input("tree", listOf(Tree("a", null))) }.solve() }.shouldBeLeft()
             .shouldBeInstanceOf<KaspError.MappingError>().detail shouldContain "recursive"
     }
 
     test("collection fields need an association") {
-        aspModule { input("bag", listOf(Bag(listOf("x")))) }.solve().shouldBeLeft()
+        either { aspModule { input("bag", listOf(Bag(listOf("x")))) }.solve() }.shouldBeLeft()
             .shouldBeInstanceOf<KaspError.MappingError>().detail shouldContain "@AspAssociation"
     }
 
@@ -125,13 +123,13 @@ internal class MappingSpec : FunSpec({
                 copy(T, L) :- team(T, L).
             """)
         }
-        val answer = module.solve().shouldBeRight().single()
+        val answer = kasp { module.solve().single() }
         answer.atoms.map { it.toString() } shouldContainExactlyInAnyOrder listOf(
             "team(core,1)", "emp(1,\"Ann\")", "emp(2,\"Bob\")", "member(core,1)", "member(core,2)",
             "lead(\"Ann\")", "size(core,2)", "copy(core,1)",
         )
         // References resolve to the very objects given as input; associations are rebuilt.
-        val copy = answer.objects<Team>("copy").shouldBeRight().single()
+        val copy = kasp { answer.objects<Team>("copy") }.single()
         copy.lead shouldBeSameInstanceAs a
         copy.members shouldBe setOf(a, b)
     }
@@ -142,14 +140,14 @@ internal class MappingSpec : FunSpec({
             input("person", people)
             rules("adult(N) :- person(name: N, age: A), A >= 18. inOslo(N) :- person(name: N, address.city: \"Oslo\").")
         }
-        val answer = module.solve().shouldBeRight().single()
+        val answer = kasp { module.solve().single() }
         answer.atoms("adult").map { it.toString() } shouldBe listOf("adult(ann)")
         answer.atoms("inOslo").size shouldBe 2
 
-        aspModule { input("person", people); rules("x(N) :- person(name: N, height: H).") }
-            .solve().shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>().column shouldBe "height"
-        aspModule { input("person", people); rules("x(N) :- person(N, A).") }
-            .solve().shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>().expected shouldBe 5
+        either { aspModule { input("person", people); rules("x(N) :- person(name: N, height: H).") }.solve() }
+            .shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>().column shouldBe "height"
+        either { aspModule { input("person", people); rules("x(N) :- person(N, A).") }.solve() }
+            .shouldBeLeft().shouldBeInstanceOf<KaspError.ArityMismatch>().expected shouldBe 5
     }
 
     test("generated identifiers for entities created by rules") {
@@ -157,7 +155,7 @@ internal class MappingSpec : FunSpec({
             output<Emp>("emp")
             rules("emp(fullName: \"Zed\"). emp(fullName: \"Yan\").")
         }
-        val emps = module.solve().shouldBeRight().single().objects<Emp>("emp").shouldBeRight()
+        val emps = kasp { module.solve().single().objects<Emp>("emp") }
         emps.map { it.name }.toSet() shouldBe setOf("Zed", "Yan")
         emps.map { it.id }.toSet() shouldBe setOf(1, 2)
     }
@@ -167,18 +165,18 @@ internal class MappingSpec : FunSpec({
         val addresses = Arb.bind(strings, Arb.int(), ::Address)
         val people = Arb.bind(strings, Arb.int(), addresses, Arb.enum<Colour>().orNull()) { n, a, ad, c -> Person(n, a, ad, c) }
         checkAll(300, Arb.set(people, 0..5)) { input ->
-            val answer = aspModule {
+            val module = aspModule {
                 input("person", input)
                 rules("copy(N,A,C,Z,F) :- person(N,A,C,Z,F).")
-            }.solve().shouldBeRight().single()
-            answer.objects<Person>("copy").shouldBeRight() shouldBe input
+            }
+            kasp { module.solve().single().objects<Person>("copy") } shouldBe input
         }
     }
 
     test("term() renders any string so that it parses back to the same term") {
         checkAll(1000, Arb.string(0..12, Codepoint.printableAscii())) { s ->
             val t = term(s)
-            parseTerm(t.toString()).shouldBeRight() shouldBe t
+            kasp { parseTerm(t.toString()) } shouldBe t
         }
     }
 })

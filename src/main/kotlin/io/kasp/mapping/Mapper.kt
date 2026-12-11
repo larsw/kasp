@@ -1,11 +1,13 @@
 package io.kasp.mapping
 
-import arrow.core.Either
 import arrow.core.raise.Raise
-import arrow.core.raise.either
+import arrow.core.raise.context.ensureNotNull
+import arrow.core.raise.context.raise
+import arrow.core.raise.recover
 import io.kasp.KaspError
 import io.kasp.syntax.Term
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.reflect.KCallable
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
@@ -68,11 +70,12 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
     internal fun isBasic(kClass: KClass<*>): Boolean = codecFor(kClass) != null
 
     /** Encodes a basic value (or `null`) as a term. */
-    public fun encode(value: Any?): Either<KaspError, Term> = either {
-        if (value == null) return@either NULL_TERM
-        val codec = codecFor(value::class)
-            ?: raise(KaspError.MappingError(value::class.qualifiedName ?: "?", "not a basic type"))
-        codec.encode(value)
+    context(_: Raise<KaspError>)
+    public fun encode(value: Any?): Term = when (value) {
+        null -> NULL_TERM
+        else -> ensureNotNull(codecFor(value::class)) {
+            KaspError.MappingError(value::class.qualifiedName ?: "?", "not a basic type")
+        }.encode(value)
     }
 
     /** The predicate name a class maps to by default (`::@` in JASP). */
@@ -83,23 +86,19 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
     // Class mappings
     // ------------------------------------------------------------------------------------------
 
-    internal fun mappingOf(kClass: KClass<*>): Either<KaspError, ClassMapping> = either { mapping(kClass, emptySet()) }
+    context(_: Raise<KaspError>)
+    internal fun mapping(kClass: KClass<*>, visiting: Set<KClass<*>> = emptySet()): ClassMapping =
+        mappings[kClass] ?: buildMapping(kClass, visiting).also { mappings[kClass] = it }
 
-    internal fun Raise<KaspError>.mapping(kClass: KClass<*>, visiting: Set<KClass<*>>): ClassMapping {
-        mappings[kClass]?.let { return it }
-        val result = buildMapping(kClass, visiting)
-        mappings[kClass] = result
-        return result
-    }
-
-    private fun Raise<KaspError>.buildMapping(kClass: KClass<*>, visiting: Set<KClass<*>>): ClassMapping {
+    context(_: Raise<KaspError>)
+    private fun buildMapping(kClass: KClass<*>, visiting: Set<KClass<*>>): ClassMapping {
         val typeName = kClass.qualifiedName ?: kClass.toString()
         fun fail(detail: String): Nothing = raise(KaspError.MappingError(typeName, detail))
 
         if (kClass in visiting) fail("recursive type definitions are not supported (cycle through embedded values)")
         if (isBasic(kClass)) fail("basic types have no class mapping")
         val ctor = kClass.primaryConstructor ?: fail("a primary constructor is required")
-        runCatching { ctor.isAccessible = true }
+        ctor.makeAccessible()
         val properties = kClass.memberProperties.associateBy { it.name }
         val entity = ctor.parameters.any { p -> annotationsOf(p, properties[p.name]).isId() }
 
@@ -118,7 +117,7 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
                 continue
             }
             if (prop == null) fail("constructor parameter '$name' is not a property")
-            runCatching { prop.isAccessible = true }
+            prop.makeAccessible()
             val column = anns.columnName() ?: name
             val isId = anns.isId()
             val type = p.type
@@ -175,7 +174,8 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
         )
     }
 
-    private fun Raise<KaspError>.association(
+    context(_: Raise<KaspError>)
+    private fun association(
         owner: KClass<*>,
         ownerPredicate: String,
         p: KParameter,
@@ -209,9 +209,9 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
     }
 
     /** How a (non-collection) value of [type] is represented as a sequence of terms. */
-    internal fun Raise<KaspError>.shapeOf(type: KType, visiting: Set<KClass<*>> = emptySet()): ValueShape {
-        val cls = type.classifier as? KClass<*>
-            ?: raise(KaspError.MappingError(type.toString(), "unsupported type"))
+    context(_: Raise<KaspError>)
+    internal fun shapeOf(type: KType, visiting: Set<KClass<*>> = emptySet()): ValueShape {
+        val cls = ensureNotNull(type.classifier as? KClass<*>) { KaspError.MappingError(type.toString(), "unsupported type") }
         codecFor(cls)?.let { return ValueShape.Basic(it, type.isMarkedNullable, cls) }
         keyColumnsOf(cls)?.let { return ValueShape.Entity(cls, it, predicateOf(cls)) }
         if (cls.isSubclassOf(Collection::class) || cls.isSubclassOf(Map::class)) {
@@ -225,23 +225,21 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
     /** Key column names of an entity class, or null if the class is not an entity. */
     internal fun keyColumnsOf(kClass: KClass<*>): List<String>? {
         if (isBasic(kClass) || kClass.isSubclassOf(Collection::class) || kClass.isSubclassOf(Map::class)) return null
-        keyCache[kClass]?.let { return it.ifEmpty { null } }
-        val ctor = kClass.primaryConstructor ?: return null
-        val properties = kClass.memberProperties.associateBy { it.name }
-        val key = ArrayList<String>()
-        for (p in ctor.parameters) {
-            val anns = annotationsOf(p, properties[p.name])
-            if (!anns.isId()) continue
-            val cls = p.type.classifier as? KClass<*> ?: continue
-            val column = anns.columnName() ?: p.name!!
-            if (isBasic(cls)) {
-                key += column
-            } else {
-                val sub = either { mapping(cls, setOf(kClass)) }.getOrNull() ?: continue
-                key += sub.columns.map { "$column.$it" }
+        val key = keyCache.getOrPut(kClass) {
+            val ctor = kClass.primaryConstructor ?: return null
+            val properties = kClass.memberProperties.associateBy { it.name }
+            ctor.parameters.flatMap { p ->
+                val anns = annotationsOf(p, properties[p.name])
+                val cls = p.type.classifier as? KClass<*>
+                val column = anns.columnName() ?: p.name!!
+                when {
+                    !anns.isId() || cls == null -> emptyList()
+                    isBasic(cls) -> listOf(column)
+                    // A key that cannot be mapped is not a key; the mapping of kClass reports why.
+                    else -> recover<KaspError, List<String>>({ mapping(cls, setOf(kClass)).columns.map { "$column.$it" } }) { emptyList() }
+                }
             }
         }
-        keyCache[kClass] = key
         return key.ifEmpty { null }
     }
 
@@ -359,5 +357,17 @@ internal sealed interface ValueShape {
     class Embedded(val mapping: ClassMapping) : ValueShape {
         override val size: Int get() = mapping.arity
         override fun columns(prefix: String): List<String> = mapping.columns
+    }
+}
+
+/**
+ * Makes a constructor or property accessible for reflection when the platform allows it; where
+ * it does not, using the member later reports the problem as a mapping error.
+ */
+private fun KCallable<*>.makeAccessible() {
+    try {
+        isAccessible = true
+    } catch (_: RuntimeException) {
+        // Inaccessible: reported when the member is used.
     }
 }

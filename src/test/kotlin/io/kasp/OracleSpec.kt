@@ -1,6 +1,5 @@
 package io.kasp
 
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
@@ -62,7 +61,7 @@ internal class OracleSpec : FunSpec({
         // Auxiliary atoms (`__...`) introduced by rewriting are hidden in the original, not in the re-parsed text.
         fun visible(answers: Set<String>) = answers.map { a -> a.split(" ").filterNot { it.startsWith("__") }.joinToString(" ") }.toSet()
         checkAll(150, larger) { p ->
-            val ground = Kasp.ground(p.text).shouldBeRight()
+            val ground = kasp { Kasp.ground(p.text) }
             withClue(p.text + "\n---\n" + ground) { visible(answers(ground)) shouldBe answers(p.text) }
         }
     }

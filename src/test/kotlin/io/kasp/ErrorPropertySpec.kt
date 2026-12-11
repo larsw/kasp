@@ -1,5 +1,6 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.withClue
@@ -55,7 +56,7 @@ internal class ErrorPropertySpec : FunSpec({
 
     test("the parser never throws: bad input is a ParseError located inside the text") {
         checkAll(3000, sourceTexts) { text ->
-            Kasp.parse(text).onLeft { e ->
+            either { Kasp.parse(text) }.onLeft { e ->
                 withClue("$text\n$e") {
                     val p = e.shouldBeInstanceOf<KaspError.ParseError>()
                     val lines = text.split('\n')
@@ -70,7 +71,7 @@ internal class ErrorPropertySpec : FunSpec({
 
     test("a rule is safe exactly when its positive body binds every variable") {
         checkAll(1000, safetyCases) { case ->
-            val result = Kasp.solve("p(c,c). ${case.text}")
+            val result = either { Kasp.solve("p(c,c). ${case.text}") }
             withClue(case.text) {
                 if (case.unbound.isEmpty()) {
                     result.shouldBeRight()
@@ -89,7 +90,7 @@ internal class ErrorPropertySpec : FunSpec({
 
     test("all unsafe rules of a program are reported together, in order") {
         checkAll(300, Arb.list(safetyCases, 1..5)) { cases ->
-            val result = Kasp.solve(cases.joinToString("\n") { it.text })
+            val result = either { Kasp.solve(cases.joinToString("\n") { it.text }) }
             val unsafe = cases.filter { it.unbound.isNotEmpty() }
             withClue(cases.joinToString("\n") { it.text }) {
                 when (unsafe.size) {
@@ -108,7 +109,7 @@ internal class ErrorPropertySpec : FunSpec({
 
     test("named notation on an undeclared predicate reports the missing schema") {
         checkAll(200, Arb.of("p", "q", "edge", "rome"), Arb.of("x", "name", "a1")) { predicate, column ->
-            val e = Kasp.solve("h :- $predicate($column: 1).").shouldBeLeft()
+            val e = either { Kasp.solve("h :- $predicate($column: 1).") }.shouldBeLeft()
             withClue(e) { e.message shouldContain predicate }
         }
     }
@@ -120,7 +121,7 @@ internal class ErrorPropertySpec : FunSpec({
                 schema("p", *columns.toTypedArray())
                 rules("h :- p($column: 1).")
             }
-            val e = module.solve().shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>()
+            val e = either { module.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownColumn>()
             e.message shouldBe "predicate 'p' has no column '$column' (columns: ${columns.joinToString()})"
         }
     }

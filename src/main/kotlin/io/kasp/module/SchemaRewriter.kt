@@ -1,8 +1,11 @@
 package io.kasp.module
 
-import arrow.core.NonEmptyList
 import arrow.core.raise.Raise
+import arrow.core.raise.context.ensure
+import arrow.core.raise.context.raise
+import arrow.core.raise.forEachAccumulating
 import io.kasp.KaspError
+import io.kasp.plus
 import io.kasp.ground.AUX_PREFIX
 import io.kasp.mapping.ClassMapping
 import io.kasp.mapping.CollectionKind
@@ -52,14 +55,16 @@ internal class SchemaRewriter(
     private val auxiliary = ArrayList<Statement>()
     private val navigations = HashMap<List<String>, Atom>()
 
-    fun Raise<KaspError>.rewrite(program: Program): Program {
+    context(_: Raise<KaspError>)
+    fun rewrite(program: Program): Program {
         val rewritten = program.statements.map { statement(it) }
         val result = Program(rewritten + auxiliary)
         validateArities(result)
         return result
     }
 
-    private fun Raise<KaspError>.statement(st: Statement): Statement {
+    context(_: Raise<KaspError>)
+    private fun statement(st: Statement): Statement {
         var fresh = 0
         val anonymous = { Term.Var("_n${++fresh}") }
         val inBody = { a: Atom -> atom(a, head = false, anonymous) }
@@ -79,7 +84,8 @@ internal class SchemaRewriter(
         }
     }
 
-    private fun Raise<KaspError>.atom(a: Atom, head: Boolean, anonymous: () -> Term): Atom = when {
+    context(_: Raise<KaspError>)
+    private fun atom(a: Atom, head: Boolean, anonymous: () -> Term): Atom = when {
         a.isNavigation -> {
             if (head) raise(KaspError.MappingError(a.toString(), "navigation atoms cannot occur in rule heads"))
             navigation(a)
@@ -88,7 +94,8 @@ internal class SchemaRewriter(
         else -> a
     }
 
-    private fun Raise<KaspError>.named(a: Atom, head: Boolean, anonymous: () -> Term): Atom {
+    context(_: Raise<KaspError>)
+    private fun named(a: Atom, head: Boolean, anonymous: () -> Term): Atom {
         val schema = schemas[a.predicate] ?: raise(KaspError.UnknownSchema(a.predicate))
         val args = arrayOfNulls<Term>(schema.arity)
         a.names!!.forEachIndexed { i, name ->
@@ -114,7 +121,8 @@ internal class SchemaRewriter(
     // Navigation of associations: [root.p1.p2...](args)
     // ------------------------------------------------------------------------------------------
 
-    private fun Raise<KaspError>.navigation(a: Atom): Atom {
+    context(_: Raise<KaspError>)
+    private fun navigation(a: Atom): Atom {
         val path = a.path!!
         val aux = navigations.getOrPut(path) { defineNavigation(path) }
         if (aux.args.size != a.args.size) {
@@ -123,7 +131,8 @@ internal class SchemaRewriter(
         return Atom(aux.predicate, a.args)
     }
 
-    private fun Raise<KaspError>.defineNavigation(path: List<String>): Atom {
+    context(_: Raise<KaspError>)
+    private fun defineNavigation(path: List<String>): Atom {
         val pathText = "[${path.joinToString(".")}]"
         fun fail(detail: String): Nothing = raise(KaspError.MappingError(pathText, detail))
 
@@ -165,7 +174,7 @@ internal class SchemaRewriter(
                     body += AtomLiteral(Atom(assoc.predicate, currentKey + elementVars))
                     val element = assoc.element
                     if (assoc.kind != CollectionKind.MAP && element is ValueShape.Entity) {
-                        val target = with(mapper) { mapping(element.kClass, emptySet()) }
+                        val target = mapper.mapping(element.kClass)
                         current = target
                         currentPredicate = target.predicate
                         currentKey = elementVars
@@ -177,7 +186,7 @@ internal class SchemaRewriter(
                 }
                 is FieldMapping.Reference -> {
                     val args = ownerArgs(m)
-                    val target = with(mapper) { mapping(field.target, emptySet()) }
+                    val target = mapper.mapping(field.target)
                     current = target
                     currentPredicate = target.predicate
                     currentKey = args.subList(field.offset, field.offset + field.keySize)
@@ -199,19 +208,16 @@ internal class SchemaRewriter(
 
     // ------------------------------------------------------------------------------------------
 
-    private fun Raise<KaspError>.validateArities(program: Program) {
-        val errors = ArrayList<KaspError>()
-        for (st in program.statements) {
-            for (occurrence in st.atoms()) {
-                val atom = occurrence.first
-                val schema = schemas[atom.predicate] ?: continue
-                if (atom.args.size != schema.arity) {
-                    errors += KaspError.ArityMismatch(atom.predicate, schema.arity, atom.args.size, st.toString())
+    /** Every use of a mapped predicate must have the arity of its mapping; all violations are reported. */
+    context(raise: Raise<KaspError>)
+    private fun validateArities(program: Program) {
+        val uses = program.statements.flatMap { st -> st.atoms().map { (atom, _) -> st to atom } }
+        raise.forEachAccumulating(uses, KaspError::plus) { (st, atom) ->
+            schemas[atom.predicate]?.let { schema ->
+                ensure(atom.args.size == schema.arity) {
+                    KaspError.ArityMismatch(atom.predicate, schema.arity, atom.args.size, st.toString())
                 }
             }
-        }
-        if (errors.isNotEmpty()) {
-            raise(if (errors.size == 1) errors.single() else KaspError.Many(NonEmptyList(errors.first(), errors.drop(1))))
         }
     }
 }

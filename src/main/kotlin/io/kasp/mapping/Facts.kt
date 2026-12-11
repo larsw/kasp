@@ -1,6 +1,7 @@
 package io.kasp.mapping
 
 import arrow.core.raise.Raise
+import arrow.core.raise.context.raise
 import io.kasp.KaspError
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Term
@@ -26,37 +27,46 @@ internal class FactWriter(private val mapper: Mapper) {
     private val associationsWritten: MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())
 
     /** Writes [value] (a single object, an iterable/array of objects, or a map) as facts of [predicate]. */
-    fun Raise<KaspError>.input(predicate: String, value: Any?, type: KType) {
+    context(_: Raise<KaspError>)
+    fun input(predicate: String, value: Any?, type: KType) {
         val cls = type.classifier as? KClass<*>
-        when {
-            value is Map<*, *> && cls != null && cls.isSubclassOf(Map::class) -> {
+        when (value) {
+            is Map<*, *> if cls != null && cls.isSubclassOf(Map::class) -> {
                 val keyShape = topShape(argument(type, 0))
                 val valueShape = topShape(argument(type, 1))
-                for ((k, v) in value) facts += Atom(predicate, encodeTop(keyShape, k) + encodeTop(valueShape, v))
+                for ([k, v] in value) facts += Atom(predicate, encodeTop(keyShape, k) + encodeTop(valueShape, v))
             }
-            value is Iterable<*> && cls != null && cls.isSubclassOf(Iterable::class) -> {
+
+            is Iterable<*> if cls != null && cls.isSubclassOf(Iterable::class) -> {
                 val shape = topShape(argument(type, 0))
                 for (v in value) facts += Atom(predicate, encodeTop(shape, v))
             }
-            value is Array<*> -> {
+
+            is Array<*> -> {
                 val shape = topShape(argument(type, 0))
                 for (v in value) facts += Atom(predicate, encodeTop(shape, v))
             }
+
             else -> facts += Atom(predicate, encodeTop(topShape(type), value))
         }
     }
 
-    private fun Raise<KaspError>.argument(type: KType, i: Int): KType =
+    context(_: Raise<KaspError>)
+
+    private fun argument(type: KType, i: Int): KType =
         type.arguments.getOrNull(i)?.type ?: raise(KaspError.MappingError(type.toString(), "a concrete element type is required"))
 
     /** Top-level values are written with all their columns (entities included). */
-    private fun Raise<KaspError>.topShape(type: KType): ValueShape {
+    context(_: Raise<KaspError>)
+    private fun topShape(type: KType): ValueShape {
         val cls = type.classifier as? KClass<*> ?: raise(KaspError.MappingError(type.toString(), "unsupported type"))
         mapper.codecFor(cls)?.let { return ValueShape.Basic(it, type.isMarkedNullable, cls) }
-        return ValueShape.Embedded(with(mapper) { mapping(cls, emptySet()) })
+        return ValueShape.Embedded(mapper.mapping(cls))
     }
 
-    private fun Raise<KaspError>.encodeTop(shape: ValueShape, value: Any?): List<Term> = when (shape) {
+    context(_: Raise<KaspError>)
+
+    private fun encodeTop(shape: ValueShape, value: Any?): List<Term> = when (shape) {
         is ValueShape.Embedded -> objectTerms(value, shape.mapping).also {
             if (value != null && shape.mapping.isEntity) {
                 identity[shape.mapping.kClass to keyOf(value, shape.mapping)] = value
@@ -66,14 +76,16 @@ internal class FactWriter(private val mapper: Mapper) {
         else -> encode(shape, value)
     }
 
-    private fun Raise<KaspError>.encode(shape: ValueShape, value: Any?): List<Term> = when (shape) {
+    context(_: Raise<KaspError>)
+
+    private fun encode(shape: ValueShape, value: Any?): List<Term> = when (shape) {
         is ValueShape.Basic -> listOf(value?.let { shape.codec.encode(it) } ?: NULL_TERM)
         is ValueShape.Embedded -> objectTerms(value, shape.mapping)
         is ValueShape.Entity -> {
             if (value == null) {
                 List(shape.size) { NULL_TERM }
             } else {
-                val m = with(mapper) { mapping(shape.kClass, emptySet()) }
+                val m = mapper.mapping(shape.kClass)
                 cascade(value, m)
                 keyOf(value, m)
             }
@@ -81,56 +93,50 @@ internal class FactWriter(private val mapper: Mapper) {
     }
 
     /** All columns of [obj] according to [m]. */
-    private fun Raise<KaspError>.objectTerms(obj: Any?, m: ClassMapping): List<Term> {
-        if (obj == null) return List(m.arity) { NULL_TERM }
-        val out = ArrayList<Term>(m.arity)
-        for (f in m.fields) when (f) {
-            is FieldMapping.Basic -> out += f.property.get(obj)?.let { f.codec.encode(it) } ?: NULL_TERM
-            is FieldMapping.Embedded -> out += objectTerms(f.property.get(obj), f.mapping)
-            is FieldMapping.Reference -> {
-                val target = f.property.get(obj)
-                out += if (target == null) {
-                    List(f.keySize) { NULL_TERM }
-                } else {
-                    val tm = with(mapper) { mapping(f.target, emptySet()) }
+    context(_: Raise<KaspError>)
+    private fun objectTerms(obj: Any?, m: ClassMapping): List<Term> = when (obj) {
+        null -> List(m.arity) { NULL_TERM }
+        else -> m.fields.flatMap { f ->
+            when (f) {
+                is FieldMapping.Basic -> listOf(f.property.get(obj)?.let { f.codec.encode(it) } ?: NULL_TERM)
+                is FieldMapping.Embedded -> objectTerms(f.property.get(obj), f.mapping)
+                is FieldMapping.Reference -> f.property.get(obj)?.let { target ->
+                    val tm = mapper.mapping(f.target)
                     cascade(target, tm)
                     keyOf(target, tm)
-                }
+                } ?: List(f.keySize) { NULL_TERM }
+                is FieldMapping.Association, is FieldMapping.Transient -> emptyList()
             }
-            is FieldMapping.Association, is FieldMapping.Transient -> Unit
         }
-        return out
     }
 
     /** Key terms of an entity (only its id fields are visited, so cycles are harmless). */
-    private fun Raise<KaspError>.keyOf(obj: Any, m: ClassMapping): List<Term> {
-        if (!m.isEntity) return objectTerms(obj, m)
-        val out = ArrayList<Term>()
-        for (f in m.fields) when (f) {
-            is FieldMapping.Basic -> if (f.isId) out += f.property.get(obj)?.let { f.codec.encode(it) } ?: NULL_TERM
-            is FieldMapping.Embedded -> if (f.isId) out += objectTerms(f.property.get(obj), f.mapping)
-            is FieldMapping.Reference -> if (f.isId) {
-                val target = f.property.get(obj)
-                out += if (target == null) {
-                    List(f.keySize) { NULL_TERM }
-                } else {
-                    keyOf(target, with(mapper) { mapping(f.target, emptySet()) })
-                }
+    context(_: Raise<KaspError>)
+    private fun keyOf(obj: Any, m: ClassMapping): List<Term> = when {
+        !m.isEntity -> objectTerms(obj, m)
+        else -> m.fields.flatMap { f ->
+            when {
+                f is FieldMapping.Basic && f.isId -> listOf(f.property.get(obj)?.let { f.codec.encode(it) } ?: NULL_TERM)
+                f is FieldMapping.Embedded && f.isId -> objectTerms(f.property.get(obj), f.mapping)
+                f is FieldMapping.Reference && f.isId ->
+                    f.property.get(obj)?.let { keyOf(it, mapper.mapping(f.target)) } ?: List(f.keySize) { NULL_TERM }
+                else -> emptyList()
             }
-            else -> Unit
         }
-        return out
     }
 
     /** Writes a referenced entity to its own predicate, plus its association facts (once per object). */
-    private fun Raise<KaspError>.cascade(obj: Any, m: ClassMapping) {
+    context(_: Raise<KaspError>)
+    private fun cascade(obj: Any, m: ClassMapping) {
         if (!m.isEntity || !written.add(obj)) return
         identity.putIfAbsent(m.kClass to keyOf(obj, m), obj)
         facts += Atom(m.predicate, objectTerms(obj, m))
         writeAssociations(obj, m)
     }
 
-    private fun Raise<KaspError>.writeAssociations(obj: Any, m: ClassMapping) {
+    context(_: Raise<KaspError>)
+
+    private fun writeAssociations(obj: Any, m: ClassMapping) {
         if (m.associations.isEmpty() || !associationsWritten.add(obj)) return
         val key = keyOf(obj, m)
         for (f in m.fields) {
@@ -138,7 +144,11 @@ internal class FactWriter(private val mapper: Mapper) {
             val a = f.association
             when (val v = f.property.get(obj)) {
                 null -> Unit
-                is Map<*, *> -> for ((k, x) in v) facts += Atom(a.predicate, key + encode(a.key!!, k) + encode(a.element, x))
+                is Map<*, *> -> for ([k, x] in v) facts += Atom(a.predicate, buildList {
+                    addAll(key)
+                    addAll(encode(a.key!!, k))
+                    addAll(encode(a.element, x))
+                })
                 is Iterable<*> -> for (x in v) facts += Atom(a.predicate, key + encode(a.element, x))
                 else -> raise(KaspError.MappingError(m.typeName, "association '${f.name}' is not a collection"))
             }
@@ -161,10 +171,12 @@ internal class ObjectReader(
     private val building = HashSet<EntityKey>()
     private val counters = HashMap<KClass<*>, Long>()
 
-    fun Raise<KaspError>.read(predicate: String, type: KType): List<Any?> {
+    context(_: Raise<KaspError>)
+
+    fun read(predicate: String, type: KType): List<Any?> {
         val cls = type.classifier as? KClass<*> ?: raise(KaspError.MappingError(type.toString(), "unsupported type"))
         val basic = mapper.codecFor(cls)
-        val mapping = if (basic == null) with(mapper) { mapping(cls, emptySet()) } else null
+        val mapping = if (basic == null) mapper.mapping(cls) else null
         val arity = mapping?.arity ?: 1
         val facts = byPredicate[predicate].orEmpty()
         val matching = facts.filter { it.args.size == arity }
@@ -176,18 +188,24 @@ internal class ObjectReader(
         }
     }
 
-    private fun Raise<KaspError>.decodeBasic(codec: TermCodec<Any>, nullable: Boolean, term: Term, cls: KClass<*>): Any? {
+    context(_: Raise<KaspError>)
+
+    private fun decodeBasic(codec: TermCodec<Any>, nullable: Boolean, term: Term, cls: KClass<*>): Any? {
         if (term == NULL_TERM && nullable) return null
         return codec.decode(term) ?: raise(KaspError.ConversionError(term.toString(), cls.simpleName ?: "?", "incompatible term"))
     }
 
-    private fun Raise<KaspError>.decode(shape: ValueShape, args: List<Term>, offset: Int): Any? = when (shape) {
+    context(_: Raise<KaspError>)
+
+    private fun decode(shape: ValueShape, args: List<Term>, offset: Int): Any? = when (shape) {
         is ValueShape.Basic -> decodeBasic(shape.codec, shape.nullable, args[offset], shape.kClass)
         is ValueShape.Embedded -> construct(shape.mapping, args, offset)
         is ValueShape.Entity -> resolve(shape.kClass, args.subList(offset, offset + shape.size))
     }
 
-    private fun Raise<KaspError>.construct(m: ClassMapping, args: List<Term>, offset: Int): Any {
+    context(_: Raise<KaspError>)
+
+    private fun construct(m: ClassMapping, args: List<Term>, offset: Int): Any {
         val key = m.keyColumns.map { args[offset + it] }
         val cacheable = m.isEntity && GENERATED_VALUE !in key
         if (cacheable) built[m.kClass to key]?.let { return it }
@@ -225,7 +243,9 @@ internal class ObjectReader(
         return obj
     }
 
-    private fun Raise<KaspError>.associated(a: AssociationMapping, ownerKey: List<Term>): Any {
+    context(_: Raise<KaspError>)
+
+    private fun associated(a: AssociationMapping, ownerKey: List<Term>): Any {
         val facts = byPredicate[a.predicate].orEmpty().filter { f ->
             f.args.size == a.columns.size && f.args.subList(0, a.ownerKeySize) == ownerKey
         }
@@ -238,11 +258,13 @@ internal class ObjectReader(
         }
     }
 
-    private fun Raise<KaspError>.resolve(target: KClass<*>, key: List<Term>): Any {
+    context(_: Raise<KaspError>)
+
+    private fun resolve(target: KClass<*>, key: List<Term>): Any {
         val k = target to key
         identity[k]?.let { return it }
         built[k]?.let { return it }
-        val tm = with(mapper) { mapping(target, emptySet()) }
+        val tm = mapper.mapping(target)
         val fact = byPredicate[tm.predicate].orEmpty().firstOrNull { f ->
             f.args.size == tm.arity && tm.keyColumns.map { f.args[it] } == key
         } ?: raise(
@@ -261,7 +283,8 @@ internal class ObjectReader(
     }
 
     /** A fresh identifier: one more than the largest id of the inputs or of those generated so far. */
-    private fun Raise<KaspError>.generate(owner: KClass<*>, type: KClass<*>): Any {
+    context(_: Raise<KaspError>)
+    private fun generate(owner: KClass<*>, type: KClass<*>): Any {
         if (type == String::class) return UUID.randomUUID().toString()
         val start = counters.getOrPut(owner) {
             identity.keys.filter { it.first == owner }.mapNotNull { (it.second.singleOrNull() as? Term.Num)?.value }.maxOrNull() ?: 0L

@@ -1,7 +1,7 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kotest.assertions.arrow.core.shouldBeLeft
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withTests
 import io.kotest.matchers.collections.shouldContainExactly
@@ -153,7 +153,7 @@ internal class SolverSpec : FunSpec({
         }
 
         test("recursion through aggregates is rejected") {
-            Kasp.solve("p(1). p(X) :- #count{Y : p(Y)} = X.").shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            either { Kasp.solve("p(1). p(X) :- #count{Y : p(Y)} = X.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
         }
     }
 
@@ -166,7 +166,7 @@ internal class SolverSpec : FunSpec({
                 :~ b. [2@1, b]
                 :~ c. [2@1, c]
             """
-            val result = Kasp.solve(program).shouldBeRight().toList()
+            val result = kasp { Kasp.solve(program) }.toList()
             result.map { it.toString() }.toSet() shouldBe setOf("b", "c")
             result.forEach { it.cost shouldContainExactly listOf(Cost(1, 2)) }
         }
@@ -195,7 +195,7 @@ internal class SolverSpec : FunSpec({
 
         test("improving mode ends with an optimum") {
             val program = "1 {a; b; c} 1. :~ a. [3] :~ b. [1] :~ c. [2]"
-            val seen = Kasp.solve(program, SolveOptions(optimization = Optimization.IMPROVING)).shouldBeRight().toList()
+            val seen = kasp { Kasp.solve(program, SolveOptions(optimization = Optimization.IMPROVING)) }.toList()
             seen.last().toString() shouldBe "b"
             seen.zipWithNext().forEach { (a, b) -> (b.cost.single().value < a.cost.single().value) shouldBe true }
         }
@@ -225,16 +225,16 @@ internal class SolverSpec : FunSpec({
         }
 
         test("model limit") {
-            Kasp.solve("{a;b;c}.", SolveOptions(models = 3)).shouldBeRight().count() shouldBe 3
+            kasp { Kasp.solve("{a;b;c}.", SolveOptions(models = 3)) }.count() shouldBe 3
         }
 
         test("unsafe rules are reported") {
-            val error = Kasp.solve("p(X) :- not q(X).").shouldBeLeft()
+            val error = either { Kasp.solve("p(X) :- not q(X).") }.shouldBeLeft()
             error.shouldBeInstanceOf<KaspError.UnsafeRule>().variables shouldBe setOf("X")
         }
 
         test("parse errors carry positions") {
-            val error = Kasp.solve("p(X) :- q(X)\nr.").shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()
+            val error = either { Kasp.solve("p(X) :- q(X)\nr.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()
             error.line shouldBe 2
         }
     }

@@ -1,8 +1,6 @@
 package io.kasp.syntax
 
-import arrow.core.Either
 import arrow.core.raise.Raise
-import arrow.core.raise.either
 import io.kasp.KaspError
 
 /**
@@ -10,19 +8,13 @@ import io.kasp.KaspError
  *
  * [constants] override `#const` declarations in the text, like clingo's `-c name=value`.
  */
-public fun parseProgram(text: String, constants: Map<String, Term> = emptyMap()): Either<KaspError, Program> =
-    either { parse(text, constants) }
-
-internal fun Raise<KaspError>.parse(text: String, constants: Map<String, Term> = emptyMap()): Program {
-    val tokens = Lexer(text, this).tokenize()
-    return Parser(tokens, this).program(constants)
-}
+context(raise: Raise<KaspError>)
+public fun parseProgram(text: String, constants: Map<String, Term> = emptyMap()): Program =
+    Parser(Lexer(text, raise).tokenize(), raise).program(constants)
 
 /** Parses a single term, e.g. for `-c` constant definitions. */
-public fun parseTerm(text: String): Either<KaspError, Term> = either {
-    val tokens = Lexer(text, this).tokenize()
-    Parser(tokens, this).singleTerm()
-}
+context(raise: Raise<KaspError>)
+public fun parseTerm(text: String): Term = Parser(Lexer(text, raise).tokenize(), raise).singleTerm()
 
 private class Parser(private val tokens: List<Token>, private val raise: Raise<KaspError>) {
     private var pos = 0

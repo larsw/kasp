@@ -4,7 +4,6 @@ import io.kasp.syntax.ArithOp
 import io.kasp.syntax.Term
 import io.kasp.syntax.TermOrder
 import io.kasp.syntax.parseTerm
-import io.kotest.assertions.arrow.core.shouldBeRight
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
@@ -33,13 +32,13 @@ internal class TermPropertySpec : FunSpec({
 
     test("rendering a ground term and parsing it back gives the same term") {
         checkAll(1000, groundTerms) { t ->
-            parseTerm(t.toString()).shouldBeRight() shouldBe t
+            kasp { parseTerm(t.toString()) } shouldBe t
         }
     }
 
     test("every integer survives rendering and parsing") {
         checkAll(1000, Arb.long()) { n ->
-            parseTerm(Term.Num(n).toString()).shouldBeRight() shouldBe Term.Num(n)
+            kasp { parseTerm(Term.Num(n).toString()) } shouldBe Term.Num(n)
         }
     }
 
@@ -47,7 +46,7 @@ internal class TermPropertySpec : FunSpec({
         checkAll(1000, Arb.long()) { n -> Term.fromText(n.toString()) shouldBe Term.Num(n) }
         checkAll(1000, text) { s ->
             val t = Term.fromText(s)
-            parseTerm(t.toString()).shouldBeRight() shouldBe t
+            kasp { parseTerm(t.toString()) } shouldBe t
         }
     }
 

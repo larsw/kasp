@@ -1,8 +1,14 @@
 package io.kasp.ground
 
-import arrow.core.NonEmptyList
+import arrow.core.getOrElse
 import arrow.core.raise.Raise
+import arrow.core.raise.context.ensure
+import arrow.core.raise.context.raise
+import arrow.core.raise.context.withError
+import arrow.core.raise.either
+import arrow.core.raise.mapOrAccumulate
 import io.kasp.KaspError
+import io.kasp.plus
 import io.kasp.syntax.AggFunction
 import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.Atom
@@ -47,8 +53,9 @@ private const val MAX_AGGREGATE_VALUES = 100_000
 internal class Grounder private constructor(private val raise: Raise<KaspError>) {
 
     companion object {
-        fun Raise<KaspError>.ground(program: Program, facts: Collection<Atom> = emptyList()): GroundProgram =
-            Grounder(this).run(program, facts)
+        context(raise: Raise<KaspError>)
+        fun ground(program: Program, facts: Collection<Atom> = emptyList()): GroundProgram =
+            Grounder(raise).run(program, facts)
     }
 
     // ---- atom table --------------------------------------------------------------------------
@@ -156,11 +163,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             val work = ArrayDeque<Pair<Signature, Iterator<Signature>>>()
             index[root] = counter; low[root] = counter; counter++
             stack.addLast(root); onStack += root
-            work.addLast(root to (edges[root] ?: emptySet<Signature>()).iterator())
+            work.addLast(root to (edges[root] ?: emptySet()).iterator())
             while (work.isNotEmpty()) {
-                val top = work.last()
-                val v = top.first
-                val it = top.second
+                (val v = first, val it = second) = work.last()
                 if (it.hasNext()) {
                     val w = it.next()
                     if (w !in index) {
@@ -252,9 +257,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                 statement.level.collectVariables(outside)
                 statement.terms.forEach { it.collectVariables(outside) }
             }
-            for (l in body) when (l) {
-                is AggregateLiteral -> outside += l.aggregate.guardVariables()
-                else -> outside += l.variables()
+            for (l in body) outside += when (l) {
+                is AggregateLiteral -> l.aggregate.guardVariables()
+                else -> l.variables()
             }
             body.forEachIndexed { i, l ->
                 if (l is AggregateLiteral) put(i, (l.aggregate.variables() intersect outside) + l.aggregate.guardVariables())
@@ -268,39 +273,33 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         var recursive: List<Int> = emptyList()
 
         fun plan(deltaIndex: Int): List<Step> = plans.getOrPut(deltaIndex) {
-            // Safety was established at compile time, so this cannot fail.
-            planLiterals(this, body.withIndex().toList(), emptySet(), deltaIndex).steps
+            either<Set<String>, PlanResult> { planLiterals(this@RuleInfo, body.withIndex().toList(), emptySet(), deltaIndex) }
+                .getOrElse { error("safety was established at compile time, but $text has unbound $it") }
+                .steps
         }
     }
 
-    private fun compileAll(statements: List<Statement>): List<RuleInfo> {
-        val errors = ArrayList<KaspError>()
-        val infos = statements.map { st ->
-            val info = RuleInfo(st)
-            compile(info)?.let { errors += it }
-            info
-        }
-        if (errors.isNotEmpty()) {
-            raise.raise(if (errors.size == 1) errors.single() else KaspError.Many(NonEmptyList(errors.first(), errors.drop(1))))
-        }
-        return infos
-    }
+    private fun compileAll(statements: List<Statement>): List<RuleInfo> =
+        raise.mapOrAccumulate(statements, KaspError::plus) { st -> RuleInfo(st).also { compile(it) } }
 
-    /** Builds the evaluation plans of a rule; returns an error if the rule is unsafe or unsupported. */
-    private fun compile(info: RuleInfo): KaspError? {
-        for (l in info.body) {
-            if (l is AtomLiteral && (l.atom.isNamed || l.atom.isNavigation)) {
-                return KaspError.UnknownSchema(l.atom.toString())
-            }
-            if (l is AtomLiteral && l.atom.args.any { it.hasInterval() }) {
-                return KaspError.GroundingError("intervals are only allowed in heads and assignments: ${info.text}")
+    /** Builds the evaluation plans of a rule; raises if the rule is unsafe or unsupported. */
+    context(_: Raise<KaspError>)
+    private fun compile(info: RuleInfo) {
+        info.body.filterIsInstance<AtomLiteral>().forEach { l ->
+            ensure(!l.atom.isNamed && !l.atom.isNavigation) { KaspError.UnknownSchema(l.atom.toString()) }
+            ensure(l.atom.args.none { it.hasInterval() }) {
+                KaspError.GroundingError("intervals are only allowed in heads and assignments: ${info.text}")
             }
         }
-        val main = runCatchingPlan { planLiterals(info, info.body.withIndex().toList(), emptySet(), -1) }
-        if (main is PlanOutcome.Failed) return KaspError.UnsafeRule(info.text, main.unbound)
-        val bound = (main as PlanOutcome.Ok).result.bound
-        info.plans[-1] = main.result.steps
-        info.boundByBody = bound
+        val main = planSafely(info, info.body, emptySet())
+        info.plans[-1] = main.steps
+        info.boundByBody = main.bound
+        val bound = main.bound
+
+        fun ensureBound(variables: Set<String>, by: Set<String>) {
+            val missing = variables - by
+            ensure(missing.isEmpty()) { KaspError.UnsafeRule(info.text, missing) }
+        }
 
         val required = HashSet<String>()
         when (val h = info.head) {
@@ -308,12 +307,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             is Choice -> {
                 listOfNotNull(h.lower, h.upper).forEach { it.term.collectVariables(required) }
                 h.elements.forEachIndexed { i, e ->
-                    val sub = runCatchingPlan { planLiterals(info, e.condition.withIndex().toList(), bound, -1) }
-                    if (sub is PlanOutcome.Failed) return KaspError.UnsafeRule(info.text, sub.unbound)
-                    val r = (sub as PlanOutcome.Ok).result
+                    val r = planSafely(info, e.condition, bound)
                     info.choicePlans[i] = r.steps
-                    val missing = e.atom.variables() - r.bound
-                    if (missing.isNotEmpty()) return KaspError.UnsafeRule(info.text, missing)
+                    ensureBound(e.atom.variables(), r.bound)
                 }
             }
             null -> Unit
@@ -323,29 +319,31 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             info.statement.level.collectVariables(required)
             info.statement.terms.forEach { it.collectVariables(required) }
         }
-        val missing = required - bound
-        if (missing.isNotEmpty()) return KaspError.UnsafeRule(info.text, missing)
+        ensureBound(required, bound)
 
         info.body.forEachIndexed { i, l ->
             if (l !is AggregateLiteral) return@forEachIndexed
-            if (l.aggregate.lower == null && l.aggregate.upper == null) {
-                return KaspError.GroundingError("aggregate without comparison: ${info.text}")
+            ensure(l.aggregate.lower != null || l.aggregate.upper != null) {
+                KaspError.GroundingError("aggregate without comparison: ${info.text}")
             }
             val globals = info.aggregateGlobals.getValue(i)
             l.aggregate.elements.forEachIndexed { j, e ->
-                if (e.condition.any { it is AggregateLiteral }) {
-                    return KaspError.GroundingError("nested aggregates are not supported: ${info.text}")
+                ensure(e.condition.none { it is AggregateLiteral }) {
+                    KaspError.GroundingError("nested aggregates are not supported: ${info.text}")
                 }
-                val sub = runCatchingPlan { planLiterals(info, e.condition.withIndex().toList(), globals, -1) }
-                if (sub is PlanOutcome.Failed) return KaspError.UnsafeRule(info.text, sub.unbound)
-                val r = (sub as PlanOutcome.Ok).result
+                val r = planSafely(info, e.condition, globals)
                 info.aggregatePlans[i to j] = r.steps
-                val loose = e.terms.flatMap { it.variables() }.toSet() - r.bound
-                if (loose.isNotEmpty()) return KaspError.UnsafeRule(info.text, loose)
+                ensureBound(e.terms.flatMap { it.variables() }.toSet(), r.bound)
             }
         }
-        return null
     }
+
+    /** Plans [literals] given the variables in [bound]; a variable left unbound makes the rule unsafe. */
+    context(_: Raise<KaspError>)
+    private fun planSafely(info: RuleInfo, literals: List<Literal>, bound: Set<String>): PlanResult =
+        withError({ unbound: Set<String> -> KaspError.UnsafeRule(info.text, unbound) }) {
+            planLiterals(info, literals.withIndex().toList(), bound, -1)
+        }
 
     // ==========================================================================================
     // Planning: choose an evaluation order binding every variable
@@ -358,18 +356,6 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     private class AggAssign(val index: Int, val literal: AggregateLiteral, val variable: String) : Step
 
     private class PlanResult(val steps: List<Step>, val bound: Set<String>)
-    private sealed interface PlanOutcome {
-        class Ok(val result: PlanResult) : PlanOutcome
-        class Failed(val unbound: Set<String>) : PlanOutcome
-    }
-
-    private class PlanFailure(val unbound: Set<String>) : Exception(null, null, false, false)
-
-    private inline fun runCatchingPlan(block: () -> PlanResult): PlanOutcome = try {
-        PlanOutcome.Ok(block())
-    } catch (e: PlanFailure) {
-        PlanOutcome.Failed(e.unbound)
-    }
 
     private fun containsArithmetic(t: Term): Boolean = when (t) {
         is Term.BinOp, is Term.Minus, is Term.Interval -> true
@@ -387,6 +373,11 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         return null
     }
 
+    /**
+     * Orders [literals] so that every variable is bound before it is needed; raises the variables
+     * that cannot be bound. Imperative on purpose: this is a greedy work-list loop.
+     */
+    context(_: Raise<Set<String>>)
     private fun planLiterals(
         info: RuleInfo,
         literals: List<IndexedValue<Literal>>,
@@ -401,7 +392,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             var progressed = false
             val iterator = todo.iterator()
             while (iterator.hasNext()) {
-                val (i, l) = iterator.next()
+                val [i, l] = iterator.next()
                 when (l) {
                     is Comparison -> {
                         val lv = l.left.variables()
@@ -457,7 +448,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             }
             if (best == null) {
                 val unbound = todo.flatMap { it.value.variables() }.toSet() - bound
-                throw PlanFailure(unbound.ifEmpty { setOf("?") })
+                raise(unbound.ifEmpty { setOf("?") })
             }
             val atom = (best.value as AtomLiteral).atom
             steps += Match(
@@ -866,7 +857,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         fun add(atom: Atom) {
             val position = atoms.size
             atoms += atom
-            for ((mask, index) in indexes) index.getOrPut(key(atom, mask)) { IntList() }.add(position)
+            for ([mask, index] in indexes) index.getOrPut(key(atom, mask)) { IntList() }.add(position)
         }
 
         fun lookup(mask: Long, key: List<Term>): IntList? {
