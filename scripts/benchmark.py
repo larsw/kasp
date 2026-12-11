@@ -99,6 +99,7 @@ def matches(pattern: str, text: str) -> list[str]:
     return re.findall(pattern, text, re.MULTILINE)
 
 
+# The JDK 25 AOT cache (scripts/build-aot-cache.sh) is intentionally not used here: Table 7 measures a plain JVM start.
 class Kasp:
     name, column = "kasp", "kasp"
 

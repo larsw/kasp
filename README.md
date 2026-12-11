@@ -229,6 +229,18 @@ usage: kasp [options] [file...]
   --ground             print the simplified ground program instead of solving
 ```
 
+### Faster start-up (optional)
+
+On JDK 25 the CLI can start from an AOT cache. In the measurements for issue #3 (OpenJDK 25.0.5.1), a single fact took 114 ms without the cache and 33 ms with it. A later run through `scripts/kasp` on another machine measured about 310 ms and 115 ms (roughly 2.7 times faster), so expect the gain to vary.
+
+```sh
+mvn package                      # builds kasp/target/kasp-*-cli.jar
+scripts/build-aot-cache.sh       # trains kasp/target/kasp.aot (about 18 MiB); takes an output path
+scripts/kasp program.lp          # uses the cache if it exists, otherwise plain java -jar
+```
+
+The cache works only with the exact JDK build and jar it was made with, so rebuild it after either changes. kasp targets Java 21, so the cache stays optional. `scripts/kasp` reads `$KASP_AOT_CACHE` if you keep the cache elsewhere.
+
 ## The ASP language
 
 ASP-Core-2 syntax plus DLV's `v` for disjunction:

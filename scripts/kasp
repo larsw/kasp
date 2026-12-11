@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run the kasp CLI. If an AOT cache exists, the JVM uses it to start faster (JDK 25 only);
+# otherwise this is a plain java -jar. All arguments are passed through.
+#
+#   scripts/kasp [options] [file...]
+#
+# The cache is kasp/target/kasp.aot, or $KASP_AOT_CACHE if set. Make it with
+# scripts/build-aot-cache.sh. The cache works only with the JDK and jar it was made with, so
+# rebuild it after either changes.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+jars=("$ROOT"/kasp/target/kasp-*-cli.jar)
+if [[ ! -f "${jars[-1]}" ]]; then
+  echo "error: no CLI jar in kasp/target; build it first with: mvn -o -q package -DskipTests" >&2
+  exit 1
+fi
+CACHE="${KASP_AOT_CACHE:-$ROOT/kasp/target/kasp.aot}"
+
+if [[ -f "$CACHE" ]]; then
+  exec java -XX:AOTCache="$CACHE" -jar "${jars[-1]}" "$@"
+fi
+exec java -jar "${jars[-1]}" "$@"
