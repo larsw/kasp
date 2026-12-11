@@ -1,0 +1,142 @@
+package io.kasp
+
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.property.Arb
+import io.kotest.property.PropTestConfig
+import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.checkAll
+import kotlin.random.Random
+
+/**
+ * Cross-checks the solver against a brute-force implementation of the answer set semantics
+ * (Gelfond-Lifschitz reduct and minimal models) on random small ground programs.
+ */
+class OracleSpec : FunSpec({
+
+    test("random normal programs agree with the oracle") {
+        checkAll(PropTestConfig(iterations = 400, seed = 1234), programs(disjunction = false, choice = false, aggregates = false)) { p ->
+            withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+        }
+    }
+
+    test("random disjunctive programs agree with the oracle") {
+        checkAll(PropTestConfig(iterations = 400, seed = 99), programs(disjunction = true, choice = false, aggregates = false)) { p ->
+            withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+        }
+    }
+
+    test("random programs with choices, constraints and #count agree with the oracle") {
+        checkAll(PropTestConfig(iterations = 400, seed = 7), programs(disjunction = true, choice = true, aggregates = true)) { p ->
+            withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+        }
+    }
+})
+
+private enum class Kind { RULE, CHOICE, CONSTRAINT }
+
+private data class Count(val atoms: List<Int>, val op: String, val bound: Int) {
+    fun holds(m: Set<Int>): Boolean {
+        val c = atoms.count { it in m }
+        return when (op) {
+            "<" -> c < bound
+            ">=" -> c >= bound
+            "=" -> c == bound
+            else -> c != bound
+        }
+    }
+
+    override fun toString(): String = "#count{" + atoms.joinToString(";") { "a$it : a$it" } + "} $op $bound"
+}
+
+private data class GenRule(val kind: Kind, val head: List<Int>, val pos: List<Int>, val neg: List<Int>, val count: Count?) {
+    fun body(): String = (pos.map { "a$it" } + neg.map { "not a$it" } + listOfNotNull(count?.toString())).joinToString(", ")
+
+    override fun toString(): String {
+        val b = body()
+        val h = when (kind) {
+            Kind.RULE -> head.joinToString(" | ") { "a$it" }
+            Kind.CHOICE -> "{a${head.single()}}"
+            Kind.CONSTRAINT -> ""
+        }
+        return when {
+            b.isEmpty() -> "$h."
+            h.isEmpty() -> ":- $b."
+            else -> "$h :- $b."
+        }
+    }
+}
+
+private class GenProgram(val atoms: Int, val rules: List<GenRule>) {
+    val text: String = rules.joinToString("\n")
+
+    override fun toString(): String = text
+
+    private fun bodyTrue(r: GenRule, m: Set<Int>) =
+        r.pos.all { it in m } && r.neg.none { it in m } && (r.count?.holds(m) ?: true)
+
+    private fun isModel(m: Set<Int>) = rules.all { r ->
+        when (r.kind) {
+            Kind.RULE -> !bodyTrue(r, m) || r.head.any { it in m }
+            Kind.CHOICE -> true
+            Kind.CONSTRAINT -> !bodyTrue(r, m)
+        }
+    }
+
+    /** Does [sub] satisfy the reduct of the program w.r.t. [m]? */
+    private fun satisfiesReduct(sub: Set<Int>, m: Set<Int>) = rules.all { r ->
+        // Rules whose negative part (or aggregate) is false in m are deleted from the reduct.
+        if (r.neg.any { it in m } || r.count?.holds(m) == false) return@all true
+        val posTrue = r.pos.all { it in sub }
+        when (r.kind) {
+            Kind.RULE -> !posTrue || r.head.any { it in sub }
+            Kind.CHOICE -> r.head.single() !in m || !posTrue || r.head.single() in sub
+            Kind.CONSTRAINT -> true
+        }
+    }
+
+    fun oracle(): Set<String> {
+        val result = HashSet<String>()
+        for (mask in 0 until (1 shl atoms)) {
+            val m = (0 until atoms).filter { mask and (1 shl it) != 0 }.toSet()
+            if (!isModel(m)) continue
+            val elements = m.toList()
+            val minimal = (0 until (1 shl elements.size) - 1).none { subMask ->
+                val sub = elements.filterIndexed { i, _ -> subMask and (1 shl i) != 0 }.toSet()
+                satisfiesReduct(sub, m)
+            }
+            if (minimal) result += m.map { "a$it" }.sorted().joinToString(" ")
+        }
+        return result
+    }
+}
+
+private fun programs(disjunction: Boolean, choice: Boolean, aggregates: Boolean): Arb<GenProgram> = arbitrary { rs ->
+    val r: Random = rs.random
+    val atoms = r.nextInt(2, 7)
+    fun atom() = r.nextInt(atoms)
+    fun distinctAtoms(n: Int) = (0 until atoms).shuffled(r).take(n)
+    val rules = List(r.nextInt(1, 9)) {
+        val roll = r.nextInt(100)
+        val kind = when {
+            choice && roll < 15 -> Kind.CHOICE
+            roll >= 85 -> Kind.CONSTRAINT
+            else -> Kind.RULE
+        }
+        val head = when (kind) {
+            Kind.RULE -> if (disjunction && r.nextInt(100) < 35) distinctAtoms(r.nextInt(2, minOf(3, atoms) + 1)) else listOf(atom())
+            Kind.CHOICE -> listOf(atom())
+            Kind.CONSTRAINT -> emptyList()
+        }
+        val pos = List(r.nextInt(if (kind == Kind.CONSTRAINT) 1 else 0, 3)) { atom() }.distinct()
+        val neg = List(r.nextInt(0, 3)) { atom() }.distinct()
+        val count = if (aggregates && kind == Kind.CONSTRAINT && r.nextBoolean()) {
+            Count(distinctAtoms(r.nextInt(1, atoms + 1)), listOf("<", ">=", "=", "!=").random(r), r.nextInt(0, 3))
+        } else {
+            null
+        }
+        GenRule(kind, head, pos, neg, count)
+    }
+    GenProgram(atoms, rules)
+}

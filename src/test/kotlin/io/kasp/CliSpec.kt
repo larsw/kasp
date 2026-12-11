@@ -1,0 +1,64 @@
+package io.kasp
+
+import io.kasp.cli.parseArguments
+import io.kasp.cli.run
+import io.kotest.assertions.arrow.core.shouldBeLeft
+import io.kotest.assertions.arrow.core.shouldBeRight
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.spec.tempfile
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+
+class CliSpec : FunSpec({
+
+    data class Result(val status: Int, val out: String, val err: String)
+
+    fun kasp(vararg args: String, stdin: String = ""): Result {
+        val out = ByteArrayOutputStream()
+        val err = ByteArrayOutputStream()
+        val command = parseArguments(args.toList()).shouldBeRight()
+        val status = run(command, PrintStream(out, true), PrintStream(err, true)) { stdin }
+        return Result(status, out.toString().trim(), err.toString().trim())
+    }
+
+    test("reads the program from standard input and prints one answer set by default") {
+        val r = kasp(stdin = "a | b. c :- a.")
+        r.status shouldBe 0
+        r.out.lines().first() shouldBe "Answer: 1"
+        r.out shouldContain "SATISFIABLE"
+        r.out shouldContain "Models: 1"
+    }
+
+    test("-n 0 enumerates all answer sets; files are concatenated") {
+        val rules = tempfile(suffix = ".lp").apply { writeText("{ p(1..n) }.") }
+        val constraint = tempfile(suffix = ".lp").apply { writeText(":- p(1), p(2).") }
+        val r = kasp("-n", "0", "-c", "n=2", rules.path, constraint.path)
+        r.out shouldContain "Models: 3"
+    }
+
+    test("optimization output") {
+        val r = kasp("-n", "0", stdin = "{ a; b }. :~ a. [1@1] :~ not b. [2@1] :- not a, not b.")
+        r.out.lines() shouldBe listOf("Answer: 1", "b", "Optimization: 0", "SATISFIABLE", "OPTIMUM FOUND", "Models: 1")
+    }
+
+    test("unsatisfiable programs") {
+        kasp(stdin = "a :- not a.").out shouldContain "UNSATISFIABLE"
+    }
+
+    test("--ground prints the simplified ground program") {
+        kasp("--ground", stdin = "p(1..2). q(X) :- p(X).").out.lines().toSet() shouldBe
+            setOf("p(1).", "p(2).", "q(1).", "q(2).")
+    }
+
+    test("errors and usage") {
+        kasp(stdin = "p(X) :-").let {
+            it.status shouldBe 1
+            it.err shouldContain "parse error"
+        }
+        parseArguments(listOf("--frobnicate")).shouldBeLeft() shouldContain "unknown option"
+        parseArguments(listOf("-n", "many")).shouldBeLeft() shouldContain "non-negative"
+        kasp("--help").out shouldContain "usage: kasp"
+    }
+})

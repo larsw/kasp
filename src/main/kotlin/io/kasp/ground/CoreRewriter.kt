@@ -1,0 +1,143 @@
+package io.kasp.ground
+
+import io.kasp.syntax.AggFunction
+import io.kasp.syntax.Aggregate
+import io.kasp.syntax.AggregateElement
+import io.kasp.syntax.AggregateLiteral
+import io.kasp.syntax.Atom
+import io.kasp.syntax.AtomLiteral
+import io.kasp.syntax.Choice
+import io.kasp.syntax.Comparison
+import io.kasp.syntax.Disjunction
+import io.kasp.syntax.Literal
+import io.kasp.syntax.Program
+import io.kasp.syntax.Rule
+import io.kasp.syntax.ShowDirective
+import io.kasp.syntax.Signature
+import io.kasp.syntax.Statement
+import io.kasp.syntax.Term
+import io.kasp.syntax.WeakConstraint
+import io.kasp.syntax.atoms
+import io.kasp.syntax.variables
+
+/** Prefix of auxiliary predicates introduced by rewriting; such atoms are never shown. */
+internal const val AUX_PREFIX: String = "__"
+
+/**
+ * Normalises a parsed program into the fragment the grounder handles directly:
+ *  - choice rules with cardinality bounds become unbounded choices plus `#count` constraints;
+ *  - anonymous variables under default negation are projected into auxiliary predicates,
+ *    so `not p(X,_)` means "there is no `p(X,Y)`";
+ *  - classical negation `-p` gets the consistency constraint `:- p(X), -p(X).`
+ */
+internal object CoreRewriter {
+
+    fun rewrite(program: Program): Program {
+        val out = ArrayList<Statement>()
+        val projections = Projections()
+        for (st in program.statements) {
+            for (s in expandChoiceBounds(st)) out += projections.rewrite(s)
+        }
+        out += projections.rules
+        out += strongNegationConstraints(out)
+        return Program(out)
+    }
+
+    // ------------------------------------------------------------------------------------------
+
+    private fun expandChoiceBounds(st: Statement): List<Statement> {
+        if (st !is Rule) return listOf(st)
+        val head = st.head as? Choice ?: return listOf(st)
+        if (head.lower == null && head.upper == null) return listOf(st)
+        val elements = head.elements.map { e ->
+            AggregateElement(listOf(atomKey(e.atom)), listOf(AtomLiteral(e.atom)) + e.condition)
+        }
+        val count = Aggregate(AggFunction.COUNT, elements, head.lower, head.upper)
+        return listOf(
+            Rule(Choice(head.elements), st.body),
+            Rule(null, st.body + AggregateLiteral(count, negated = true)),
+        )
+    }
+
+    /** A term uniquely identifying an atom, used as aggregate tuple when counting chosen atoms. */
+    private fun atomKey(atom: Atom): Term = Term.Fn("", listOf(Term.Str(atom.predicate)) + atom.args)
+
+    // ------------------------------------------------------------------------------------------
+
+    private class Projections {
+        val rules = ArrayList<Statement>()
+        private val known = HashMap<Pair<Atom, List<String>>, Atom>()
+
+        fun rewrite(st: Statement): Statement = when (st) {
+            is Rule -> Rule(
+                when (val h = st.head) {
+                    is Choice -> h.copy(elements = h.elements.map { it.copy(condition = lits(it.condition)) })
+                    else -> h
+                },
+                lits(st.body),
+            )
+            is WeakConstraint -> st.copy(body = lits(st.body))
+            is ShowDirective -> st
+        }
+
+        private fun lits(ls: List<Literal>): List<Literal> = ls.map { lit ->
+            when (lit) {
+                is AtomLiteral -> if (lit.negated) AtomLiteral(project(lit.atom), true) else lit
+                is Comparison -> lit
+                is AggregateLiteral -> lit.copy(
+                    aggregate = lit.aggregate.copy(
+                        elements = lit.aggregate.elements.map { it.copy(condition = lits(it.condition)) },
+                    ),
+                )
+            }
+        }
+
+        private fun project(atom: Atom): Atom {
+            val vars = atom.variables()
+            if (vars.none { it.startsWith("_") }) return atom
+            val keep = vars.filterNot { it.startsWith("_") }.sorted()
+            // Canonicalise anonymous names so identical projections are shared.
+            var n = 0
+            val renaming = HashMap<String, String>()
+            val canonical = atom.copy(
+                args = atom.args.map { t ->
+                    t.rename { v -> if (v.startsWith("_")) renaming.getOrPut(v) { "_p${++n}" } else v }
+                },
+            )
+            return known.getOrPut(canonical to keep) {
+                val aux = Atom("${AUX_PREFIX}proj${known.size + 1}", keep.map { Term.Var(it) })
+                rules += Rule(Disjunction(listOf(aux)), listOf(AtomLiteral(canonical)))
+                aux
+            }
+        }
+    }
+
+    private fun Term.rename(f: (String) -> String): Term = when (this) {
+        is Term.Var -> Term.Var(f(name))
+        is Term.Fn -> Term.Fn(name, args.map { it.rename(f) })
+        is Term.BinOp -> Term.BinOp(op, left.rename(f), right.rename(f))
+        is Term.Minus -> Term.Minus(arg.rename(f))
+        is Term.Interval -> Term.Interval(from.rename(f), to.rename(f))
+        else -> this
+    }
+
+    // ------------------------------------------------------------------------------------------
+
+    private fun strongNegationConstraints(statements: List<Statement>): List<Statement> {
+        val negated = LinkedHashSet<Signature>()
+        for (st in statements) for (occurrence in st.atoms()) {
+            val atom = occurrence.first
+            if (atom.predicate.startsWith("-")) negated += atom.signature
+        }
+        return negated.map { sig ->
+            val vars = (1..sig.arity).map { Term.Var("X$it") }
+            Rule(
+                null,
+                listOf(
+                    AtomLiteral(Atom(sig.name.removePrefix("-"), vars)),
+                    AtomLiteral(Atom(sig.name, vars)),
+                ),
+            )
+        }
+    }
+}
