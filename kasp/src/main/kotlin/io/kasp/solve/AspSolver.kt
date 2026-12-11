@@ -13,21 +13,41 @@ import io.kasp.util.IntList
 /** A model: the true atom ids, and the cost per level (highest level first). */
 internal class Model(val trueAtoms: IntArray, val cost: List<Pair<Long, Long>>, val rawCost: LongArray)
 
+/**
+ * Plain counters of one solving run. Unsynchronised `Long` fields: a run is driven by one thread
+ * at a time (the consumer of the lazy sequence), and the fields are only bumped, never allocated.
+ */
+internal class SolverCounters {
+    @JvmField var groundNanos = 0L
+    @JvmField var solveNanos = 0L
+    @JvmField var groundAtoms = 0L
+    @JvmField var groundRules = 0L
+    @JvmField var satVariables = 0L
+    @JvmField var satClauses = 0L
+    @JvmField var conflicts = 0L
+    @JvmField var decisions = 0L
+    @JvmField var restarts = 0L
+    @JvmField var learntClauses = 0L
+    @JvmField var unfoundedChecks = 0L
+    @JvmField var loopNogoods = 0L
+}
+
 /** Lazily enumerates answer sets of a ground program. */
 internal fun answerSets(
     gp: GroundProgram,
     models: Int,
     optimization: Optimization,
     tuning: SatTuning,
+    counters: SolverCounters = SolverCounters(),
 ): Sequence<Model> = sequence {
     if (gp.weak.isEmpty() || optimization == Optimization.IGNORE) {
-        enumerate(Engine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty(), tuning), models)
+        enumerate(timedEngine(gp, null, strict = false, useCosts = gp.weak.isNotEmpty(), tuning, counters), models)
         return@sequence
     }
-    val improving = Engine(gp, null, strict = true, useCosts = true, tuning)
+    val improving = timedEngine(gp, null, strict = true, useCosts = true, tuning, counters)
     var best: Model? = null
     var count = 0
-    while (improving.sat.solve()) {
+    while (timed(counters) { improving.sat.solve() }) {
         val m = improving.model()
         best = m
         if (optimization == Optimization.IMPROVING) {
@@ -38,17 +58,41 @@ internal fun answerSets(
         improving.bound = m.rawCost
     }
     if (optimization == Optimization.OPTIMAL && best != null) {
-        enumerate(Engine(gp, best.rawCost, strict = false, useCosts = true, tuning), models)
+        enumerate(timedEngine(gp, best.rawCost, strict = false, useCosts = true, tuning, counters), models)
     }
 }
 
 private suspend fun SequenceScope<Model>.enumerate(engine: Engine, models: Int) {
     var count = 0
-    while (engine.sat.solve()) {
+    val counters = engine.sat.counters
+    while (timed(counters) { engine.sat.solve() }) {
         yield(engine.model())
         count++
         if (models in 1..count) return
-        if (!engine.sat.blockDecisions()) return
+        if (!timed(counters) { engine.sat.blockDecisions() }) return
+    }
+}
+
+private inline fun <T> timed(counters: SolverCounters, block: () -> T): T {
+    val start = System.nanoTime()
+    try {
+        return block()
+    } finally {
+        counters.solveNanos += System.nanoTime() - start
+    }
+}
+
+private fun timedEngine(
+    gp: GroundProgram,
+    bound: LongArray?,
+    strict: Boolean,
+    useCosts: Boolean,
+    tuning: SatTuning,
+    counters: SolverCounters,
+): Engine = timed(counters) {
+    Engine(gp, bound, strict, useCosts, tuning, counters).also {
+        counters.satVariables = it.sat.variableCount.toLong()
+        counters.satClauses = it.sat.clauseCount.toLong()
     }
 }
 
@@ -66,8 +110,9 @@ internal class Engine(
     private val strict: Boolean,
     useCosts: Boolean,
     private val tuning: SatTuning,
+    counters: SolverCounters = SolverCounters(),
 ) : Theory {
-    val sat = SatSolver(tuning)
+    val sat = SatSolver(tuning, counters)
     private val n = gp.size
     private val atomVar = IntArray(n)
     private val trueLit: Int
@@ -429,13 +474,21 @@ internal class Engine(
         for (c in hcf) {
             if (!total && !c.dirty) continue
             c.dirty = false
+            sat.counters.unfoundedChecks++
             val nogoods = unfounded(c)
             if (nogoods.isNotEmpty()) {
+                sat.counters.loopNogoods += nogoods.size
                 c.dirty = true
                 return nogoods
             }
         }
-        if (total) for (c in nonHcf) minimality(c)?.let { return listOf(it) }
+        if (total) for (c in nonHcf) {
+            sat.counters.unfoundedChecks++
+            minimality(c)?.let {
+                sat.counters.loopNogoods++
+                return listOf(it)
+            }
+        }
         return emptyList()
     }
 
@@ -490,7 +543,7 @@ internal class Engine(
     private fun minimality(c: NonHcfComponent): IntArray? {
         val inM = c.atoms.filter { sat.isTrue(atomLit(it)) }
         if (inM.isEmpty()) return null
-        val sub = SatSolver(tuning)
+        val sub = SatSolver(tuning, sat.counters)
         val x = HashMap<Int, Int>()
         for (a in inM) x[a] = sub.newVar()
         fun internalPremises(rulePos: List<Int>) = rulePos.filter { componentOf[it] == c.id }.map { negLit(x.getValue(it)) }

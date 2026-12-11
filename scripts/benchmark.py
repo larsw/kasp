@@ -16,6 +16,15 @@ Systems:
   dlv     $DLV, or dlv2 or dlv on the PATH (binaries: https://dlv.demacs.unical.it)
 
 A system that is not installed is left out with a note on standard error.
+
+Warm mode (--warm N) changes only the kasp column. Instead of starting a JVM per run, one JVM
+runs the benchmark N times (scripts/Warm.java, started with the Java source launcher), so the
+JIT compiler has warmed up. Each run is timed inside the JVM around the CLI's run function:
+JVM start-up, class loading of the jar's main and argument parsing are not included, reading
+the program file and printing the answer sets are. The first run is dropped as warm-up, and
+the table shows the median of the other N - 1 runs, labelled "kasp warm (ms)". clingo and DLV
+remain cold, wall-clock processes, so the columns are not measured the same way. Without
+--warm every system is run cold, as before.
 """
 
 import argparse
@@ -34,6 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "docs" / "whitepaper" / "bench"
+WARM = ROOT / "scripts" / "Warm.java"
 ENV = {**os.environ, "LC_ALL": "C"}
 
 
@@ -102,8 +112,12 @@ def matches(pattern: str, text: str) -> list[str]:
 # The JDK 25 AOT cache (scripts/build-aot-cache.sh) is intentionally not used here: Table 7 measures a plain JVM start.
 class Kasp:
     name, column = "kasp", "kasp"
+    warm = 0  # runs in one JVM; 0 for a fresh process per run
 
-    def __init__(self):
+    def __init__(self, warm: int = 0):
+        self.warm = warm
+        if warm:
+            self.column = "kasp warm"
         jars = sorted((ROOT / "kasp" / "target").glob("kasp-*-cli.jar"))
         if not jars:
             subprocess.run(["mvn", "-q", "-pl", "kasp", "package", "-DskipTests"], cwd=ROOT, check=True)
@@ -116,7 +130,17 @@ class Kasp:
 
     def command(self, program: Path, case: Case, optimize: bool, consts: dict[str, int]) -> list[str]:
         defines = [arg for name, value in case.consts for arg in ("-c", f"{name}={value}")]
-        return ["java", "-jar", self.jar, str(program), "-n", str(case.models), *defines]
+        arguments = [str(program), "-n", str(case.models), *defines]
+        if self.warm:
+            return ["java", "-cp", self.jar, str(WARM), str(self.warm), *arguments]
+        return ["java", "-jar", self.jar, *arguments]
+
+    def parse_warm(self, out: str) -> tuple[list[float], Outcome]:
+        """The in-JVM times (seconds) of the runs, and the outcome of the last one (see Warm.java)."""
+        times = [float(t) / 1000 for t in matches(r"^TIMES (.*)$", out)[0].split()]
+        if matches(r"^STATUS (\d+)$", out)[0] != "0" or len(times) != self.warm:
+            raise ValueError("a run failed")
+        return times, self.parse(out)
 
     def parse(self, out: str) -> Outcome:
         models = int(matches(r"^Models: (\d+)$", out)[0])
@@ -226,6 +250,20 @@ def measure(command: list[str], timeout: float) -> tuple[float, float, float, bo
             process.returncode, b"".join(out).decode(), b"".join(err).decode())
 
 
+def run_warm(system: Kasp, program: Path, case: Case, timeout: float) -> list[Run]:
+    """One JVM, system.warm runs: a Run per run, timed inside the JVM. A failure gives a single Run."""
+    command = system.command(program, case, False, {})
+    wall, cpu, rss, timed_out, status, out, err = measure(command, timeout)
+    if timed_out:
+        return [Run(wall, cpu, rss, True, None, "")]
+    try:
+        times, outcome = system.parse_warm(out)
+    except (IndexError, ValueError) as e:
+        return [Run(wall, cpu, rss, False, None, f"exit status {status}: {e}; {err.strip()[-300:]}")]
+    # cpu and rss are those of the whole process, not of a single run.
+    return [Run(t, cpu, rss, False, outcome, "") for t in times]
+
+
 def run(system, program: Path, case: Case, optimize: bool, timeout: float) -> Run:
     consts = {**(constants(program)), **dict(case.consts)}
     command = system.command(program, case, optimize, consts)
@@ -254,13 +292,17 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=300, help="seconds per run (default 300)")
     parser.add_argument("--systems", default="kasp,clingo,dlv", help="comma-separated (default kasp,clingo,dlv)")
     parser.add_argument("--format", choices=("markdown", "latex"), default="markdown")
+    parser.add_argument("--warm", type=int, metavar="N", default=0,
+                        help="run kasp N times (at least 2) in one JVM and report the median of the runs after the first")
     parser.add_argument("--memory", action="store_true", help="add the peak resident memory of each system")
     parser.add_argument("--csv", type=Path, help="write every run to this CSV file")
     parser.add_argument("--only", metavar="REGEX", help="run only the benchmarks whose name matches")
     args = parser.parse_args()
+    if args.warm == 1 or args.warm < 0:
+        parser.error("--warm needs at least 2 runs: the first is dropped as warm-up")
     cases = [case for case in CASES if not args.only or re.search(args.only, plain(case.label))]
 
-    available = {"kasp": lambda: Kasp(),
+    available = {"kasp": lambda: Kasp(args.warm),
                  "clingo": lambda: (path := find("CLINGO", "clingo")) and Clingo(path),
                  "dlv": lambda: (path := find("DLV", "dlv2", "dlv")) and Dlv(path)}
     systems = []
@@ -285,7 +327,15 @@ def main() -> int:
             results = {}
             for system in systems:
                 runs = []
-                for i in range(args.runs):
+                if getattr(system, "warm", 0):
+                    runs = run_warm(system, program, case, args.timeout)
+                    for i, result in enumerate(runs):
+                        records.append([plain(case.label), system.name, i + 1, f"{result.wall:.4f}", f"{result.cpu:.4f}",
+                                        f"{result.rss_mb:.1f}", result.timed_out,
+                                        *(astuple(result.outcome) if result.outcome else ("", "", "")), result.error])
+                    if len(runs) > 1:
+                        runs = runs[1:]  # the first run is warm-up
+                for i in range(0 if runs else args.runs):
                     result = run(system, program, case, optimize, args.timeout)
                     runs.append(result)
                     records.append([plain(case.label), system.name, i + 1, f"{result.wall:.4f}", f"{result.cpu:.4f}",

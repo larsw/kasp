@@ -11,6 +11,7 @@ import io.kasp.mapping.EntityKey
 import io.kasp.mapping.Mapper
 import io.kasp.mapping.ObjectReader
 import io.kasp.solve.SatTuning
+import io.kasp.solve.SolverCounters
 import io.kasp.solve.answerSets
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
@@ -41,6 +42,8 @@ public data class SolveOptions(
     val optimization: Optimization = Optimization.OPTIMAL,
     /** Values for `#const` declarations (override those in the program text). */
     val constants: Map<String, Term> = emptyMap(),
+    /** Receives the run's statistics; see [SolveMonitor]. */
+    val monitor: SolveMonitor? = null,
 )
 
 /** Cost of an answer set at one priority level of the weak constraints. */
@@ -167,8 +170,14 @@ internal fun solvePipeline(
     context: ObjectContext,
     tuning: SatTuning = SatTuning.DEFAULT,
 ): Sequence<AnswerSet> {
+    val counters = SolverCounters()
+    options.monitor?.attach(counters)
+    val groundStart = System.nanoTime()
     val gp = ground(CoreRewriter.rewrite(program), facts)
-    return answerSets(gp, options.models, options.optimization, tuning).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
+    counters.groundNanos = System.nanoTime() - groundStart
+    counters.groundAtoms = gp.size.toLong()
+    counters.groundRules = gp.rules.size.toLong()
+    return answerSets(gp, options.models, options.optimization, tuning, counters).map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }
 }
 
 private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, Long>>, context: ObjectContext): AnswerSet {

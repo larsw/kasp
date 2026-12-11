@@ -9,6 +9,7 @@ import arrow.core.raise.either
 import io.kasp.Kasp
 import io.kasp.KaspError
 import io.kasp.Optimization
+import io.kasp.SolveMonitor
 import io.kasp.SolveOptions
 import io.kasp.syntax.Term
 import io.kasp.syntax.parseTerm
@@ -25,6 +26,7 @@ options:
   -n, --models N       number of answer sets to print (0 = all, default 1)
   -c, --const NAME=T   define a constant (overrides #const in the program)
   --opt-mode MODE      optimal (default), improving or ignore
+  --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
   -h, --help           show this help
 
@@ -37,6 +39,7 @@ internal data class Command(
     val constants: Map<String, Term> = emptyMap(),
     val optimization: Optimization = Optimization.OPTIMAL,
     val ground: Boolean = false,
+    val stats: Boolean = false,
     val help: Boolean = false,
 )
 
@@ -56,6 +59,7 @@ private tailrec fun parseArguments(command: Command, args: List<String>): Comman
     val (next, remaining) = when (name) {
         "-h", "--help" -> command.copy(help = true) to rest
         "--ground" -> command.copy(ground = true) to rest
+        "--stats" -> command.copy(stats = true) to rest
         "-n", "--models" -> withValue { value ->
             val n = value.toIntOrNull()
             ensure(n != null && n >= 0) { "$name expects a non-negative number" }
@@ -96,7 +100,8 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
     if (command.ground) {
         return either { Kasp.ground(text, command.constants) }.fold({ report(it, err) }) { out.println(it); 0 }
     }
-    val options = SolveOptions(command.models, command.optimization, command.constants)
+    val monitor = SolveMonitor()
+    val options = SolveOptions(command.models, command.optimization, command.constants, monitor)
     return either { Kasp.solve(text, options) }.fold({ report(it, err) }) { answers ->
         // Answer sets are printed as they are found, so the enumeration stays lazy.
         val (count, optimized) = answers.fold(0 to false) { (count, optimized), answer ->
@@ -110,6 +115,7 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         out.println(if (count == 0) "UNSATISFIABLE" else "SATISFIABLE")
         if (optimized && command.optimization == Optimization.OPTIMAL) out.println("OPTIMUM FOUND")
         out.println("Models: $count")
+        if (command.stats) monitor.statistics().onSome { err.println(it) }
         0
     }
 }

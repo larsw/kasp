@@ -59,8 +59,18 @@ internal data class SatTuning(
  * clause minimisation, VSIDS with phase saving, Luby restarts and learnt clause deletion.
  * [solve] can be called repeatedly; [blockDecisions] supports model enumeration.
  */
-internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
+internal class SatSolver(
+    private val tuning: SatTuning = SatTuning.DEFAULT,
+    /** Plain counters, bumped on the search paths. */
+    val counters: SolverCounters = SolverCounters(),
+) {
     private var numVars: Int = 0
+
+    /** Number of variables created so far. */
+    val variableCount: Int get() = numVars
+
+    /** Number of original (non-learnt) clauses stored. */
+    val clauseCount: Int get() = clauses.size
 
     private var assigns = ByteArray(16)
     private var levels = IntArray(16)
@@ -277,6 +287,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
 
     /** Learns from a falsified clause; returns false if the conflict is at level 0. */
     private fun handleConflict(conflict: Clause): Boolean {
+        counters.conflicts++
         val lvl = maxLevel(conflict.lits)
         if (lvl == 0) {
             ok = false; return false
@@ -286,11 +297,12 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
         val btLevel = if (learnt.size > 1) levels[varOf(learnt[1])] else 0
         backtrack(btLevel)
         if (learnt.size == 1) {
+            counters.learntClauses++
             uncheckedEnqueue(learnt[0], null)
         } else {
             val c = Clause(learnt, learnt = true)
             attach(c)
-            learnts += c
+            keepLearnt(c)
             bumpClause(c)
             uncheckedEnqueue(learnt[0], c)
         }
@@ -437,7 +449,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
                 return true
             }
             val c = attach(Clause(ordered, learnt = true))
-            learnts += c
+            keepLearnt(c)
             return handleConflict(c)
         }
         if (nonFalse == 1) {
@@ -451,7 +463,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
                     return true
                 }
                 val c = attach(Clause(ordered, learnt = true))
-                learnts += c
+                keepLearnt(c)
                 uncheckedEnqueue(l, c)
                 return true
             }
@@ -463,7 +475,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
             uncheckedEnqueue(ordered[0], null)
             return true
         }
-        learnts += attach(Clause(ordered, learnt = true))
+        keepLearnt(attach(Clause(ordered, learnt = true)))
         return true
     }
 
@@ -491,6 +503,11 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
     // ------------------------------------------------------------------------------------------
     // Search
     // ------------------------------------------------------------------------------------------
+
+    private fun keepLearnt(c: Clause) {
+        learnts += c
+        counters.learntClauses++
+    }
 
     private enum class Status { SAT, UNSAT, RESTART }
 
@@ -522,6 +539,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
                 }
                 Status.RESTART -> {
                     restarts++
+                    counters.restarts++
                     backtrack(0)
                 }
             }
@@ -550,6 +568,7 @@ internal class SatSolver(private val tuning: SatTuning = SatTuning.DEFAULT) {
             if (local >= maxConflicts) return Status.RESTART
             if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
             val v = pickBranchVar()
+            counters.decisions++
             newDecisionLevel()
             uncheckedEnqueue(if (preferNegative[v]) negLit(v) else posLit(v), null)
         }

@@ -226,8 +226,17 @@ usage: kasp [options] [file...]
   -n, --models N       number of answer sets to print (0 = all, default 1)
   -c, --const NAME=T   define a constant (overrides #const in the program)
   --opt-mode MODE      optimal (default), improving or ignore
+  --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
 ```
+
+`--stats` prints one `name: value` line per statistic to standard error (standard output is
+unchanged): grounding and solving time, ground atoms and rules, SAT variables and clauses,
+conflicts, decisions, restarts, learnt clauses, unfounded-set checks and loop nogoods.
+From the API, pass a `SolveMonitor` in `SolveOptions(monitor = ...)` and read
+`monitor.statistics()` (an Arrow `Option<SolveStatistics>`, absent before solving starts) at
+any time, also while consuming the lazy sequence. Solving time covers the translation to SAT
+and every search call, not the time the consumer spends between answer sets.
 
 ### Faster start-up (optional)
 
