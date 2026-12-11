@@ -115,8 +115,15 @@ public enum class ArithOp(public val symbol: String) {
         DIV -> if (b == 0L) null else a / b
         MOD -> if (b == 0L) null else a % b
         POW -> if (b < 0) null else {
+            // Exponentiation by squaring: same (wrapping) result as b repeated multiplications.
             var r = 1L
-            repeat(b.toInt()) { r *= a }
+            var base = a
+            var e = b
+            while (e > 0) {
+                if (e and 1L == 1L) r *= base
+                base *= base
+                e = e shr 1
+            }
             r
         }
     }

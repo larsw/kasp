@@ -423,6 +423,11 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
 
     private fun unary(): Term {
         if (accept(Tok.MINUS)) {
+            if (at(Tok.NUMBER)) {
+                // Read "-n" as one literal so that Long.MIN_VALUE, whose magnitude is not a Long, parses.
+                val n = advance()
+                return Term.Num("-${n.text}".toLongOrNull() ?: fail("integer out of range", n))
+            }
             return when (val t = unary()) {
                 is Term.Num -> Term.Num(-t.value)
                 else -> Term.Minus(t)

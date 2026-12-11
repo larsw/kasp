@@ -28,10 +28,10 @@ import java.time.LocalDate
 // Figure 1: 3-colorability
 // ------------------------------------------------------------------------------------------------
 
-data class Arc(val start: String, val end: String)
-data class Colored(val node: String, val color: String)
+internal data class Arc(val start: String, val end: String)
+internal data class Colored(val node: String, val color: String)
 
-class Graph {
+internal class Graph {
     private val arcs = mutableSetOf<Arc>()
     private val nodes = mutableSetOf<String>()
 
@@ -58,39 +58,39 @@ class Graph {
 // Figure 4 and named notation
 // ------------------------------------------------------------------------------------------------
 
-enum class Gender { F, M }
-data class Human(val name: String, val gender: Gender, val height: Int = 180)
-data class Membership(val name: String, val gender: Gender)
+internal enum class Gender { F, M }
+internal data class Human(val name: String, val gender: Gender, val height: Int = 180)
+internal data class Membership(val name: String, val gender: Gender)
 
 // ------------------------------------------------------------------------------------------------
 // Navigation: [b.flights.passengers.passport]
 // ------------------------------------------------------------------------------------------------
 
-data class Passport(@AspId val number: String, val country: String)
-data class Traveller(@AspId val name: String, val passport: Passport)
-data class Flight(
+internal data class Passport(@AspId val number: String, val country: String)
+internal data class Traveller(@AspId val name: String, val passport: Passport)
+internal data class Flight(
     @AspId val code: String,
     @AspAssociation val crew: Set<Traveller>,
     @AspAssociation val passengers: Set<Traveller>,
 )
-data class AirCompany(@AspId val name: String, @AspAssociation val flights: List<Flight>)
+internal data class AirCompany(@AspId val name: String, @AspAssociation val flights: List<Flight>)
 
 // ------------------------------------------------------------------------------------------------
 // Figures 5 and 6: team building, mapped with JPA annotations
 // ------------------------------------------------------------------------------------------------
 
 @Entity
-data class Skill(@Id val name: String, val isCrucial: Boolean, val isHeavy: Boolean)
+internal data class Skill(@Id val name: String, val isCrucial: Boolean, val isHeavy: Boolean)
 
 @Entity
-data class Employee(
+internal data class Employee(
     @Id val id: Int,
     val name: String,
     @OneToMany @JoinTable(name = "hasSkill") val skills: Set<Skill>,
 )
 
 @Entity
-data class Shift(
+internal data class Shift(
     @Id val id: Int,
     val date: LocalDate,
     val duration: Int,
@@ -99,11 +99,11 @@ data class Shift(
 )
 
 @Entity
-data class AllocationDiary(@Id val id: Int, @ManyToOne val employee: Employee, @ManyToOne val skill: Skill, val date: LocalDate)
+internal data class AllocationDiary(@Id val id: Int, @ManyToOne val employee: Employee, @ManyToOne val skill: Skill, val date: LocalDate)
 
 @Entity
 @Table(name = "calendar")
-data class WorkCalendar(
+internal data class WorkCalendar(
     @Id val id: Int,
     @ManyToOne val employee: Employee,
     val date: LocalDate,
@@ -114,17 +114,17 @@ data class WorkCalendar(
 )
 
 @Entity
-data class Allocation(
+internal data class Allocation(
     @Id @GeneratedValue val id: Int,
     @ManyToOne val employee: Employee,
     @ManyToOne val shift: Shift,
     @ManyToOne val skill: Skill,
 )
 
-class NoAllocationFound : Exception("No allocation found")
+internal class NoAllocationFound : Exception("No allocation found")
 
 /** Figure 6, line by line (`fromDB` sources are passed in as objects here; see JdbcSpec). */
-fun computeTeam(
+internal fun computeTeam(
     s: Shift,
     e: Set<Employee>,
     maxGap: Int,
@@ -188,7 +188,7 @@ fun computeTeam(
     return teams
 }
 
-class ModuleSpec : FunSpec({
+internal class ModuleSpec : FunSpec({
 
     context("Figure 1: 3-colorability with in/out mappings") {
         test("a triangle is 3-colorable") {

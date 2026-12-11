@@ -8,7 +8,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 
-class SolverSpec : FunSpec({
+internal class SolverSpec : FunSpec({
 
     context("normal programs") {
         test("facts and stratified rules are decided by the grounder") {

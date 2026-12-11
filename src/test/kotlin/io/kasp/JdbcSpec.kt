@@ -12,9 +12,9 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import java.time.LocalDate
 import javax.sql.DataSource
 
-data class Absence(val person: String, val day: LocalDate)
+internal data class Absence(val person: String, val day: LocalDate)
 
-class JdbcSpec : FunSpec({
+internal class JdbcSpec : FunSpec({
 
     val db: DataSource = jdbcDataSource("jdbc:h2:mem:kasp;DB_CLOSE_DELAY=-1")
 

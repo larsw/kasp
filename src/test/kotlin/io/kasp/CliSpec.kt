@@ -11,7 +11,7 @@ import io.kotest.matchers.string.shouldContain
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 
-class CliSpec : FunSpec({
+internal class CliSpec : FunSpec({
 
     data class Result(val status: Int, val out: String, val err: String)
 

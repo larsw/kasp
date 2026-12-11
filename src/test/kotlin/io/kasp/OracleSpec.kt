@@ -1,11 +1,15 @@
 package io.kasp
 
 import io.kotest.assertions.withClue
+import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.arbitrary.boolean
+import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
 import kotlin.random.Random
 
@@ -13,7 +17,8 @@ import kotlin.random.Random
  * Cross-checks the solver against a brute-force implementation of the answer set semantics
  * (Gelfond-Lifschitz reduct and minimal models) on random small ground programs.
  */
-class OracleSpec : FunSpec({
+@OptIn(ExperimentalKotest::class)
+internal class OracleSpec : FunSpec({
 
     test("random normal programs agree with the oracle") {
         checkAll(PropTestConfig(iterations = 400, seed = 1234), programs(disjunction = false, choice = false, aggregates = false)) { p ->
@@ -30,6 +35,25 @@ class OracleSpec : FunSpec({
     test("random programs with choices, constraints and #count agree with the oracle") {
         checkAll(PropTestConfig(iterations = 400, seed = 7), programs(disjunction = true, choice = true, aggregates = true)) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+        }
+    }
+
+    // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
+    val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
+
+    test("the order of the rules does not change the answer sets") {
+        checkAll(150, larger, Arb.long()) { p, seed ->
+            val shuffled = p.rules.shuffled(Random(seed)).joinToString("\n")
+            withClue(p.text + "\n---\n" + shuffled) { answers(shuffled) shouldBe answers(p.text) }
+        }
+    }
+
+    test("a constraint on an atom keeps exactly the answer sets that satisfy it") {
+        checkAll(150, larger, Arb.int(0..11), Arb.boolean()) { p, k, present ->
+            val atom = "a${k % p.atoms}"
+            val constraint = if (present) ":- not $atom." else ":- $atom."
+            val expected = answers(p.text).filter { (atom in it.split(" ")) == present }.toSet()
+            withClue(p.text + "\n" + constraint) { answers(p.text + "\n" + constraint) shouldBe expected }
         }
     }
 })
@@ -112,12 +136,18 @@ private class GenProgram(val atoms: Int, val rules: List<GenRule>) {
     }
 }
 
-private fun programs(disjunction: Boolean, choice: Boolean, aggregates: Boolean): Arb<GenProgram> = arbitrary { rs ->
+private fun programs(
+    disjunction: Boolean,
+    choice: Boolean,
+    aggregates: Boolean,
+    atomCount: IntRange = 2..6,
+    maxRules: Int = 8,
+): Arb<GenProgram> = arbitrary { rs ->
     val r: Random = rs.random
-    val atoms = r.nextInt(2, 7)
+    val atoms = r.nextInt(atomCount.first, atomCount.last + 1)
     fun atom() = r.nextInt(atoms)
     fun distinctAtoms(n: Int) = (0 until atoms).shuffled(r).take(n)
-    val rules = List(r.nextInt(1, 9)) {
+    val rules = List(r.nextInt(1, maxRules + 1)) {
         val roll = r.nextInt(100)
         val kind = when {
             choice && roll < 15 -> Kind.CHOICE

@@ -16,24 +16,37 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.kasp.syntax.parseTerm
+import io.kotest.property.Arb
+import io.kotest.property.arbitrary.Codepoint
+import io.kotest.property.arbitrary.bind
+import io.kotest.property.arbitrary.choice
+import io.kotest.property.arbitrary.enum
+import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.of
+import io.kotest.property.arbitrary.orNull
+import io.kotest.property.arbitrary.printableAscii
+import io.kotest.property.arbitrary.set
+import io.kotest.property.arbitrary.string
+import io.kotest.property.checkAll
 import java.time.LocalDate
 
-enum class Colour { RED, GREEN, DARK_BLUE }
+internal enum class Colour { RED, GREEN, DARK_BLUE }
 
-data class Address(val city: String, val zip: Int)
-data class Person(val name: String, val age: Int, val address: Address, val favourite: Colour? = null)
-data class Tree(val label: String, val child: Tree?)
-data class Bag(val items: List<String>)
-data class Event(val name: String, val day: LocalDate)
+internal data class Address(val city: String, val zip: Int)
+internal data class Person(val name: String, val age: Int, val address: Address, val favourite: Colour? = null)
+internal data class Tree(val label: String, val child: Tree?)
+internal data class Bag(val items: List<String>)
+internal data class Event(val name: String, val day: LocalDate)
 
 @AspPredicate("emp")
-data class Emp(@AspId val id: Int, @AspColumn("fullName") val name: String, @AspTransient val cache: String = "")
+internal data class Emp(@AspId val id: Int, @AspColumn("fullName") val name: String, @AspTransient val cache: String = "")
 
-data class Team(@AspId val id: String, val lead: Emp, @AspAssociation("member") val members: Set<Emp>)
+internal data class Team(@AspId val id: String, val lead: Emp, @AspAssociation("member") val members: Set<Emp>)
 
-class Money(val cents: Long)
+internal class Money(val cents: Long)
 
-class MappingSpec : FunSpec({
+internal class MappingSpec : FunSpec({
 
     fun facts(block: AspModule.() -> Unit): Set<String> =
         aspModule(block = block).solve().shouldBeRight().single().atoms.map { it.toString() }.toSet()
@@ -147,5 +160,25 @@ class MappingSpec : FunSpec({
         val emps = module.solve().shouldBeRight().single().objects<Emp>("emp").shouldBeRight()
         emps.map { it.name }.toSet() shouldBe setOf("Zed", "Yan")
         emps.map { it.id }.toSet() shouldBe setOf(1, 2)
+    }
+
+    test("any set of objects round-trips through facts, a copying rule and back") {
+        val strings = Arb.string(0..8, Arb.choice(Codepoint.printableAscii(), Arb.of(listOf('"', '\\', '\n', 'é').map { Codepoint(it.code) })))
+        val addresses = Arb.bind(strings, Arb.int(), ::Address)
+        val people = Arb.bind(strings, Arb.int(), addresses, Arb.enum<Colour>().orNull()) { n, a, ad, c -> Person(n, a, ad, c) }
+        checkAll(300, Arb.set(people, 0..5)) { input ->
+            val answer = aspModule {
+                input("person", input)
+                rules("copy(N,A,C,Z,F) :- person(N,A,C,Z,F).")
+            }.solve().shouldBeRight().single()
+            answer.objects<Person>("copy").shouldBeRight() shouldBe input
+        }
+    }
+
+    test("term() renders any string so that it parses back to the same term") {
+        checkAll(1000, Arb.string(0..12, Codepoint.printableAscii())) { s ->
+            val t = term(s)
+            parseTerm(t.toString()).shouldBeRight() shouldBe t
+        }
     }
 })
