@@ -34,7 +34,7 @@ Requirements: JDK 21+ (built and tested with JDK 25), Maven 3.9.
 mvn verify                       # build, run all tests, write <module>/target/site/jacoco/index.html
 java -jar kasp/target/kasp-*-cli.jar program.lp -n 0
 scripts/fuseki-demo.sh           # map coloring over RDF in an embedded Fuseki (--serve keeps it running)
-scripts/benchmark.sh             # time the CLI on docs/whitepaper/bench (median of 3 runs)
+scripts/benchmark.py             # time kasp, clingo and DLV2 on docs/whitepaper/bench (see --help)
 scripts/build-whitepaper.sh      # docs/whitepaper/build/whitepaper.pdf (needs TeX Live with latexmk)
 ```
 

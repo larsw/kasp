@@ -28,6 +28,7 @@
 | property (of an RDF triple) | predicate (for RDF) | avoids a clash with ASP predicates; Section 3.5
 | store | triple store, RDF database | a kasp-rdf `RdfStore`: local dataset or SPARQL endpoint
 | triple term | quoted triple | RDF 1.2
+| DLV2 | DLV 2, DLV-2 | the system measured in Section 6.4 (`sec:perf`, version 2.1.2); plain DLV is the older system JASP used
 |===
 
 == Spelling, hyphenation, capitalization
@@ -56,7 +57,7 @@
 * Define at first use in the abstract, again in the executive summary where used, and again in
   the body.
 * No list of abbreviations.
-* Do not define: ASP-Core-2, DLV, JASP, clingo, H2, SQL, SPARQL, UUID, NP, co-NP (names or standard notation).
+* Do not define: ASP-Core-2, DLV, DLV2, JASP, clingo, H2, SQL, SPARQL, UUID, NP, co-NP (names or standard notation).
 
 [cols="1,3"]
 |===
@@ -84,7 +85,8 @@
 * Decimal marker: point. Thousands: comma in prose and tables (1,200; 14,200; 100,000).
 * Parameter values in math have no separator: `$n = 1000$`.
 * Number and unit separated by a tie: `0.11~s`. Percent without a space: `91.6\%`.
-* Times in seconds with two decimals in tables, one in prose where rounded (12.8~s).
+* Times in the comparison table (`tab:perf`) in milliseconds without decimals, with a thousands comma.
+  In prose in seconds, one decimal where rounded (12.8~s), and in milliseconds below 0.1~s (2~ms).
 
 == Numbering and cross-references
 
