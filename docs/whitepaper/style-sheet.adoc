@@ -48,6 +48,8 @@
 | core-guided (optimization) | core guided
 | branch and bound (noun), branch-and-bound (modifier) |
 | 3-coloring, 3-colorability | 3-colouring
+| traveling salesman (problem) | travelling salesman, TSP
+| Sudoku (capitalized) | sudoku
 |===
 
 * Headings: Title Case (jip convention).
