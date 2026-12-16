@@ -346,14 +346,17 @@ The cache works only with the exact JDK build and jar it was made with, so rebui
 
 ## Examples
 
-[`examples/`](examples) has ten classic problems as ASP programs, each an encoding (`name.lp`) and an
-instance (`name.instance.lp`): clique, independent set, vertex cover, dominating set, knapsack, subset
-sum, sudoku, travelling salesman, SAT and MaxSAT (`sat.lp`, `maxsat.lp`) and maximum flow
-(`max_flow.lp`). Files are concatenated, so a problem runs as
+[`examples/`](examples) has twenty classic problems as ASP programs, each an encoding (`name.lp`) and, for
+most, an instance (`name.instance.lp`): clique, independent set, vertex cover, dominating set, graph coloring
+and chromatic number, knapsack, subset sum, equal sum partition, bin packing, numerical 3-dimensional matching,
+sudoku, n queens, travelling salesman, SAT and MaxSAT, maximum flow, Ramsey graphs, wolf-goat-cabbage,
+family relations (`family.lp`), prime numbers (`primes.lp`) and perfect numbers. Problems without an
+instance file take their size from a constant (`-c n=6`). Files are concatenated, so a problem runs as
 
 ```sh
 scripts/kasp -n 0 examples/clique.lp examples/clique.instance.lp
 scripts/kasp -n 0 -c b=2 examples/sudoku.lp        # all 288 filled 4 by 4 boards
+scripts/kasp -n 0 -c n=6 examples/n_queens.lp      # the 4 solutions on a 6 by 6 board
 ```
 
 [`ExamplesSpec`](kasp/src/test/kotlin/io/kasp/ExamplesSpec.kt) runs every example and compares its answer

@@ -148,7 +148,7 @@ problem (SAT) then computes the answer sets; it propagates weight constraints na
 unfounded sets, checks disjunctive programs for minimality, and finds optimal answer sets with a
 core-guided algorithm. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 645 tests cover 97.9\% of the
+implementation of the semantics on 1,200 random programs, and 656 tests cover 97.9\% of the
 lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 12,
 mostly small instances on which starting the JVM (about 0.12~s) took most of kasp's time. It was faster than both on four instances, among them the largest queens and coloring
 instances. On the largest Hamiltonian cycle, it took 4 times as long as clingo and 37 times as
@@ -196,7 +196,7 @@ obstacles for Kotlin. For an organization, this has the following effects.
 \item[Results checked against the definition.] Besides example-based tests, the solver is
   checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
   programs, and against further properties on larger random programs. The tests also check
-  example programs for ten classic problems, such as knapsack and Sudoku.
+  example programs for twenty classic problems, such as knapsack and Sudoku.
 \end{description}
 
 This report describes kasp 0.3.0-SNAPSHOT, the development version after the second release,
@@ -860,12 +860,16 @@ format of common ASP systems (\code{Answer: 1}, \code{SATISFIABLE}, \code{Optimi
 \code{OPTIMUM FOUND}). The exit status is 0 on success, whether or not the program has answer
 sets, 1 for errors in the program, and 2 for usage errors.
 
-The directory \file{examples} holds encodings of ten classic problems, each with a small
-instance in a file of its own. Four are graph problems: maximum clique, maximum independent set,
-minimum vertex cover, and minimum dominating set. The others are 0/1 knapsack, subset sum,
-Sudoku, the traveling salesman problem, SAT (with maximum satisfiability as a second encoding),
-and maximum flow. All use choice rules,
-and most also use aggregates or \code{\#minimize} and \code{\#maximize}. The command line
+The directory \file{examples} holds encodings of twenty classic problems. Five are graph
+problems: maximum clique, maximum independent set, minimum vertex cover, minimum dominating set,
+and graph coloring (also as chromatic number). Five are number problems: 0/1 knapsack, subset
+sum, equal sum partition, bin packing, and numerical 3-dimensional matching. Four are puzzles:
+Sudoku, $n$ queens, Ramsey graphs (no triangle, no three pairwise unconnected nodes), and the
+wolf, goat, and cabbage river crossing. Three more are the traveling salesman problem, SAT (also
+as maximum satisfiability), and maximum flow. Family relations, primes, and perfect numbers only
+derive facts and have one answer set; all other encodings use choice rules, and most also
+aggregates or \code{\#minimize} and \code{\#maximize}. Fifteen problems have a small instance
+file; the others take their size from a constant, such as $n$ for $n$ queens. The command line
 concatenates its input files, so \code{examples/knapsack.lp examples/knapsack.instance.lp} as arguments solves the
 knapsack instance. Section~\ref{sec:oracle} describes how the tests check the answers.
 
@@ -1164,8 +1168,8 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 645 tests in 25 Kotest~\cite{kotest} specifications, listed in
-Tables~\ref{tab:tests} and~\ref{tab:tests-api}: 627 for the core library and 18 for kasp-rdf. Of these, 356 are the
+The build runs 656 tests in 25 Kotest~\cite{kotest} specifications, listed in
+Tables~\ref{tab:tests} and~\ref{tab:tests-api}: 638 for the core library and 18 for kasp-rdf. Of these, 356 are the
 programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. The
 tests pass with OpenJDK 25 on the development machine. The JDBC tests use an in-memory H2~\cite{h2} database. The RDF tests
 use local Jena datasets and a Fuseki server that each test run starts on a free port of the
@@ -1201,10 +1205,10 @@ with 1, 2, 4, and 7 threads, the life cycle of solver threads, statistics, \code
 \code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
 body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
 projection, division by zero, constants. \\
-\code{ExamplesSpec} & 12 & The example programs (Section~\ref{sec:cli}): optimal answer
-sets of the four graph problems, knapsack, maximum satisfiability, the traveling salesman problem,
-and maximum flow, and all answer sets of subset sum and SAT, against brute-force search; the single
-solution of a Sudoku puzzle and the 288 fillings of an empty $4 \times 4$ board. \\
+\code{ExamplesSpec} & 23 & The example programs (Section~\ref{sec:cli}): the optimal or all
+answer sets of nineteen problems against brute-force search, some for several values of a
+constant; the single solution of a Sudoku puzzle and the 288 fillings of an empty $4 \times 4$
+board. \\
 \code{SatSolverPropertySpec} & 8 & The SAT core against exhaustive search on random formulas,
 also under extreme settings and under assumptions; enumeration yields every model exactly
 once. \\
@@ -1220,7 +1224,7 @@ during lazy enumeration and optimization, \code{--stats}. \\
 literals make a tautology. \\
 \code{HashSpreadSpec} & 1 & Atoms over small integers have almost distinct hash codes. \\
 \midrule
-Sum & 532 & \\
+Sum & 543 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1311,11 +1315,21 @@ the optimal answer sets must be the same under the default and the extreme setti
 to random 3-SAT formulas with four to five clauses per variable, close to the threshold between
 satisfiable and unsatisfiable formulas.
 
-\code{ExamplesSpec} checks whole encodings in the same way. For nine of the ten example programs
-(Section~\ref{sec:cli}), Kotlin code that shares nothing with the encoding searches the instance
-exhaustively. It tries every subset of the nodes, items, or numbers, every truth assignment, every
-tour from the first city, and every whole-number flow within the capacities. The answer
-sets must be exactly the optimal solutions, or all solutions for subset sum and SAT. An error in an encoding,
+\code{ExamplesSpec} checks whole encodings in the same way. For nineteen of the twenty example
+problems (Section~\ref{sec:cli}), Kotlin code that shares nothing with the encoding searches the
+instance exhaustively. It tries every subset of the nodes, items, numbers, or possible edges,
+and every truth assignment. It also tries every assignment of items to bins or colors to nodes,
+every tour from the first city, and every whole-number flow within the capacities. For the
+queens and the matching, it tries every permutation of the columns or partners, and for the
+river crossing every sequence of crossings. It derives the family relations from the
+parent relation, the ancestors by iterating to a fixed point. It tests every number up to the
+limit for primes and perfect numbers.
+
+The answer sets must be exactly the optimal solutions of
+the optimization problems and all solutions of the others. For $n$ queens, the primes, the
+Ramsey graphs, and the river crossing, the test does this for several values of the constant,
+such as boards of size 4 to 8. The Ramsey graphs are checked on five and six nodes; on six
+nodes there are none. An error in an encoding,
 or an answer set that the solver loses or invents, shows up as a difference. For Sudoku, the
 test checks that the puzzle has exactly one solution. This solution must keep the clues and
 fill every row, column, and box with the digits 1 to 9. It also checks that an empty
@@ -1698,7 +1712,7 @@ academic and non-commercial educational use and use by non-profit organizations.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 645 tests, write the coverage reports
+mvn verify                      # build, run the 656 tests, write the coverage reports
 scripts/benchmark.py --runs 5   # the comparison table; --format latex for this report
 scripts/benchmark.py --systems kasp --warm 10   # kasp run ten times in one JVM
 scripts/build-aot-cache.sh      # optional AOT cache for scripts/kasp (JDK 25)
