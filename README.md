@@ -344,6 +344,21 @@ scripts/kasp program.lp          # uses the cache if it exists, otherwise plain 
 
 The cache works only with the exact JDK build and jar it was made with, so rebuild it after either changes. kasp targets Java 21, so the cache stays optional. `scripts/kasp` reads `$KASP_AOT_CACHE` if you keep the cache elsewhere.
 
+## Examples
+
+[`examples/`](examples) has ten classic problems as ASP programs, each an encoding (`name.lp`) and an
+instance (`name.instance.lp`): clique, independent set, vertex cover, dominating set, knapsack, subset
+sum, sudoku, travelling salesman, SAT and MaxSAT (`sat.lp`, `maxsat.lp`) and maximum flow
+(`max_flow.lp`). Files are concatenated, so a problem runs as
+
+```sh
+scripts/kasp -n 0 examples/clique.lp examples/clique.instance.lp
+scripts/kasp -n 0 -c b=2 examples/sudoku.lp        # all 288 filled 4 by 4 boards
+```
+
+[`ExamplesSpec`](kasp/src/test/kotlin/io/kasp/ExamplesSpec.kt) runs every example and compares its answer
+sets with a brute force search over the instance's facts.
+
 ## The ASP language
 
 ASP-Core-2 syntax plus DLV's `v` for disjunction:

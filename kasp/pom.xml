@@ -73,6 +73,16 @@
     </dependencies>
 
     <build>
+        <testResources>
+            <testResource>
+                <directory>src/test/resources</directory>
+            </testResource>
+            <testResource>
+                <!-- the example programs, so that ExamplesSpec can run them -->
+                <directory>${project.basedir}/../examples</directory>
+                <targetPath>examples</targetPath>
+            </testResource>
+        </testResources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
