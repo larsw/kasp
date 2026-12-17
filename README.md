@@ -261,6 +261,41 @@ reads the rows into memory instead, so it works with any JDBC driver but not wit
 do not fit in memory. SQL `NULL` becomes the symbol `null`. Note that ASP orders all symbols
 after all integers, so `H > 20` holds for `H = null`; exclude nulls explicitly.
 
+#### Reading only the rows the rules use
+
+Database and SPARQL sources read only the rows that some rule can use, when kasp can tell
+which rows those are. For every use of the relation, the constants in its argument positions
+and the comparisons of an argument's variable with a constant in the same body are collected;
+the source reads the rows that satisfy all conditions of at least one use:
+
+```kotlin
+fromTable(dataSource, "Emp", "emp")
++"#show rich/1. rich(X) :- emp(X, sales, S), S > 900."
+// SELECT * FROM Emp WHERE ("DEPT" = ? AND ("SALARY" > ? OR "SALARY" IS NULL))
+```
+
+Facts are part of answer sets, so a relation is filtered only when dropping a fact cannot
+change them. The whole relation is read when:
+
+- it is shown: the program has no `#show`, or `#show emp/3.`;
+- the object mapping reads it (an `output`, or an object input with the same predicate);
+- a rule derives it (it occurs in a head), or it occurs under `not` or in an aggregate;
+- one use has no condition, as in `p(X) :- emp(X, D, S).`
+
+The rules still apply their own conditions, so a source may push any subset of them, and
+pushes only what it can express exactly. SQL gets bind parameters for equalities on integer,
+decimal, text and boolean columns, and orderings on integer columns (`S > 900` keeps
+`NULL`, since ASP orders `null` after every number). SPARQL gets a `FILTER` for equalities
+with IRIs, strings, symbols and integers. Orderings on text, dates and floats, `null`,
+columns read through a custom codec, and joins between relations are left to the rules. If
+the database or endpoint rejects the narrowed query, the plain one runs. On a 100,000-row
+table, the rule above reads 990 rows and solves in about 5 ms instead of 50 ms.
+
+Push-down is on by default. Switch it off for a module with `module.pushDown = false`, or
+for one source with `fromTable(..., pushDown = false)` (also `fromQuery`, `fromSparql`,
+`fromGraph`). `module.selection("emp", 3)` shows what a source is told, and
+`selectiveSource` lets your own sources use it.
+
 ### RDF and SPARQL
 
 The `kasp-rdf` module (`io.kasp:kasp-rdf`, built on Apache Jena 6) does for RDF what the JDBC
@@ -301,6 +336,9 @@ kasp {
 - `toGraph` writes atoms of arity 3 as triples, or `p(S, O)` and `p(S)` with a given
   `property` as `S property O` and `S property true`. Numbers become `xsd:integer`,
   `true`/`false` `xsd:boolean`, other values string literals.
+- When the relation is hidden from answer sets, `fromSparql` and `fromGraph` read only the
+  solutions the rules can use, as database sources do: `triple(S, iri("...knows"), O)` under
+  `#show reaches/2.` adds `FILTER(sameTerm(?p, <...knows>))` to the query.
 - Query errors, HTTP failures and refused updates are `KaspError.DatabaseError` values.
 
 `scripts/fuseki-demo.sh` starts an embedded Fuseki with the countries of South America, lets
@@ -420,8 +458,8 @@ kasp/src/main/kotlin/io/kasp/        the library (io.kasp:kasp)
   ground/    core rewriting and grounder
   solve/     CDCL solver and answer set search
   mapping/   annotations, codecs, object/fact mapping
-  module/    named notation, navigation, schema validation
-  jdbc/      fromTable / fromQuery / toTable
+  module/    named notation, navigation, schema validation, push-down analysis
+  jdbc/      fromTable / fromQuery / toTable, SQL push-down
   cli/       command-line front end
 kasp-rdf/src/main/kotlin/io/kasp/rdf/   RDF via SPARQL on Apache Jena (io.kasp:kasp-rdf)
 kasp-rdf/src/test/kotlin/io/kasp/rdf/   Fuseki integration tests; demo/ the map-coloring demo
