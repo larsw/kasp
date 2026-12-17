@@ -17,6 +17,15 @@ Systems:
 
 A system that is not installed is left out with a note on standard error.
 
+--kasp NAME=COMMAND (repeatable) replaces the kasp column with one column per COMMAND, to compare
+ways of running the CLI: a native binary (scripts/build-native-image.sh), JVM options or kasp
+options such as -t 8. The program file and its options are appended to COMMAND:
+
+  scripts/benchmark.py --systems kasp --kasp "jvm=java -jar path/to/cli.jar" --kasp native=kasp/target/kasp-native
+
+The runs of all systems are interleaved (one run of each, then the next), so that a change in the
+machine's speed during a benchmark affects them alike.
+
 Warm mode (--warm N) changes only the kasp column. Instead of starting a JVM per run, one JVM
 runs the benchmark N times (scripts/Warm.java, started with the Java source launcher), so the
 JIT compiler has warmed up. Each run is timed inside the JVM around the CLI's run function:
@@ -31,6 +40,7 @@ import argparse
 import csv
 import os
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -147,6 +157,24 @@ class Kasp:
         if "OPTIMUM FOUND" in out.splitlines():
             return Outcome("optimum", models, matches(r"^Optimization: (.+)$", out)[-1])
         return Outcome("satisfiable" if models > 0 else "unsatisfiable", models)
+
+
+class KaspCommand(Kasp):
+    """kasp started with a given command (--kasp), for example a native binary."""
+
+    def __init__(self, spec: str):
+        self.name, _, command = spec.partition("=")
+        self.column = self.name
+        self.prefix = shlex.split(command)
+        if not self.name or not self.prefix:
+            raise ValueError(f"--kasp needs NAME=COMMAND, not {spec!r}")
+
+    def version(self) -> str:
+        return shlex.join(self.prefix)
+
+    def command(self, program: Path, case: Case, optimize: bool, consts: dict[str, int]) -> list[str]:
+        defines = [arg for name, value in case.consts for arg in ("-c", f"{name}={value}")]
+        return [*self.prefix, str(program), "-n", str(case.models), *defines]
 
 
 class Clingo:
@@ -291,6 +319,8 @@ def main() -> int:
     parser.add_argument("--runs", type=int, default=3, help="runs per benchmark and system (default 3)")
     parser.add_argument("--timeout", type=float, default=300, help="seconds per run (default 300)")
     parser.add_argument("--systems", default="kasp,clingo,dlv", help="comma-separated (default kasp,clingo,dlv)")
+    parser.add_argument("--kasp", action="append", default=[], metavar="NAME=COMMAND",
+                        help="run kasp with this command instead of java -jar, as its own column (repeatable)")
     parser.add_argument("--format", choices=("markdown", "latex"), default="markdown")
     parser.add_argument("--warm", type=int, metavar="N", default=0,
                         help="run kasp N times (at least 2) in one JVM and report the median of the runs after the first")
@@ -300,6 +330,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.warm == 1 or args.warm < 0:
         parser.error("--warm needs at least 2 runs: the first is dropped as warm-up")
+    if args.warm and args.kasp:
+        parser.error("--warm and --kasp cannot be combined")
     cases = [case for case in CASES if not args.only or re.search(args.only, plain(case.label))]
 
     available = {"kasp": lambda: Kasp(args.warm),
@@ -307,12 +339,13 @@ def main() -> int:
                  "dlv": lambda: (path := find("DLV", "dlv2", "dlv")) and Dlv(path)}
     systems = []
     for name in args.systems.split(","):
-        system = available[name]()
-        if system:
-            systems.append(system)
-            print(f"{name}: {system.version()}", file=sys.stderr)
-        else:
-            print(f"{name}: not found, left out", file=sys.stderr)
+        found = [KaspCommand(spec) for spec in args.kasp] if name == "kasp" and args.kasp else [available[name]()]
+        for system in found:
+            if system:
+                systems.append(system)
+                print(f"{system.name}: {system.version()}", file=sys.stderr)
+            else:
+                print(f"{name}: not found, left out", file=sys.stderr)
 
     rows, records, disagreements = [], [], 0
     with tempfile.TemporaryDirectory() as tmp:
@@ -324,27 +357,29 @@ def main() -> int:
             if case.program is not None and not program.exists():
                 shutil.copy(BENCH / case.program, program)
             optimize = ":~" in program.read_text()
-            results = {}
+            results = {system.name: [] for system in systems}
+
+            def record(system, i: int, result: Run) -> None:
+                records.append([plain(case.label), system.name, i + 1, f"{result.wall:.4f}", f"{result.cpu:.4f}",
+                                f"{result.rss_mb:.1f}", result.timed_out,
+                                *(astuple(result.outcome) if result.outcome else ("", "", "")), result.error])
+
             for system in systems:
-                runs = []
                 if getattr(system, "warm", 0):
                     runs = run_warm(system, program, case, args.timeout)
                     for i, result in enumerate(runs):
-                        records.append([plain(case.label), system.name, i + 1, f"{result.wall:.4f}", f"{result.cpu:.4f}",
-                                        f"{result.rss_mb:.1f}", result.timed_out,
-                                        *(astuple(result.outcome) if result.outcome else ("", "", "")), result.error])
-                    if len(runs) > 1:
-                        runs = runs[1:]  # the first run is warm-up
-                for i in range(0 if runs else args.runs):
+                        record(system, i, result)
+                    results[system.name] = runs[1:] if len(runs) > 1 else runs  # the first run is warm-up
+            cold = [system for system in systems if not getattr(system, "warm", 0)]
+            for i in range(args.runs):
+                for system in list(cold):
                     result = run(system, program, case, optimize, args.timeout)
-                    runs.append(result)
-                    records.append([plain(case.label), system.name, i + 1, f"{result.wall:.4f}", f"{result.cpu:.4f}",
-                                    f"{result.rss_mb:.1f}", result.timed_out,
-                                    *(astuple(result.outcome) if result.outcome else ("", "", "")), result.error])
+                    results[system.name].append(result)
+                    record(system, i, result)
                     if result.timed_out or result.outcome is None:
-                        break  # one failed run is enough
-                results[system.name] = runs
-                print(f"  {plain(case.label)}: {system.name} {summary(runs, args.timeout)}", file=sys.stderr)
+                        cold.remove(system)  # one failed run is enough
+            for name, runs in results.items():
+                print(f"  {plain(case.label)}: {name} {summary(runs, args.timeout)}", file=sys.stderr)
             outcomes = {name: runs[0].outcome for name, runs in results.items() if runs[0].outcome}
             agreed = len({outcome.key() for outcome in outcomes.values()}) <= 1
             if not agreed:
