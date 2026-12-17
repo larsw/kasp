@@ -1,10 +1,13 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kasp.solve.SatTuning
 import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
@@ -136,6 +139,37 @@ internal class OracleSpec : FunSpec({
                 }
             }
         }
+    }
+
+    test("random programs with recursive convex aggregates agree with the oracle (Ferraris' semantics)") {
+        for ((seed, disjunction) in listOf(61L to false, 62L to true)) {
+            checkAll(PropTestConfig(iterations = 400, seed = seed), aggregatePrograms(disjunction, convex = true)) { p ->
+                withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+            }
+        }
+    }
+
+    test("recursive aggregates agree with the oracle when the solver restarts constantly and deletes learnt clauses eagerly") {
+        checkAll(PropTestConfig(iterations = 200, seed = 63), aggregatePrograms(disjunction = true, convex = true)) { p ->
+            withClue(p.text) { tunedAnswers(p.text, NO_GLUE) shouldBe p.oracle() }
+        }
+    }
+
+    test("non-convex aggregates agree with the oracle unless they are recursive, which is an error") {
+        var rejected = 0
+        checkAll(PropTestConfig(iterations = 400, seed = 64), aggregatePrograms(disjunction = true, convex = false)) { p ->
+            withClue(p.text) {
+                either { Kasp.solve(p.text).map { it.toString() }.toSet() }.fold(
+                    { e ->
+                        rejected++
+                        e.shouldBeInstanceOf<KaspError.GroundingError>().detail shouldContain "is not supported (it is not"
+                    },
+                    { it shouldBe p.oracle() },
+                )
+            }
+        }
+        // Most programs are accepted: the error is for positive recursion through a non-convex aggregate.
+        (rejected in 1..300) shouldBe true
     }
 
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
@@ -516,3 +550,181 @@ private fun programs(
     }
     GenProgram(atoms, rules)
 }
+
+// ---------------------------------------------------------------------------------------------
+// Aggregates in recursion: an oracle for Ferraris' semantics, which gringo/clingo implement.
+// Written from the definitions, independently of the solver: a program is a propositional formula,
+// an aggregate the conjunction of Ferraris' implications, and an answer set X a model of the
+// formula with no proper subset that satisfies its reduct w.r.t. X.
+// ---------------------------------------------------------------------------------------------
+
+private sealed interface PropFormula {
+    data class Var(val atom: Int) : PropFormula
+    data class And(val parts: List<PropFormula>) : PropFormula
+    data class Or(val parts: List<PropFormula>) : PropFormula
+    data class Implies(val premise: PropFormula, val conclusion: PropFormula) : PropFormula
+
+    fun holds(m: Set<Int>): Boolean = when (this) {
+        is Var -> atom in m
+        is And -> parts.all { it.holds(m) }
+        is Or -> parts.any { it.holds(m) }
+        is Implies -> !premise.holds(m) || conclusion.holds(m)
+    }
+
+    /** Ferraris' reduct: every maximal subformula that [m] does not satisfy becomes false. */
+    fun reduct(m: Set<Int>): PropFormula = if (!holds(m)) FALSE else when (this) {
+        is Var -> this
+        is And -> And(parts.map { it.reduct(m) })
+        is Or -> Or(parts.map { it.reduct(m) })
+        is Implies -> Implies(premise.reduct(m), conclusion.reduct(m))
+    }
+
+    companion object {
+        val TRUE: PropFormula = And(emptyList())
+        val FALSE: PropFormula = Or(emptyList())
+        fun not(f: PropFormula): PropFormula = Implies(f, FALSE)
+    }
+}
+
+/** A literal over atom `a<atom>`. */
+private data class BodyLit(val atom: Int, val positive: Boolean) {
+    fun formula(): PropFormula = if (positive) PropFormula.Var(atom) else PropFormula.not(PropFormula.Var(atom))
+    override fun toString(): String = if (positive) "a$atom" else "not a$atom"
+}
+
+/** An aggregate element `w,e<id> : condition`; elements with the same id have the same tuple. */
+private data class AggElement(val weight: Int, val id: Int, val condition: List<BodyLit>) {
+    override fun toString(): String = "$weight,e$id : " + condition.joinToString(", ")
+}
+
+private data class AggLiteral(val function: String, val elements: List<AggElement>, val op: String, val bound: Int, val negated: Boolean) {
+    /** Does the aggregate hold for the set of tuples `(weight, id)`? */
+    fun holdsFor(tuples: Set<Pair<Int, Int>>): Boolean {
+        val weights = tuples.map { it.first }
+        val value: Long = when (function) {
+            "#count" -> tuples.size.toLong()
+            "#sum" -> weights.sumOf { it.toLong() }
+            "#max" -> weights.maxOrNull()?.toLong() ?: Long.MIN_VALUE // #inf
+            else -> weights.minOrNull()?.toLong() ?: Long.MAX_VALUE // #sup
+        }
+        val c = value.compareTo(bound.toLong())
+        return when (op) {
+            "<" -> c < 0
+            "<=" -> c <= 0
+            "=" -> c == 0
+            "!=" -> c != 0
+            ">=" -> c >= 0
+            else -> c > 0
+        }
+    }
+
+    /**
+     * Ferraris' formula: for every set of elements whose tuples do not satisfy the aggregate, if all
+     * their conditions hold then the condition of another element holds.
+     */
+    fun formula(): PropFormula {
+        val n = elements.size
+        val conditions = elements.map { e -> PropFormula.And(e.condition.map { it.formula() }) }
+        val parts = (0 until (1 shl n)).mapNotNull { mask ->
+            val inside = (0 until n).filter { mask and (1 shl it) != 0 }
+            if (holdsFor(inside.map { elements[it].weight to elements[it].id }.toSet())) return@mapNotNull null
+            PropFormula.Implies(PropFormula.And(inside.map { conditions[it] }), PropFormula.Or((0 until n).filter { it !in inside }.map { conditions[it] }))
+        }
+        val f = PropFormula.And(parts)
+        return if (negated) PropFormula.not(f) else f
+    }
+
+    override fun toString(): String =
+        (if (negated) "not " else "") + "$function{ " + elements.joinToString("; ") + " } $op $bound"
+}
+
+private data class AggRule(val kind: Kind, val head: List<Int>, val body: List<BodyLit>, val aggregate: AggLiteral?) {
+    fun formula(): PropFormula {
+        val body = PropFormula.And(body.map { it.formula() } + listOfNotNull(aggregate?.formula()))
+        val head = when (kind) {
+            Kind.RULE -> PropFormula.Or(head.map { PropFormula.Var(it) })
+            Kind.CHOICE -> PropFormula.Or(listOf(PropFormula.Var(head.single()), PropFormula.not(PropFormula.Var(head.single()))))
+            Kind.CONSTRAINT -> PropFormula.FALSE
+        }
+        return PropFormula.Implies(body, head)
+    }
+
+    override fun toString(): String {
+        val b = (body.map { it.toString() } + listOfNotNull(aggregate?.toString())).joinToString(", ")
+        val h = when (kind) {
+            Kind.RULE -> head.joinToString(" | ") { "a$it" }
+            Kind.CHOICE -> "{a${head.single()}}"
+            Kind.CONSTRAINT -> ""
+        }
+        return when {
+            b.isEmpty() -> "$h."
+            h.isEmpty() -> ":- $b."
+            else -> "$h :- $b."
+        }
+    }
+}
+
+private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
+    val text: String = rules.joinToString("\n")
+
+    override fun toString(): String = text
+
+    fun oracle(): Set<String> {
+        val program = PropFormula.And(rules.map { it.formula() })
+        val result = HashSet<String>()
+        for (mask in 0 until (1 shl atoms)) {
+            val m = (0 until atoms).filter { mask and (1 shl it) != 0 }.toSet()
+            if (!program.holds(m)) continue
+            val reduct = program.reduct(m)
+            val elements = m.toList()
+            val minimal = (0 until (1 shl elements.size) - 1).none { subMask ->
+                reduct.holds(elements.filterIndexed { i, _ -> subMask and (1 shl i) != 0 }.toSet())
+            }
+            if (minimal) result += m.map { "a$it" }.sorted().joinToString(" ")
+        }
+        return result
+    }
+}
+
+/**
+ * Small programs whose rules have body aggregates over the same atoms they define, so aggregates
+ * are often recursive: `#count`, `#sum`, `#min`, `#max` with one to four elements whose conditions
+ * are one or two literals, and often several elements with the same tuple. [convex] keeps to
+ * non-negative weights and comparisons other than `!=`.
+ */
+private fun aggregatePrograms(disjunction: Boolean, convex: Boolean, atomCount: IntRange = 2..5, maxRules: Int = 7): Arb<AggProgram> =
+    arbitrary { rs ->
+        val r: Random = rs.random
+        val atoms = r.nextInt(atomCount.first, atomCount.last + 1)
+        fun atom() = r.nextInt(atoms)
+        fun lit(positive: Boolean = r.nextInt(100) < 80) = BodyLit(atom(), positive)
+        fun aggregate(): AggLiteral {
+            val function = listOf("#count", "#sum", "#sum", "#min", "#max").random(r)
+            val elements = List(r.nextInt(1, 5)) {
+                val condition = listOf(lit()) + if (r.nextInt(100) < 25) listOf(lit()) else emptyList()
+                val weight = if (convex) r.nextInt(0, 4) else r.nextInt(-2, 4)
+                AggElement(weight, r.nextInt(0, 3), condition.distinct())
+            }
+            // Elements with the same id share the tuple, so they must have the same weight.
+            val shared = elements.map { e -> e.copy(weight = elements.first { it.id == e.id }.weight) }
+            val ops = if (convex) listOf("<", "<=", "=", ">=", ">", ">=", ">") else listOf("<", "<=", "=", "!=", ">=", ">")
+            return AggLiteral(function, shared, ops.random(r), r.nextInt(0, 5), negated = r.nextInt(100) < 15)
+        }
+        val rules = List(r.nextInt(1, maxRules + 1)) {
+            val roll = r.nextInt(100)
+            val kind = when {
+                roll < 15 -> Kind.CHOICE
+                roll >= 90 -> Kind.CONSTRAINT
+                else -> Kind.RULE
+            }
+            val head = when (kind) {
+                Kind.RULE -> if (disjunction && r.nextInt(100) < 25) (0 until atoms).shuffled(r).take(2) else listOf(atom())
+                Kind.CHOICE -> listOf(atom())
+                Kind.CONSTRAINT -> emptyList()
+            }
+            val body = List(r.nextInt(0, 3)) { lit() }.distinct()
+            val aggregate = if (r.nextInt(100) < 70 || (kind == Kind.CONSTRAINT && body.isEmpty())) aggregate() else null
+            AggRule(kind, head, body, aggregate)
+        }
+        AggProgram(atoms, rules)
+    }

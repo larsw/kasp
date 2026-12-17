@@ -191,4 +191,63 @@ internal class LanguageSpec : FunSpec({
             parsed("#external p. [e.skills](E, S) :- q(E, S).") shouldBe "[e.skills](E,S) :- q(E,S)."
         }
     }
+
+    context("recursive aggregates") {
+        test("company controls: X controls Y if the shares it owns, directly or through controlled companies, exceed 50%") {
+            answers(
+                """
+                company(a;b;c;d).
+                owns(a,b,60). owns(a,c,20). owns(b,c,40). owns(c,d,51). owns(b,d,10). owns(d,a,5).
+                controls(X,Y) :- company(X), company(Y), X != Y,
+                    #sum{ S,Z : owns(Z,Y,S), controls(X,Z) ; S,X : owns(X,Y,S) } > 50.
+                #show controls/2.
+                """,
+            ).map { it.split(" ").filter { a -> a.startsWith("controls") }.joinToString(" ") }.toSet() shouldBe
+                setOf("controls(a,b) controls(a,c) controls(a,d) controls(c,d)")
+        }
+
+        test("threshold activation: a node is active when at least two of its neighbours are") {
+            val program = """
+                edge(1,2). edge(2,3). edge(3,4). edge(4,1). edge(1,3). edge(2,4). edge(4,5). edge(5,6). edge(6,4).
+                edge(X,Y) :- edge(Y,X).
+                active(1). active(2).
+                active(Y) :- edge(_,Y), #count{ X : edge(X,Y), active(X) } >= 2.
+                #show active/1.
+            """
+            answers(program).single() shouldBe "active(1) active(2) active(3) active(4)"
+        }
+
+        test("an atom cannot support itself through an aggregate") {
+            answers("p(1) :- #count{X : p(X)} >= 1.") shouldBe setOf("")
+            answers("m :- #max{ 3 : m; 1 : n } >= 2. n.") shouldBe setOf("n")
+            answers("k :- #min{ 1 : k; 5 : l } <= 2. l.") shouldBe setOf("l")
+            answers("q :- #sum{ 1 : q; 1 : r } >= 1, not s. s :- not r. r :- not s.") shouldBe setOf("s", "q r")
+        }
+
+        test("mutual recursion through a #count with a lower bound") {
+            answers("p(1) :- a. p(2) :- a. p(3). a :- 2 <= #count{ X : p(X) }. b :- not c. c :- not b. p(4) :- b.") shouldBe
+                setOf("a b p(1) p(2) p(3) p(4)", "c p(3)")
+        }
+
+        test("an upper bound only needs to hold in the answer set; = needs both") {
+            // y(4) counts itself: with one x chosen the count would be 2.
+            answers("{ x(1..3) }. y(X) :- x(X). y(4) :- #count{ X : y(X) } <= 1.") shouldBe setOf(
+                "y(4)", "x(2) x(3) y(2) y(3)", "x(1) x(3) y(1) y(3)", "x(1) x(2) y(1) y(2)", "x(1) x(2) x(3) y(1) y(2) y(3)",
+            )
+            answers("p(1). p(X) :- #count{Y : p(Y)} = X.") shouldBe setOf("p(1)")
+            answers("p(X) :- #count{Y : p(Y)} = X, X < 3.") shouldBe emptySet()
+        }
+
+        test("recursive aggregates under negation and in choice rules") {
+            answers("a :- not #count{ 1 : a } >= 1.") shouldBe emptySet()
+            answers("{ a(1..3) } :- #count{ X : a(X) } < 2.") shouldBe setOf("", "a(1)", "a(2)", "a(3)")
+        }
+
+        test("recursion through a non-convex aggregate is an error") {
+            either { Kasp.solve("p(1). p(2) :- #count{Y : p(Y)} != 1.") }.shouldBeLeft().message shouldBe
+                "grounding error: recursive aggregate with '!=' is not supported (it is not convex): p(2) :- #count{Y:p(Y)}!=1."
+            either { Kasp.solve("{ q }. p :- #sum{ -1 : q; 2 : p } >= 0.") }.shouldBeLeft().message shouldStartWith
+                "grounding error: recursive #sum with a negative weight is not supported"
+        }
+    }
 })

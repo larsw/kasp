@@ -44,3 +44,24 @@ p(3) :- f(3).
 a.
 #program step(t).
 b(t).
+
+### recursive-count
+p(1) :- a. p(2) :- a. p(3).
+a :- 2 <= #count{ X : p(X) }.
+b :- not c. c :- not b.
+p(4) :- b.
+
+### recursive-sum
+company(a;b;c).
+owns(a,b,60). owns(a,c,20). owns(b,c,40). owns(c,a,10).
+controls(X,Y) :- company(X), company(Y), X != Y,
+    #sum{ S,Z : owns(Z,Y,S), controls(X,Z) ; S,X : owns(X,Y,S) } > 50.
+
+### recursive-min-max-equal
+{ c }.
+m :- #max{ 3 : m; 1 : n; 2 : c } >= 2. n.
+k :- #min{ 1 : k; 5 : l; 2 : c } < 2. l.
+e(X) :- X = #count{ Y : e(Y) ; 1 : c }, X < 3.
+
+### recursive-not-convex
+p(1). p(2) :- #count{Y : p(Y)} != 1.

@@ -50,7 +50,7 @@ public sealed interface KaspError {
         override val message: String get() = "cannot convert term $term to $target: $detail"
     }
 
-    /** The program is well-formed but cannot be grounded (e.g. recursion through aggregates). */
+    /** The program is well-formed but cannot be grounded (e.g. recursion through a non-convex aggregate). */
     public data class GroundingError(val detail: String) : KaspError {
         override val message: String get() = "grounding error: $detail"
     }

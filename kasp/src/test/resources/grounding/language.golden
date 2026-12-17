@@ -76,3 +76,58 @@ a(3) :- p(3).
 ### program-part
 kasp: parse error at 2:10: only '#program base.' is supported: kasp grounds a single program part
 
+### recursive-count
+p(3).
+b :- not c.
+c :- not b.
+p(4) :- b.
+p(1) :- a.
+p(2) :- a.
+__agg1 :- p(4).
+__agg1 :- p(1).
+__agg1 :- p(2).
+a :- __agg1.
+
+### recursive-sum
+company(a).
+company(b).
+company(c).
+owns(a,b,60).
+owns(a,c,20).
+owns(b,c,40).
+owns(c,a,10).
+controls(a,b).
+controls(a,c).
+__agg1 :- controls(b,a).
+controls(b,c) :- __agg1.
+__agg2 :- controls(c,a).
+controls(c,b) :- __agg2.
+
+### recursive-min-max-equal
+n.
+l.
+{c}.
+__agg1 :- m.
+__agg1 :- c.
+m :- __agg1.
+__agg2 :- k.
+k :- __agg2.
+e(0) :- #count{0:e(0);1:e(1);2:e(2);1:c}<=0.
+__agg3 :- e(0).
+__agg3_t(1) :- e(1).
+__agg3_t(1) :- c.
+__agg3 :- __agg3_t(1).
+__agg3 :- e(2).
+e(1) :- __agg3, #count{0:e(0);1:e(1);2:e(2);1:c}<=1.
+__agg4_c(0,1) :- e(0).
+__agg4_t(1) :- e(1).
+__agg4_t(1) :- c.
+__agg4_c(1,1) :- __agg4_t(1).
+__agg4 :- __agg4_c(0,1), __agg4_t(1).
+__agg4_c(1,1) :- __agg4_c(0,1).
+__agg4 :- e(2), __agg4_c(1,1).
+e(2) :- __agg4, #count{0:e(0);1:e(1);2:e(2);1:c}<=2.
+
+### recursive-not-convex
+kasp: grounding error: recursive aggregate with '!=' is not supported (it is not convex): p(2) :- #count{Y:p(Y)}!=1.
+

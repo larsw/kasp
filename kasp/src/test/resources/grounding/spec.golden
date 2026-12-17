@@ -180,7 +180,7 @@ c(2).
 :- #sum{3:a;-2:b}<1.
 
 ### SolverSpec-28
-kasp: grounding error: recursion through aggregate is not supported (p/1 in rule: p(X) :- #count{Y:p(Y)}=X.)
+p(1).
 
 ### SolverSpec-29
 {a}.

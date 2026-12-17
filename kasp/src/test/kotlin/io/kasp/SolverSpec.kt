@@ -152,8 +152,9 @@ internal class SolverSpec : FunSpec({
             answers("{a; b}. :- #sum{3 : a; -2 : b} < 1.") shouldBe setOf("a", "a b")
         }
 
-        test("recursion through aggregates is rejected") {
-            either { Kasp.solve("p(1). p(X) :- #count{Y : p(Y)} = X.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+        test("recursion through convex aggregates follows clingo; through other aggregates it is rejected") {
+            answers("p(1). p(X) :- #count{Y : p(Y)} = X.") shouldBe setOf("p(1)")
+            either { Kasp.solve("p(1). p(2) :- #count{Y : p(Y)} != 1.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
         }
     }
 

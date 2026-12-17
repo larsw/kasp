@@ -423,7 +423,13 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
 - arithmetic (`+ - * / \ **`, unary minus, absolute value `|X|`), comparisons, intervals
   (`p(1..n)`), function terms, strings, `#inf`/`#sup`;
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
-  (`N = #count{...}`);
+  (`N = #count{...}`), also in recursion (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on
+  `a`) with clingo's semantics (Ferraris'): a recursive aggregate must be convex, i.e. `#count`,
+  or `#sum` with non-negative weights, or `#min`/`#max`, compared with `<`, `<=`, `=`, `>=` or `>`
+  (for convex aggregates the common semantics agree). Its monotone part (`>=`, `>`; `<=`, `<` for
+  `#min`) needs support, as a positive literal does, and its antimonotone part only needs to hold,
+  as a negative literal does. Recursion through a positive aggregate with `!=` or a negative
+  `#sum` weight is an error (recursion counts at the level of predicates);
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
   `#minimize` / `#maximize`;
 - pools (`p(1;2)`, `p(1,2;3)`, `f(a;b)`), expanded as gringo does: a rule stands for one rule per
@@ -443,8 +449,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   consequence of the body, `[free]` a choice;
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
-Restrictions: aggregates must not be involved in recursion (aggregate-stratified programs); no
-program parts other than `base` and no theory atoms (`&a { ... }`).
+Restrictions: no recursion through non-convex aggregates, no program parts other than `base`
+and no theory atoms (`&a { ... }`).
 
 ## How it works
 
@@ -453,7 +459,10 @@ program parts other than `base` and no theory atoms (`&a { ... }`).
    ASP using the schemas derived from the mappings; arities are validated.
 3. **Grounding** (`ground`): rules are rewritten into a core language (choice rules and
    aggregates become auxiliary atoms and weight constraints), then instantiated SCC by SCC with
-   semi-naive evaluation over hash indexes. Atoms that are certain are simplified away.
+   semi-naive evaluation over hash indexes. Atoms that are certain are simplified away. Rules
+   with recursive aggregates are grounded once their SCC is complete; the monotone part of a
+   recursive aggregate becomes auxiliary atoms defined by positive rules (a sequential counter),
+   so that the solver's unfounded-set checks see loops through it.
 4. **Solving** (`solve`): a CDCL SAT solver (two watched literals, 1-UIP learning with clause
    minimisation, VSIDS, phase saving, Luby restarts, clause deletion) with native weight
    constraints runs over the Clark completion of the ground program; literals that are true at
@@ -475,6 +484,8 @@ The solver is checked against a brute-force reference implementation on 1,200 ra
 programs, and both optimization strategies on 1,500 random programs with weak constraints
 ([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
 based specs. The same oracle checks the answer sets and optimal costs found with four threads.
+Aggregates in recursion are checked against a brute-force implementation of Ferraris' semantics
+(programs as propositional formulas, the reduct, minimal models) on 1,400 random programs.
 
 ## Layout
 
