@@ -74,6 +74,11 @@ public fun AspModule.fromTable(
     )
 }
 
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `pushDown`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+public fun AspModule.fromTable(dataSource: DataSource, table: String, predicate: String = table.lowercase()): AspModule =
+    fromTable(dataSource, table, predicate, true)
+
 /**
  * Maps the result of an SQL query to facts of [predicate]; [parameters] are bound to the `?`
  * placeholders. The query's column labels become the predicate's columns.
@@ -97,6 +102,11 @@ public fun AspModule.fromQuery(
         { selection -> read(dataSource, SqlQuery(sql, params), "SELECT * FROM ($sql) q", predicate, mapper, pushedSelection(pushDown, selection)) },
     )
 }
+
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `pushDown`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+public fun AspModule.fromQuery(dataSource: DataSource, sql: String, predicate: String, vararg parameters: Any?): AspModule =
+    fromQuery(dataSource, sql, predicate, *parameters, pushDown = true)
 
 /**
  * Writes the atoms of [predicate] in this answer set as rows of [table] (JASP's `toTable`),

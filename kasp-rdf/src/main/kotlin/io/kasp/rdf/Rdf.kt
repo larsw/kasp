@@ -138,6 +138,15 @@ public fun AspModule.fromSparql(
     },
 )
 
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `pushDown`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+public fun AspModule.fromSparql(
+    store: RdfStore,
+    query: String,
+    predicate: String,
+    parameters: Map<String, Any> = emptyMap(),
+): AspModule = fromSparql(store, query, predicate, parameters, true)
+
 /**
  * Maps every triple of the default graph, or of the named [graph], to a fact
  * `predicate(S, P, O)` with the columns `s`, `p`, and `o`. When [AspModule.pushDown] is on,
@@ -155,6 +164,11 @@ public fun AspModule.fromGraph(
     } else {
         fromSparql(store, NAMED_GRAPH_QUERY, predicate, mapOf("graph" to URI(graph)), pushDown)
     }
+
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `pushDown`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+public fun AspModule.fromGraph(store: RdfStore, predicate: String = "triple", graph: String? = null): AspModule =
+    fromGraph(store, predicate, graph, true)
 
 /**
  * Writes the atoms of [predicate] in this answer set as triples of the default graph or of the
