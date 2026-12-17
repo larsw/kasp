@@ -241,10 +241,21 @@ internal class Engine(
     /** The literal of the atom with the given id in the ground program. */
     fun atomLiteral(id: Int): Int = atomLit(id)
 
-    /** Literal equivalent to the conjunction of [input]. */
+    /**
+     * Whether [lit] has a value for good: it was assigned at decision level 0, so the value holds
+     * in every model the solver can still find.
+     */
+    private fun fixedTrue(lit: Int): Boolean = sat.decisionLevel == 0 && sat.isTrue(lit)
+
+    /**
+     * Literal equivalent to the conjunction of [input]. Literals that are true for good
+     * ([fixedTrue]) are left out, and one that is false for good makes the conjunction false, so
+     * that a body like `reached(X), in(X,Y)` with `reached(X)` known to be true becomes the
+     * literal of `in(X,Y)` itself instead of a new variable equivalent to it.
+     */
     private fun andLit(input: List<Int>): Int {
-        if (falseLit in input) return falseLit
-        val lits = input.filter { it != trueLit }.distinct().sorted()
+        if (input.any { fixedTrue(negate(it)) }) return falseLit
+        val lits = input.filter { !fixedTrue(it) }.distinct().sorted()
         if (lits.isEmpty()) return trueLit
         if (lits.size == 1) return lits[0]
         for (i in 1 until lits.size) if (lits[i] == negate(lits[i - 1])) return falseLit
@@ -272,7 +283,11 @@ internal class Engine(
 
     private fun translateRules() {
         val supports = Array(n) { IntList(2) }
-        gp.rules.forEachIndexed { r, rule ->
+        // Constraints first: the atoms they force (such as `:- not reached(X).`) are then known when
+        // the other bodies are translated, which keeps those bodies short ([andLit]).
+        val order = gp.rules.indices.sortedBy { if (gp.rules[it].kind == HeadKind.CONSTRAINT) 0 else 1 }
+        for (r in order) {
+            val rule = gp.rules[r]
             val beta = bodyLit(rule.body)
             ruleBody[r] = beta
             when (rule.kind) {
