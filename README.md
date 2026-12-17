@@ -430,3 +430,8 @@ docs/
   theory/            the JASP paper
 scripts/             benchmark, Fuseki demo, and whitepaper build
 ```
+
+## License
+
+kasp is licensed under the [Apache License 2.0](LICENSE). The JASP paper in `docs/theory/` belongs to
+its authors and publisher and is not covered by this license.

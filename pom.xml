@@ -13,6 +13,15 @@
     <description>
         Answer Set Programming embedded in Kotlin: the kasp library and its integrations.
     </description>
+    <url>https://github.com/larsw/kasp</url>
+
+    <licenses>
+        <license>
+            <name>Apache-2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
 
     <modules>
         <!-- The library: grounder, solver, object mapping, JDBC; no dependencies beyond Kotlin and Arrow -->
