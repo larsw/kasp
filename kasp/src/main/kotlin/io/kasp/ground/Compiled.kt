@@ -136,6 +136,20 @@ private class MinusEv(private val arg: Ev) : Ev() {
     }
 }
 
+private class AbsEv(private val arg: Ev) : Ev() {
+    override fun num(b: Bindings): Long {
+        val x = arg.num(b)
+        return if (x == NO_NUM) NO_NUM else kotlin.math.abs(x)
+    }
+
+    override fun eval(b: Bindings): Term? {
+        val v = num(b)
+        if (v != NO_NUM) return Term.Num(v)
+        val x = arg.eval(b) as? Term.Num ?: return null
+        return Term.Num(kotlin.math.abs(x.value))
+    }
+}
+
 internal fun Term.compile(slot: (String) -> Int): Ev =
     if (variables().isEmpty()) {
         ConstEv(evaluate(emptyMap()))
@@ -145,6 +159,7 @@ internal fun Term.compile(slot: (String) -> Int): Ev =
             is Term.Fn -> FnEv(name, Array(args.size) { args[it].compile(slot) })
             is Term.BinOp -> ArithEv.of(op, left.compile(slot), right.compile(slot))
             is Term.Minus -> MinusEv(arg.compile(slot))
+            is Term.Abs -> AbsEv(arg.compile(slot))
             is Term.Interval -> ConstEv(null)
             else -> ConstEv(evaluate(emptyMap()))
         }
@@ -190,6 +205,11 @@ private class MinusEx(private val arg: Ex) : Ex() {
     override fun expand(b: Bindings): List<Term> = arg.expand(b).mapNotNull { (it as? Term.Num)?.let { n -> Term.Num(-n.value) } }
 }
 
+private class AbsEx(private val arg: Ex) : Ex() {
+    override fun expand(b: Bindings): List<Term> =
+        arg.expand(b).mapNotNull { (it as? Term.Num)?.let { n -> Term.Num(kotlin.math.abs(n.value)) } }
+}
+
 internal fun Term.compileExpansion(slot: (String) -> Int): Ex =
     if (!hasInterval()) {
         SingleEx(compile(slot))
@@ -199,6 +219,7 @@ internal fun Term.compileExpansion(slot: (String) -> Int): Ex =
             is Term.Fn -> FnEx(name, args.map { it.compileExpansion(slot) })
             is Term.BinOp -> ArithEx(op, left.compileExpansion(slot), right.compileExpansion(slot))
             is Term.Minus -> MinusEx(arg.compileExpansion(slot))
+            is Term.Abs -> AbsEx(arg.compileExpansion(slot))
             else -> SingleEx(compile(slot))
         }
     }
@@ -244,6 +265,6 @@ private class EvalPat(private val ev: Ev) : Pat() {
 internal fun Term.compilePattern(slot: (String) -> Int): Pat = when (this) {
     is Term.Var -> VarPat(slot(name))
     is Term.Fn -> if (isGround) ConstPat(this) else FnPat(name, Array(args.size) { args[it].compilePattern(slot) })
-    is Term.BinOp, is Term.Minus -> EvalPat(compile(slot))
+    is Term.BinOp, is Term.Minus, is Term.Abs -> EvalPat(compile(slot))
     else -> ConstPat(this)
 }

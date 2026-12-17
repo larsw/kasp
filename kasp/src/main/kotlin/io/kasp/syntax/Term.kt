@@ -74,6 +74,11 @@ public sealed interface Term {
         override fun toString(): String = "-($arg)"
     }
 
+    /** Absolute value `|arg|` of an integer expression. */
+    public data class Abs(val arg: Term) : Term {
+        override fun toString(): String = "|$arg|"
+    }
+
     /** Interval `from..to`, expanded to all integers in between during grounding. */
     public data class Interval(val from: Term, val to: Term) : Term {
         override fun toString(): String = "$from..$to"
@@ -160,7 +165,7 @@ public val Term.isGround: Boolean
     get() = when (this) {
         is Term.Num, is Term.Sym, is Term.Str, Term.Inf, Term.Sup -> true
         is Term.Fn -> args.all { it.isGround }
-        is Term.Var, is Term.BinOp, is Term.Minus, is Term.Interval -> false
+        is Term.Var, is Term.BinOp, is Term.Minus, is Term.Abs, is Term.Interval -> false
     }
 
 /** Total order on ground terms: `#inf < integers < constants/functions < strings < #sup`. */

@@ -41,6 +41,7 @@ internal fun Term.unpool(): List<Term> = when (this) {
     is Term.Fn -> if (name == POOL) args.flatMap { it.unpool() } else cartesian(args.map { it.unpool() }).map { Term.Fn(name, it) }
     is Term.BinOp -> left.unpool().flatMap { l -> right.unpool().map { r -> Term.BinOp(op, l, r) } }
     is Term.Minus -> arg.unpool().map(Term::Minus)
+    is Term.Abs -> arg.unpool().map(Term::Abs)
     is Term.Interval -> from.unpool().flatMap { f -> to.unpool().map { t -> Term.Interval(f, t) } }
     is Term.Num, is Term.Sym, is Term.Str, Term.Inf, Term.Sup, is Term.Var -> listOf(this)
 }

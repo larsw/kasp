@@ -117,6 +117,7 @@ internal object CoreRewriter {
         is Term.Fn -> Term.Fn(name, args.map { it.rename(f) })
         is Term.BinOp -> Term.BinOp(op, left.rename(f), right.rename(f))
         is Term.Minus -> Term.Minus(arg.rename(f))
+        is Term.Abs -> Term.Abs(arg.rename(f))
         is Term.Interval -> Term.Interval(from.rename(f), to.rename(f))
         else -> this
     }

@@ -391,7 +391,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     private class PlanResult(val steps: List<Step>, val bound: Set<String>)
 
     private fun containsArithmetic(t: Term): Boolean = when (t) {
-        is Term.BinOp, is Term.Minus, is Term.Interval -> true
+        is Term.BinOp, is Term.Minus, is Term.Abs, is Term.Interval -> true
         is Term.Fn -> t.args.any { containsArithmetic(it) }
         else -> false
     }

@@ -511,6 +511,13 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
                 expect(Tok.RPAREN, "')'")
                 Term.Fn(POOL, alternatives)
             }
+            Tok.BAR -> {
+                // `|` starts a term only as an absolute value: a disjunction bar follows a complete atom.
+                advance()
+                val arg = term()
+                expect(Tok.BAR, "'|' closing the absolute value")
+                Term.Abs(arg)
+            }
             Tok.DIRECTIVE -> when (t.text) {
                 "#inf", "#infimum" -> {
                     advance(); Term.Inf

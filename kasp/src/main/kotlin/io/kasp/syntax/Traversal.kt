@@ -15,6 +15,7 @@ internal fun Term.collectVariables(out: MutableSet<String>) {
             left.collectVariables(out); right.collectVariables(out)
         }
         is Term.Minus -> arg.collectVariables(out)
+        is Term.Abs -> arg.collectVariables(out)
         is Term.Interval -> {
             from.collectVariables(out); to.collectVariables(out)
         }
@@ -68,6 +69,7 @@ internal fun Term.transform(f: (Term) -> Term): Term = f(
         is Term.Fn -> Term.Fn(name, args.map { it.transform(f) })
         is Term.BinOp -> Term.BinOp(op, left.transform(f), right.transform(f))
         is Term.Minus -> Term.Minus(arg.transform(f))
+        is Term.Abs -> Term.Abs(arg.transform(f))
         is Term.Interval -> Term.Interval(from.transform(f), to.transform(f))
         else -> this
     },
@@ -175,6 +177,10 @@ internal fun Term.evaluate(binding: Map<String, Term>): Term? = when (this) {
         is Term.Num -> Term.Num(-v.value)
         else -> null
     }
+    is Term.Abs -> when (val v = arg.evaluate(binding)) {
+        is Term.Num -> Term.Num(kotlin.math.abs(v.value))
+        else -> null
+    }
     is Term.Interval -> null
 }
 
@@ -184,6 +190,7 @@ internal fun Term.hasInterval(): Boolean = when (this) {
     is Term.Fn -> args.any { it.hasInterval() }
     is Term.BinOp -> left.hasInterval() || right.hasInterval()
     is Term.Minus -> arg.hasInterval()
+    is Term.Abs -> arg.hasInterval()
     else -> false
 }
 

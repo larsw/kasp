@@ -420,8 +420,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
 
 - disjunctive rules (`a | b`, `a ; b`, `a v b`), constraints, classical negation (`-p`),
   default negation, choice rules with bounds and conditions (`1 { p(X) : q(X) } 2`);
-- arithmetic (`+ - * / \ **`, unary minus), comparisons, intervals (`p(1..n)`), function terms,
-  strings, `#inf`/`#sup`;
+- arithmetic (`+ - * / \ **`, unary minus, absolute value `|X|`), comparisons, intervals
+  (`p(1..n)`), function terms, strings, `#inf`/`#sup`;
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
   (`N = #count{...}`);
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
@@ -433,7 +433,7 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
 Restrictions: aggregates must not be involved in recursion (aggregate-stratified programs); no
-`#external`, `#program`, `#include`, absolute value (`|X|`) or theory atoms.
+`#external`, `#program`, `#include` or theory atoms.
 
 ## How it works
 

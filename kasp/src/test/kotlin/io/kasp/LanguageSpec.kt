@@ -72,4 +72,35 @@ internal class LanguageSpec : FunSpec({
             parsed("#const n = 3. p(1;n).") shouldBe "p(1).\np(3)."
         }
     }
+
+    context("absolute value") {
+        test("|X| is the absolute value of an integer expression, nested or not") {
+            answers("q(1). q(7). q(-3). e(Y) :- q(X), Y = |X-5|.") shouldBe setOf("e(2) e(4) e(8) q(-3) q(1) q(7)")
+            answers("e(|-3|). f(| |-4| - 9 |). g(|2*(-3)|+1).") shouldBe setOf("e(3) f(5) g(7)")
+        }
+
+        test("absolute values in comparisons, aggregates and intervals") {
+            answers("q(1). q(7). q(-3). m(X) :- q(X), |X| = 3. d(X,Y) :- q(X), q(Y), |X-Y| > 9.") shouldBe
+                setOf("d(-3,7) d(7,-3) m(-3) q(-3) q(1) q(7)")
+            answers("q(1). q(-3). s(S) :- S = #sum{ |X|,X : q(X) }.") shouldBe setOf("q(-3) q(1) s(4)")
+            answers("i(|-2..1|).") shouldBe setOf("i(0) i(1) i(2)")
+        }
+
+        test("the bar of a disjunctive head is not an absolute value") {
+            parsed("a(|X|) | b(X) :- q(X).") shouldBe "a(|X|) | b(X) :- q(X)."
+            answers("q(-3). a(|X|) | b(X) :- q(X).") shouldBe setOf("a(3) q(-3)", "b(-3) q(-3)")
+        }
+
+        test("the absolute value of a non-integer is undefined") {
+            answers("q(a). e(|X|) :- q(X).") shouldBe setOf("q(a)")
+        }
+
+        test("a variable inside an absolute value is not bound by matching") {
+            either { Kasp.solve("q(3). p(X) :- q(|X|).") }.shouldBeLeft().shouldBeInstanceOf<KaspError.UnsafeRule>()
+        }
+
+        test("an absolute value must be closed") {
+            either { Kasp.parse("p(|X).") }.shouldBeLeft().message shouldBe "parse error at 1:5: expected '|' closing the absolute value but found ')'"
+        }
+    }
 })
