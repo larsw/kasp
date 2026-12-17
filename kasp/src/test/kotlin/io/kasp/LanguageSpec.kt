@@ -99,6 +99,16 @@ internal class LanguageSpec : FunSpec({
             answers("q(-3). a(|X|) | b(X) :- q(X).") shouldBe setOf("a(3) q(-3)", "b(-3) q(-3)")
         }
 
+        test("an absolute value may be a choice bound; the position of a bar tells it from a disjunction") {
+            // Checked with clingo 5.8.3.
+            answers("| |-2| - 1 | { a ; b ; c } |-2|.") shouldBe setOf("a", "b", "c", "a b", "a c", "b c")
+            answers("{ a ; b } = |-1|.") shouldBe setOf("a", "b")
+            answers("|-1| <= { a ; b } < |-3|.") shouldBe setOf("a", "b", "a b")
+            answers("n(-2). |N| { a ; b ; c } :- n(N).") shouldBe setOf("a b n(-2)", "a c n(-2)", "b c n(-2)", "a b c n(-2)")
+            answers("p(1). q(|-1|) | r :- p(1).") shouldBe setOf("p(1) q(1)", "p(1) r")
+            parsed("|X| { a ; b } :- X = -1.") shouldBe "|X|<={a;b} :- X=-1."
+        }
+
         test("the absolute value of a non-integer is undefined") {
             answers("q(a). e(|X|) :- q(X).") shouldBe setOf("q(a)")
         }

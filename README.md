@@ -421,7 +421,10 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
 - disjunctive rules (`a | b`, `a ; b`, `a v b`), constraints, classical negation (`-p`),
   default negation, choice rules with bounds and conditions (`1 { p(X) : q(X) } 2`);
 - arithmetic (`+ - * / \ **`, unary minus, absolute value `|X|`), comparisons, intervals
-  (`p(1..n)`), function terms, strings, `#inf`/`#sup`;
+  (`p(1..n)`), function terms, strings, `#inf`/`#sup`. An absolute value may also be a choice
+  bound (`|N| { a ; b } |N+1|`): a `|` where a term starts (at the start of a head, after an
+  operator, `(`, `,` or an opening `|`) opens an absolute value, and the bar of a disjunctive head
+  is one that follows a complete atom (`a | b`);
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
   (`N = #count{...}`), also in recursion (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on
   `a`) with clingo's semantics (Ferraris'): a recursive aggregate must be convex, i.e. `#count`,

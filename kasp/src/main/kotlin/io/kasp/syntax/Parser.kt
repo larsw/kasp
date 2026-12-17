@@ -42,6 +42,12 @@ internal sealed interface Item {
     data class Include(val name: String, val directive: Token) : Item
 }
 
+/** Tokens after which a term starts: a `|` after one of them opens an absolute value. */
+private val TERM_STARTS: Set<Tok> = setOf(
+    Tok.PLUS, Tok.MINUS, Tok.STAR, Tok.SLASH, Tok.BACKSLASH, Tok.POW, Tok.LPAREN, Tok.COMMA, Tok.BAR,
+    Tok.EQ, Tok.NE, Tok.LT, Tok.LE, Tok.GT, Tok.GE, Tok.DOTDOT,
+)
+
 internal class Parser(private val tokens: List<Token>, private val raise: Raise<KaspError>) {
     private var pos = 0
     private var anonymous = 0
@@ -219,17 +225,28 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
 
     private fun head(): Head = if (choiceAhead()) choice() else disjunction()
 
-    /** A head is a choice if a `{` occurs (at nesting depth 0) before the end of the head. */
+    /**
+     * A head is a choice if a `{` occurs (at nesting depth 0) before the end of the head. A `|`
+     * ends a disjunctive head's first atom unless it opens or closes an absolute value, as in the
+     * bound of `|X| { a ; b }`: it opens one where a term starts (at the start of the head or after
+     * an operator, `(`, `,` or an opening `|`), and closes the innermost open one elsewhere.
+     */
     private fun choiceAhead(): Boolean {
         var i = pos
         var depth = 0
+        var absolute = 0
         while (true) {
             val t = tokens[i]
             when (t.type) {
                 Tok.LPAREN, Tok.LBRACK -> depth++
                 Tok.RPAREN, Tok.RBRACK -> depth--
-                Tok.LBRACE -> if (depth == 0) return true
-                Tok.IF, Tok.DOT, Tok.EOF, Tok.BAR, Tok.SEMI -> if (depth == 0 || t.type == Tok.EOF) return false
+                Tok.LBRACE -> if (depth == 0 && absolute == 0) return true
+                Tok.BAR -> when {
+                    i == pos || tokens[i - 1].type in TERM_STARTS -> absolute++
+                    absolute > 0 -> absolute--
+                    depth == 0 -> return false
+                }
+                Tok.IF, Tok.DOT, Tok.EOF, Tok.SEMI -> if (depth == 0 || t.type == Tok.EOF) return false
                 Tok.IDENT -> if (depth == 0 && t.text == "v" && i > pos) return false
                 else -> Unit
             }
@@ -270,7 +287,8 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
     private fun upperGuard(): Guard? {
         val op = cmpOp()
         if (op != null) return Guard(op, additive())
-        return if (at(Tok.NUMBER) || at(Tok.VARIABLE)) Guard(CmpOp.LE, additive()) else null
+        // `|` after a choice or aggregate can only open an absolute value: `{ a } |X|`.
+        return if (at(Tok.NUMBER) || at(Tok.VARIABLE) || at(Tok.BAR)) Guard(CmpOp.LE, additive()) else null
     }
 
     private fun cmpOp(): CmpOp? {
