@@ -124,6 +124,9 @@ internal interface ClauseExchange {
  *   activities are then all zero, otherwise tiny random values that only break ties
  * @property initialPhase the value a variable gets when it is first decided
  * @property randomDecisions share of the decisions that pick a random variable instead of the most active one
+ * @property varDecay factor by which the activities of all variables decay at every conflict (VSIDS);
+ *   the default decays more slowly than MiniSat's 0.95, which halved the conflicts on the larger
+ *   Hamiltonian cycle benchmarks and changed none of the others
  */
 internal data class SatTuning(
     val restartBase: Int = 100,
@@ -135,6 +138,7 @@ internal data class SatTuning(
     val seed: Long = 0,
     val initialPhase: InitialPhase = InitialPhase.HINT,
     val randomDecisions: Double = 0.0,
+    val varDecay: Double = 0.99,
 ) {
     companion object {
         val DEFAULT: SatTuning = SatTuning()
@@ -623,7 +627,7 @@ internal class SatSolver(
             bumpClause(cr)
             uncheckedEnqueue(learnt[0], cr)
         }
-        varInc /= 0.95
+        varInc /= tuning.varDecay
         clauseInc /= 0.999
         return true
     }
