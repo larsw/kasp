@@ -1,7 +1,7 @@
 # kasp
 
 Answer Set Programming embedded in Kotlin, modelled on
-[JASP: A Framework for Integrating Answer Set Programming with Java](docs/theory/4520-21842-1-PB.pdf)
+[JASP: A Framework for Integrating Answer Set Programming with Java](https://cdn.aaai.org/ocs/4520/4520-21842-1-PB.pdf)
 (Febbraro, Leone, Grasso, Ricca — KR 2012).
 
 JASP extends the Java *language* with `<# ... #>` blocks and needs its own compiler (Jdlvc). kasp
@@ -427,11 +427,9 @@ kasp-rdf/src/main/kotlin/io/kasp/rdf/   RDF via SPARQL on Apache Jena (io.kasp:k
 kasp-rdf/src/test/kotlin/io/kasp/rdf/   Fuseki integration tests; demo/ the map-coloring demo
 docs/
   whitepaper/        whitepaper source (LaTeX) and benchmark programs (bench/)
-  theory/            the JASP paper
 scripts/             benchmark, Fuseki demo, and whitepaper build
 ```
 
 ## License
 
-kasp is licensed under the [Apache License 2.0](LICENSE). The JASP paper in `docs/theory/` belongs to
-its authors and publisher and is not covered by this license.
+kasp is licensed under the [Apache License 2.0](LICENSE).
