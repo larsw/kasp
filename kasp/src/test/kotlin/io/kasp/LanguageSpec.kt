@@ -300,9 +300,34 @@ internal class LanguageSpec : FunSpec({
             answers("{ a(1..3) } :- #count{ X : a(X) } < 2.") shouldBe setOf("", "a(1)", "a(2)", "a(3)")
         }
 
+        test("a recursive aggregate compared with != at an end of its range is convex, as clingo agrees") {
+            // r(1) is certain, so the count starts at 1: != 1 means > 1, which r(2) cannot support alone.
+            answers("p(1). p(2) :- #count{Y : p(Y)} != 1.") shouldBe setOf("p(1)")
+            answers("{ q }. p :- #count{ 1 : q; 2 : p } != 0.") shouldBe setOf("", "p q")
+            answers("{ q }. p :- #count{ 1 : q; 2 : p } != 2.") shouldBe setOf("p")
+            answers("{q}. p :- #max{ 1 : q; 3 : p } != 2.") shouldBe setOf("p", "p q")
+            answers("{q}. p :- #min{ 1 : q; 3 : p } != 1.") shouldBe setOf("p", "q")
+            // No subset of the weights sums to 2: the comparison always holds.
+            answers("{q}. p :- #sum{ 1 : q; 3 : p } != 2.") shouldBe setOf("p", "p q")
+        }
+
+        test("an aggregate in a recursive component that is not recursive in its ground rules is an ordinary one") {
+            answers("d(1..4). e(1). e(2). e(4). reach(1). reach(Y) :- d(Y), #count{X : reach(X), e(X), X < Y} != 0.") shouldBe
+                setOf("d(1) d(2) d(3) d(4) e(1) e(2) e(4) reach(1) reach(2) reach(3) reach(4)")
+            answers("{ q(1..3) }. p(Y) :- q(Y), #sum{ -X,X : p(X), X < Y } > -2.") shouldBe setOf(
+                "", "p(1) q(1)", "p(1) p(2) q(1) q(2)", "p(1) p(2) q(1) q(2) q(3)", "p(1) p(3) q(1) q(3)", "p(2) q(2)",
+                "p(2) q(2) q(3)", "p(3) q(3)",
+            )
+            answers("{ q(1..3) }. p(Y) :- q(Y), #sum{ -X,X : p(X), X < Y ; 1 : q(1) } != 0.") shouldBe setOf(
+                "", "p(1) q(1)", "p(1) q(1) q(2)", "p(1) q(1) q(2) q(3)", "p(1) q(1) q(3)", "q(2)", "q(2) q(3)", "q(3)",
+            )
+        }
+
         test("recursion through a non-convex aggregate is an error") {
-            either { Kasp.solve("p(1). p(2) :- #count{Y : p(Y)} != 1.") }.shouldBeLeft().message shouldBe
-                "grounding error: recursive aggregate with '!=' is not supported (it is not convex): p(2) :- #count{Y:p(Y)}!=1."
+            either { Kasp.solve("p(1). { q }. p(2) :- #count{Y : p(Y); 3 : q} != 2.") }.shouldBeLeft().message shouldBe
+                "grounding error: recursive aggregate with '!=' is not supported (it is not convex): p(2) :- #count{Y:p(Y);3:q}!=2."
+            either { Kasp.solve("{q}. p :- #min{ 1 : q; 3 : p } != 3.") }.shouldBeLeft().message shouldStartWith
+                "grounding error: recursive aggregate with '!=' is not supported (it is not convex)"
             either { Kasp.solve("{ q }. p :- #sum{ -1 : q; 2 : p } >= 0.") }.shouldBeLeft().message shouldStartWith
                 "grounding error: recursive #sum with a negative weight is not supported"
         }

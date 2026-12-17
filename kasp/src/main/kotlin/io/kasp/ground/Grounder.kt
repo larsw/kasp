@@ -104,12 +104,40 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
      */
     private var possibleOnly = false
 
+    /**
+     * While the rules of a component with recursive aggregates are probed, instances only record
+     * the dependencies between their ground atoms (see [groundComponent]).
+     */
+    private var probing = false
+
+    /** The ground rules added while the current component is grounded, if they are logged (see [groundComponent]). */
+    private var componentRules: ArrayList<GRule>? = null
+
+    /** Positive dependencies between the ground atoms of the current component's rules: head to body atoms. */
+    private var dependencies: HashMap<Int, IntList>? = null
+
+    /**
+     * The strongly connected component of each atom in the [dependencies] of the components probed
+     * so far: an aggregate is recursive in a ground rule iff one of the positive atoms of its
+     * elements is in the component of a head atom. Kept for the whole program, since a rule whose
+     * head has atoms of several components is grounded with each of them.
+     */
+    private val groundComponents = HashMap<Int, Int>()
+
+    /** The head atoms of the instance being emitted, while [groundComponents] is in use. */
+    private var instanceHeads: List<Int> = emptyList()
+
     /** Encodes positive recursive aggregates as rules; see [RecursiveAggregates]. */
     private val recursiveAggregates = RecursiveAggregates(
         atom = { a -> addPossible(a) },
-        rule = { r -> groundRules += r },
+        rule = { r -> addRule(r) },
         raise = raise,
     )
+
+    /** Adds a ground rule, and logs it while a component's rules are logged. */
+    private fun addRule(r: GRule) {
+        if (groundRules.add(r)) componentRules?.add(r)
+    }
 
     private fun intern(atom: Atom): Int = atomIds.getOrPut(atom) {
         atomList += atom
@@ -164,37 +192,112 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
      * then it is instantiated in full whenever an atom of the component it depends on is added, and
      * only makes its head atoms possible, ignoring the recursive aggregates (assignments use the
      * candidate values of the elements found so far, which include the final ones the last time).
-     * Once nothing is added any more, these rules are instantiated once more and emitted.
+     *
+     * Once nothing is added any more, these rules are instantiated once more and emitted. Before,
+     * if some of their aggregates are positive and may be recursive, their instances are probed for
+     * the positive dependencies between ground atoms: an aggregate that is recursive at the level of
+     * predicates but not in a ground rule (no positive atom of its elements depends on the rule's
+     * head) is an ordinary aggregate there; only the others are encoded (see [RecursiveAggregates]).
      */
     private fun groundComponent(component: Set<Signature>, rules: List<RuleInfo>) {
         val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
+        val probed = deferred.filter { it.positiveRecursiveAggregates.isNotEmpty() }
+        if (probed.isNotEmpty()) componentRules = ArrayList()
         fun sizes() = component.associateWith { relations[it]?.size ?: 0 }
         var previous = sizes()
         delta = emptyMap()
         for (r in plain) instantiate(r, -1)
-        for (r in deferred) instantiatePossible(r)
+        for (r in deferred) instantiatePossible(r, -1)
         while (true) {
             val now = sizes()
             if (now == previous) break
             delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
-            for (r in plain) for (i in r.recursive) {
-                val sig = (r.body[i] as AtomLiteral).atom.signature
-                if (!delta.getValue(sig).isEmpty()) instantiate(r, i)
-            }
-            for (r in deferred) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r)
+            fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
+            for (r in plain) for (i in recursiveDeltas(r)) instantiate(r, i)
+            for (r in deferred) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1)
             previous = now
         }
         delta = emptyMap()
+        if (probed.isNotEmpty()) {
+            val edges = HashMap<Int, IntList>()
+            for (r in componentRules.orEmpty()) addDependencies(edges, r.head, r.body)
+            dependencies = edges
+            probing = true
+            try {
+                for (r in probed) instantiate(r, -1)
+            } finally {
+                probing = false
+            }
+            groundComponents += stronglyConnected(edges)
+            dependencies = null
+            componentRules = null
+        }
         for (r in deferred) instantiate(r, -1)
     }
 
-    private fun instantiatePossible(info: RuleInfo) {
+    private fun instantiatePossible(info: RuleInfo, deltaIndex: Int) {
         possibleOnly = true
         try {
-            instantiate(info, -1)
+            instantiate(info, deltaIndex)
         } finally {
             possibleOnly = false
         }
+    }
+
+    /** Adds the positive dependencies of the [heads] on the atoms of [body] (and of its aggregates' elements). */
+    private fun addDependencies(edges: HashMap<Int, IntList>, heads: List<Int>, body: GBody) {
+        if (heads.isEmpty()) return
+        val atoms = body.pos + body.aggs.flatMap { a -> a.aggregate.elements.flatMap { it.pos } }
+        if (atoms.isEmpty()) return
+        for (h in heads) {
+            val out = edges.getOrPut(h) { IntList() }
+            for (a in atoms) out.add(a)
+        }
+    }
+
+    /** The strongly connected component of each atom of the graph [edges] (iterative Tarjan). */
+    private fun stronglyConnected(edges: Map<Int, IntList>): Map<Int, Int> {
+        val index = HashMap<Int, Int>()
+        val low = HashMap<Int, Int>()
+        val component = HashMap<Int, Int>()
+        val stack = IntList()
+        val onStack = HashSet<Int>()
+        var counter = 0
+        for (root in edges.keys) {
+            if (root in index) continue
+            // Frames: the atom and the position of its next successor.
+            val work = ArrayDeque<IntArray>()
+            fun open(v: Int) {
+                index[v] = counter; low[v] = counter; counter++
+                stack.add(v); onStack += v
+                work.addLast(intArrayOf(v, 0))
+            }
+            open(root)
+            while (work.isNotEmpty()) {
+                val frame = work.last()
+                val v = frame[0]
+                val successors = edges[v]
+                if (successors != null && frame[1] < successors.size) {
+                    val w = successors[frame[1]++]
+                    if (w !in index) open(w) else if (w in onStack) low[v] = minOf(low.getValue(v), index.getValue(w))
+                } else {
+                    work.removeLast()
+                    if (work.isNotEmpty()) {
+                        val parent = work.last()[0]
+                        low[parent] = minOf(low.getValue(parent), low.getValue(v))
+                    }
+                    if (low[v] == index[v]) {
+                        while (true) {
+                            val w = stack.removeLast()
+                            onStack -= w
+                            component[w] = v
+                            if (w == v) break
+                        }
+                    }
+                }
+            }
+        }
+        return component
     }
 
     /** Topologically sorted strongly connected components (dependencies first), iterative Tarjan. */
@@ -850,6 +953,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         val statement = info.statement
         val text = info.text
         val external = info.external
+
+        /** Whether the rule has aggregates that are encoded if they are recursive in the ground rule. */
+        val encodes = info.positiveRecursiveAggregates.isNotEmpty()
         val body = compileBody(info, info.body, bound, info.bodyMatched)
         val heads: List<CompiledAtom> = (info.head as? Disjunction)?.atoms?.map { CompiledAtom(it, info.slot) } ?: emptyList()
         val choices: List<CompiledChoice> = (info.head as? Choice)?.elements?.mapIndexed { i, e ->
@@ -1002,8 +1108,10 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // ---- emission ----------------------------------------------------------------------------
 
     private fun emit(em: Emitter, b: Bindings) {
+        if (groundComponents.isNotEmpty() && em.encodes) instanceHeads = headAtoms(em, b)
         val body = groundBody(em.body, b) ?: return
         if (possibleOnly) return emitPossible(em, b)
+        if (probing) return addDependencies(dependencies!!, headAtoms(em, b), body)
         when (val st = em.statement) {
             is WeakConstraint -> {
                 // Undefined arithmetic (division by zero) drops the instance, as in rules; a defined
@@ -1016,7 +1124,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                 groundWeak += GWeak(body, weight.value, level.value, key)
             }
             is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
-                null -> if (body.isEmpty) inconsistent = true else groundRules += GRule(HeadKind.CONSTRAINT, emptyList(), body)
+                null -> if (body.isEmpty) inconsistent = true else addRule(GRule(HeadKind.CONSTRAINT, emptyList(), body))
                 is Disjunction -> emitDisjunction(em.heads, body, b)
                 is Choice -> emitChoice(em.choices, body, b)
             }
@@ -1031,6 +1139,16 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
      */
     private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
         for (g in em.heads.flatMap { it.expand(b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
+    }
+
+    /** The ids of the head atoms of an instance: those of a choice whose conditions are not certainly false. */
+    private fun headAtoms(em: Emitter, b: Bindings): List<Int> = buildList {
+        for (h in em.heads) for (g in h.expand(b)) add(intern(g))
+        for (e in em.choices) {
+            execute(e.ops, 0, b) { bb ->
+                if (groundBody(e.condition, bb) != null) for (g in e.atom.expand(bb)) add(intern(g))
+            }
+        }
     }
 
     /** Makes the head atoms of an instance possible, without emitting a rule (see [groundComponent]). */
@@ -1056,7 +1174,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         val ids = heads.map { intern(it) }
         if (ids.any { certain[it] }) return
         heads.forEach { addPossible(it) }
-        groundRules += GRule(HeadKind.DISJUNCTIVE, ids.sorted(), body)
+        addRule(GRule(HeadKind.DISJUNCTIVE, ids.sorted(), body))
     }
 
     private fun addNormal(atom: Atom, body: GBody) {
@@ -1066,7 +1184,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             val id = intern(atom)
             if (certain[id]) return
             addPossible(atom)
-            groundRules += GRule(HeadKind.DISJUNCTIVE, listOf(id), body)
+            addRule(GRule(HeadKind.DISJUNCTIVE, listOf(id), body))
         }
     }
 
@@ -1079,7 +1197,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                     val id = intern(g)
                     if (certain[id]) continue
                     addPossible(g)
-                    groundRules += GRule(HeadKind.CHOICE, listOf(id), full)
+                    addRule(GRule(HeadKind.CHOICE, listOf(id), full))
                 }
             }
         }
@@ -1117,7 +1235,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                     when (result) {
                         AggResult.True -> if (l.negated) return null
                         AggResult.False -> if (!l.negated) return null
-                        is AggResult.Keep -> if (l.encoded && !possibleOnly) {
+                        is AggResult.Keep -> if (l.encoded && !possibleOnly && !probing && isRecursive(result.aggregate)) {
                             val encoding = recursiveAggregates.encode(result.aggregate, l.text) ?: return null
                             pos += encoding.atoms
                             encoding.rest.onSome { aggs += GAggLit(it, false) }
@@ -1134,6 +1252,12 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // ==========================================================================================
     // Aggregates
     // ==========================================================================================
+
+    /** Whether a positive atom of [aggregate]'s elements is in the ground component of a head atom of the instance. */
+    private fun isRecursive(aggregate: GAggregate): Boolean {
+        val heads = instanceHeads.mapNotNullTo(HashSet()) { groundComponents[it] }
+        return aggregate.elements.any { e -> e.pos.any { groundComponents[it] in heads } }
+    }
 
     private sealed interface AggResult {
         data object True : AggResult

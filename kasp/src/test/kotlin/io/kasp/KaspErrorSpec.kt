@@ -162,9 +162,11 @@ internal class KaspErrorSpec : FunSpec({
 
     test("recursion through a non-convex aggregate is a grounding error") {
         checkAll(100, Arb.int(0..3)) { bound ->
-            val e = either { Kasp.solve("q(1). p(X) :- q(X), #count{Y : p(Y)} != $bound.") }.shouldBeLeft()
+            // The count ranges over 0..5: != is not convex strictly inside the range (1..4).
+            val inside = bound + 1
+            val e = either { Kasp.solve("q(1..5). p(X) :- q(X), #count{Y : p(Y)} != $inside.") }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.GroundingError>()
-            e.detail shouldBe "recursive aggregate with '!=' is not supported (it is not convex): p(X) :- q(X), #count{Y:p(Y)}!=$bound."
+            e.detail shouldBe "recursive aggregate with '!=' is not supported (it is not convex): p(X) :- q(X), #count{Y:p(Y)}!=$inside."
             val sum = either { Kasp.solve("q(1). p(X) :- q(X), #sum{-1,Y : p(Y)} >= ${bound - 3}.") }.shouldBeLeft()
                 .shouldBeInstanceOf<KaspError.GroundingError>()
             sum.detail shouldStartWith "recursive #sum with a negative weight is not supported (it is not monotone): p(X) :- q(X)"

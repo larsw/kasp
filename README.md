@@ -431,8 +431,16 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   or `#sum` with non-negative weights, or `#min`/`#max`, compared with `<`, `<=`, `=`, `>=` or `>`
   (for convex aggregates the common semantics agree). Its monotone part (`>=`, `>`; `<=`, `<` for
   `#min`) needs support, as a positive literal does, and its antimonotone part only needs to hold,
-  as a negative literal does. Recursion through a positive aggregate with `!=` or a negative
-  `#sum` weight is an error (recursion counts at the level of predicates);
+  as a negative literal does. `!=` is convex, and accepted, when its value is at an end of the
+  aggregate's range or cannot be reached: the range goes from the value with the elements whose
+  conditions are certain to the value with all elements, so `#count{...} != 0` with no certain
+  element is `#count{...} > 0`, `!= n` with n distinct tuples is `< n`, and `#sum{ 1 : q; 3 : p }
+  != 2` always holds. An aggregate is recursive in a ground rule when a positive atom of its
+  elements depends positively on the rule's head atom, through the ground rules: so
+  `reach(Y) :- d(Y), #count{ X : reach(X), e(X), X < Y } != 0.` is not recursive at all, and an
+  aggregate that is not recursive may have any comparison and weights. Recursion through a
+  positive aggregate with another `!=` (a value strictly inside the range that some subset of the
+  elements reaches) or with a negative `#sum` weight is an error;
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
   `#minimize` / `#maximize`;
 - pools (`p(1;2)`, `p(1,2;3)`, `f(a;b)`), expanded as gringo does: a rule stands for one rule per
@@ -464,8 +472,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   `release` makes it false; clingo resolves conflicting values in its grounding order;
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
-Restrictions: no recursion through non-convex aggregates, no program parts other than `base`
-and no theory atoms (`&a { ... }`).
+Restrictions: no recursion (in the ground rules) through non-convex aggregates, no program parts
+other than `base` and no theory atoms (`&a { ... }`).
 
 ## How it works
 
@@ -475,9 +483,11 @@ and no theory atoms (`&a { ... }`).
 3. **Grounding** (`ground`): rules are rewritten into a core language (choice rules and
    aggregates become auxiliary atoms and weight constraints), then instantiated SCC by SCC with
    semi-naive evaluation over hash indexes. Atoms that are certain are simplified away. Rules
-   with recursive aggregates are grounded once their SCC is complete; the monotone part of a
-   recursive aggregate becomes auxiliary atoms defined by positive rules (a sequential counter),
-   so that the solver's unfounded-set checks see loops through it.
+   with recursive aggregates are grounded once their SCC is complete (until then their instances
+   only make their heads possible); their instances are then probed for
+   the dependencies between ground atoms, and the monotone part of an aggregate that is recursive
+   in its ground rule becomes auxiliary atoms defined by positive rules (a sequential counter), so
+   that the solver's unfounded-set checks see loops through it.
 4. **Solving** (`solve`): a CDCL SAT solver (two watched literals, 1-UIP learning with clause
    minimisation, VSIDS, phase saving, Luby restarts, clause deletion) with native weight
    constraints runs over the Clark completion of the ground program; literals that are true at
@@ -500,7 +510,7 @@ programs, and both optimization strategies on 1,500 random programs with weak co
 ([`OracleSpec`](kasp/src/test/kotlin/io/kasp/OracleSpec.kt)), in addition to the example
 based specs. The same oracle checks the answer sets and optimal costs found with four threads.
 Aggregates in recursion are checked against a brute-force implementation of Ferraris' semantics
-(programs as propositional formulas, the reduct, minimal models) on 1,400 random programs.
+(programs as propositional formulas, the reduct, minimal models) on 1,900 random programs.
 
 ## Layout
 

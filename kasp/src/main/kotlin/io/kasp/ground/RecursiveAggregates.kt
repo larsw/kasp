@@ -11,6 +11,9 @@ import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Term
 import io.kasp.syntax.TermOrder
 
+/** Upper bound on the partial sums tried when deciding whether a `#sum` can reach a value. */
+private const val MAX_PARTIAL_SUMS = 100_000
+
 /** Upper bound on the number of rules that encode one recursive aggregate. */
 private const val MAX_ENCODING_RULES = 1_000_000
 
@@ -34,8 +37,17 @@ private const val MAX_ENCODING_RULES = 1_000_000
  *    for `#min` and `#max`), so loops through the aggregate are unfounded sets that the solver
  *    finds with its usual unfounded-set checks.
  *
- * `!=` and negative weights make an aggregate non-convex: the semantics then differ, and kasp
- * rejects them with a [KaspError.GroundingError] rather than pick one.
+ * A comparison with `!=` is convex when its value is at an end of the aggregate's range (from its
+ * value with the elements whose conditions are certain to its value with all elements) or outside
+ * of it, or when no subset of the elements reaches it (for `#min` and `#max`: no element has it as
+ * weight): `#count{...} != 0` is `#count{...} > 0` when no element is certain, `#count{...} != n`
+ * is `#count{...} < n` when there are n distinct tuples, and `!= v` with a value that cannot be
+ * reached always holds. Other comparisons with `!=` (with a value strictly inside the range that
+ * some subset of the elements reaches) and negative `#sum` weights make the aggregate non-convex:
+ * the semantics then differ, and kasp rejects them with a [KaspError.GroundingError] rather than
+ * pick one. Only aggregates that are recursive in their ground rule get here (see the
+ * grounder): an aggregate in a recursive component whose elements do not depend on the rule's
+ * head is an ordinary one, whatever its comparison and weights.
  */
 internal class RecursiveAggregates(
     /** Interns an auxiliary atom as possible and returns its id. */
@@ -75,9 +87,20 @@ internal class RecursiveAggregates(
         val antimonotone = ArrayList<GGuard>()
         // The directions in which the aggregate grows as elements are added: up for the monotone part.
         val (up, strictUp, down) = if (fn == AggFunction.MIN) Triple(CmpOp.LE, CmpOp.LT, CmpOp.GE) else Triple(CmpOp.GE, CmpOp.GT, CmpOp.LE)
-        for (g in aggregate.guards) {
+        val strictDown = if (fn == AggFunction.MIN) CmpOp.GT else CmpOp.LT
+        val guards = aggregate.guards.flatMap { g ->
+            if (g.op != CmpOp.NE) return@flatMap listOf(g)
+            when (unequal(aggregate, g.value)) {
+                Unequal.Always -> emptyList()
+                Unequal.Never -> return null
+                Unequal.PastStart -> listOf(GGuard(strictUp, g.value))
+                Unequal.BeforeEnd -> listOf(GGuard(strictDown, g.value))
+                Unequal.NotConvex -> raise.raise(KaspError.GroundingError("recursive aggregate with '!=' is not supported (it is not convex): $text"))
+            }
+        }
+        for (g in guards) {
             when (g.op) {
-                CmpOp.NE -> raise.raise(KaspError.GroundingError("recursive aggregate with '!=' is not supported (it is not convex): $text"))
+                CmpOp.NE -> error("'!=' is rewritten above")
                 CmpOp.EQ -> {
                     monotone += GGuard(up, g.value); antimonotone += GGuard(down, g.value)
                 }
@@ -101,6 +124,68 @@ internal class RecursiveAggregates(
         }
         val rest = if (antimonotone.isEmpty()) None else Some(aggregate.copy(guards = antimonotone))
         return Encoding(atoms, rest)
+    }
+
+    /** What `AGG != v` amounts to, given the range of the aggregate's values. */
+    private enum class Unequal {
+        /** v cannot be the value. */
+        Always,
+
+        /** v is the only value. */
+        Never,
+
+        /** v is the value with the certain elements only: the value must move past it (monotone). */
+        PastStart,
+
+        /** v is the value with all the elements: the value must stay before it (antimonotone). */
+        BeforeEnd,
+
+        /** v is strictly inside the range. */
+        NotConvex,
+    }
+
+    /**
+     * Classifies `AGG != [value]` for [aggregate] (`#count`, `#sum` with non-negative weights, `#min`,
+     * `#max`): its value moves from start (the elements whose conditions are certain) to end (all
+     * elements), up for all but `#min`.
+     */
+    private fun unequal(aggregate: GAggregate, value: Term): Unequal {
+        val fn = aggregate.function
+        val byTuple = aggregate.elements.groupBy { it.tuple }
+        val certain = byTuple.filterValues { es -> es.any { it.isUnconditional } }.keys
+        fun weight(t: List<Term>): Long = if (fn == AggFunction.COUNT) 1 else (t.first() as Term.Num).value
+        fun valueOf(tuples: Collection<List<Term>>): Term = when (fn) {
+            AggFunction.COUNT -> Term.Num(tuples.size.toLong())
+            AggFunction.SUM -> Term.Num(tuples.sumOf { weight(it) })
+            AggFunction.MIN -> tuples.minOfOrNull { weight(it) }?.let(Term::Num) ?: Term.Sup
+            AggFunction.MAX -> tuples.maxOfOrNull { weight(it) }?.let(Term::Num) ?: Term.Inf
+        }
+        val start = valueOf(certain)
+        val end = valueOf(byTuple.keys)
+        // The order in which the value moves: reversed for #min.
+        fun order(a: Term, b: Term): Int = if (fn == AggFunction.MIN) TermOrder.compare(b, a) else TermOrder.compare(a, b)
+        return when {
+            order(value, start) < 0 || order(value, end) > 0 -> Unequal.Always
+            start == end -> Unequal.Never
+            value == start -> Unequal.PastStart
+            value == end -> Unequal.BeforeEnd
+            (fn == AggFunction.MIN || fn == AggFunction.MAX) && byTuple.keys.none { Term.Num(weight(it)) == value } -> Unequal.Always
+            fn == AggFunction.SUM && !reachable(start, (byTuple.keys - certain).map(::weight), (value as Term.Num).value) -> Unequal.Always
+            else -> Unequal.NotConvex
+        }
+    }
+
+    /**
+     * Whether some subset of the non-negative [weights], added to [start], sums to [target]; also true
+     * if there are too many partial sums to tell (then the aggregate is taken as not convex).
+     */
+    private fun reachable(start: Term, weights: List<Long>, target: Long): Boolean {
+        var sums = setOf((start as Term.Num).value)
+        for (w in weights) {
+            sums = sums + sums.map { it + w }.filter { it <= target }
+            if (target in sums || sums.size > MAX_PARTIAL_SUMS) return true
+        }
+        return target in sums
     }
 
     private fun addRule(head: Int, pos: List<Int>, neg: List<Int> = emptyList()) =

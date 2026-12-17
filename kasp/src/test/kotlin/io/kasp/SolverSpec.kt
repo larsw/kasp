@@ -154,7 +154,10 @@ internal class SolverSpec : FunSpec({
 
         test("recursion through convex aggregates follows clingo; through other aggregates it is rejected") {
             answers("p(1). p(X) :- #count{Y : p(Y)} = X.") shouldBe setOf("p(1)")
-            either { Kasp.solve("p(1). p(2) :- #count{Y : p(Y)} != 1.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
+            // p(1) is certain, so != 1 is > 1 here: convex.
+            answers("p(1). p(2) :- #count{Y : p(Y)} != 1.") shouldBe setOf("p(1)")
+            either { Kasp.solve("p(1). { q }. p(2) :- #count{Y : p(Y); 3 : q} != 2.") }.shouldBeLeft()
+                .shouldBeInstanceOf<KaspError.GroundingError>()
         }
     }
 

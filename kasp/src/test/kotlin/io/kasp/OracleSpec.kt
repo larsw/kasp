@@ -172,6 +172,27 @@ internal class OracleSpec : FunSpec({
         (rejected in 1..300) shouldBe true
     }
 
+    test("with one predicate for all atoms, aggregates are recursive only in the ground rules whose head they depend on") {
+        // a(0), ..., a(4) instead of a0, ..., a4: every aggregate is recursive at the level of
+        // predicates, so only the ground dependencies tell recursive aggregates (encoded, or an error
+        // if they are not convex) from ordinary ones (any comparison and weights).
+        fun unary(text: String) = text.replace(Regex("\\ba(\\d)"), "a($1)")
+        var rejected = 0
+        checkAll(PropTestConfig(iterations = 500, seed = 65), aggregatePrograms(disjunction = true, convex = false)) { p ->
+            val text = unary(p.text)
+            withClue(text) {
+                either { Kasp.solve(text).map { it.toString() }.toSet() }.fold(
+                    { e ->
+                        rejected++
+                        e.shouldBeInstanceOf<KaspError.GroundingError>().detail shouldContain "is not supported (it is not"
+                    },
+                    { it shouldBe p.oracle().mapTo(HashSet(), ::unary) },
+                )
+            }
+        }
+        (rejected in 1..400) shouldBe true
+    }
+
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
     val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
 
