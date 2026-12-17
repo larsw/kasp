@@ -113,7 +113,9 @@ internal interface ClauseExchange {
  * values so that restarts, learnt clause deletion and activity rescaling happen on small inputs.
  *
  * @property restartBase conflicts per unit of the Luby restart sequence
- * @property initialMaxLearnts learnt clauses kept (beyond the trail) before the first deletion
+ * @property initialMaxLearnts learnt clauses kept (beyond the trail) before the first deletion; the
+ *   limit then grows by 7.5% of this after every deletion round (Glucose's arithmetic schedule:
+ *   300 more with the default of 4000)
  * @property varActivityLimit variable activity at which all variable activities are rescaled
  * @property clauseActivityLimit clause activity at which all learnt clause activities are rescaled
  * @property glueLbd learnt clauses with an LBD of at most this are never deleted (Glucose's glue clauses)
@@ -1116,7 +1118,9 @@ internal class SatSolver(
             dropRemovedWatches()
             if (wasted > arenaTop / 5) compactArena()
         }
-        maxLearnts *= 1.1
+        // Arithmetic growth, as in Glucose: the database stays small on long runs (a geometric
+        // growth let it reach hundreds of thousands of clauses on hamilton 20 x 20).
+        maxLearnts += tuning.initialMaxLearnts * 0.075
     }
 
     /** Drops the watches of removed clauses (which are never binary). */
