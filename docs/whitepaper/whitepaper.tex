@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.3.0-SNAPSHOT\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.3.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -199,9 +199,8 @@ obstacles for Kotlin. For an organization, this has the following effects.
   example programs for twenty classic problems, such as knapsack and Sudoku.
 \end{description}
 
-This report describes kasp 0.3.0-SNAPSHOT, the development version after the second release,
-0.2.0; its API may still change. It covers the core of the
-ASP-Core-2 standard, with stratified aggregates only. The mature ASP systems clingo and DLV2
+This report describes kasp 0.3.0, the third release after 0.2.0; its API may still change.
+It covers the core of the ASP-Core-2 standard, with stratified aggregates only. The mature ASP systems clingo and DLV2
 were both faster than kasp on 12 of 22 benchmark instances, mostly small ones on which
 starting the JVM took most of kasp's time; an application that embeds kasp pays that cost once.
 kasp was faster than both on four instances. Optimization, its weakest point in version 0.2.0,
@@ -1428,10 +1427,10 @@ DLV2 supports neither \code{\#minimize} nor \code{\#const}. \file{cover.lp} ther
 constraint, and the script gives DLV2 a copy of each program with the constants written in.
 
 Table~\ref{tab:perf} shows the median of five runs on a desktop computer with an Intel Core
-Ultra~7 265 (20 hardware threads). The systems were kasp 0.3.0-SNAPSHOT (commit
-\code{aaf10e2}) on OpenJDK 25.0.5.1, clingo 5.6.2 from Debian's
-\code{gringo} package, and the static binary of DLV2 2.1.2 from the DLV website. All ran with
-default settings. Each solver searches on one thread; kasp's JVM adds threads for compilation
+Ultra~7 265 (20 hardware threads). The systems were kasp 0.3.0 on OpenJDK 25.0.5.1,
+clingo 5.6.2 from Debian's \code{gringo} package, and the static binary of DLV2 2.1.2 from the DLV website.
+All ran with
+default settings. kasp was measured at commit \code{aaf10e2}; later commits only add examples and documentation. Each solver searches on one thread; kasp's JVM adds threads for compilation
 and garbage collection. Each run started a new process, so kasp's times include the start of the
 JVM and class loading (first row); the AOT cache of Section~\ref{sec:cli} was not used. A run was stopped after 300~s. On optimization problems,
 clingo was given \code{-n 0}, because it proves an optimum only when it may compute more than
@@ -1637,9 +1636,9 @@ The following limitations apply to the current version.
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp 0.3.0-SNAPSHOT is a development version after the second release,
-  0.2.0. Its API may still change. In 0.2.0, results that may be absent became \code{Option}
-  values instead of \code{null}; since then, \code{solve} returns an \code{AnswerSets} sequence
+\item \emph{Maturity.} kasp 0.3.0 is the third release, after 0.2.0.
+  Its API may still change. In 0.2.0, results that may be absent became \code{Option}
+  values instead of \code{null}; since 0.2.0, \code{solve} returns an \code{AnswerSets} sequence
   that can be closed.
 \end{itemize}
 
