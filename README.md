@@ -110,7 +110,7 @@ better than the one before (the last is optimal), and `IGNORE` all answer sets w
 `IMPROVING` always uses branch and bound, because core-guided optimisation finds no answer set
 before an optimal one. Both strategies give the same optimal costs and the same set of optimal
 answer sets, possibly in a different order. Core-guided optimisation is usually much faster
-(solving the minimum vertex cover with 50 nodes from the benchmarks takes 30 ms instead of 49 s),
+(solving the minimum vertex cover with 50 nodes from the benchmarks takes 9 ms instead of 1.3 s),
 but branch and bound can win when cores are large, for example on n-queens with a cost per queen.
 
 ### Parallel solving
@@ -157,22 +157,24 @@ What to expect:
   val three = kasp { Kasp.solve(text, SolveOptions(models = 0, threads = 4)) }.use { it.take(3).toList() }
   ```
 
-Wall-clock times of the command line on the benchmark programs (cold JVM, median of 3 runs
-unless noted; a machine with 22 hardware threads, OpenJDK 25):
+Wall-clock times of the command line on the benchmark programs (cold JVM, median of 3 runs;
+a machine with 20 hardware threads, OpenJDK 25):
 
 | Program | 1 thread | 4 threads | 8 threads |
 |---|---|---|---|
-| Hamiltonian cycle 14 × 14, one answer set | 1.02 s | 1.28 s | 1.21 s |
-| Hamiltonian cycle 16 × 16, one answer set | 53.1 s | 1.87 s | 1.93 s |
-| Hamiltonian cycle 20 × 20, one answer set (single runs) | 90.2 s | 7.5 s | 2.4 s |
-| 12 queens, all 14,200 answer sets | 9.55 s | 4.41 s | 2.82 s |
-| Vertex cover, 50 nodes, `--opt-strategy bb` | 9.59 s | 0.46 s | |
-| Vertex cover, 50 nodes, core-guided (default) | 0.39 s | 0.39 s | |
+| Hamiltonian cycle 14 × 14, one answer set | 0.22 s | 0.29 s | 0.30 s |
+| Hamiltonian cycle 16 × 16, one answer set | 0.33 s | 0.33 s | 0.38 s |
+| Hamiltonian cycle 20 × 20, one answer set | 0.23 s | 0.31 s | 0.45 s |
+| 12 queens, all 14,200 answer sets | 2.91 s | 1.37 s | 1.00 s |
+| Vertex cover, 50 nodes, `--opt-strategy bb` | 1.40 s | 0.14 s | |
+| Vertex cover, 50 nodes, core-guided (default) | 0.14 s | 0.14 s | |
 
-The portfolio times vary a lot between runs (other single runs of the 20 × 20 instance took
-12 s and 19 s with 4 threads, and 10 s with 8). The gain on the vertex cover with branch and
-bound comes from the core-guided engines in the portfolio, that is, from the strategy that is
-the default anyway.
+The single-thread search on the 20 × 20 grid is lucky: it needs a few hundred conflicts. The
+search is heavy-tailed. With other seeds, the median over 40 runs is about 2 s (80,000
+conflicts) and the slowest took about 20 s. A portfolio with 8 threads took 0.3 s to 0.9 s
+(without the start of the JVM), even when its engine 0 was given one of those other seeds. The gain on the vertex cover
+with branch and bound comes from the core-guided engines in the portfolio, that is, from the
+strategy that is the default anyway.
 
 Grounding is not parallel. While a rule is instantiated, the grounder adds atoms to its atom
 table and indexes, matches against them, and simplifies with what is known to be certain at that
@@ -389,8 +391,12 @@ Restrictions: aggregates must not be involved in recursion (aggregate-stratified
    semi-naive evaluation over hash indexes. Atoms that are certain are simplified away.
 4. **Solving** (`solve`): a CDCL SAT solver (two watched literals, 1-UIP learning with clause
    minimisation, VSIDS, phase saving, Luby restarts, clause deletion) with native weight
-   constraints runs over the Clark completion of the ground program. Unfounded-set propagation
-   handles positive loops in head-cycle-free components; non-HCF disjunctive components are
+   constraints runs over the Clark completion of the ground program; literals that are true at
+   decision level 0 (such as atoms a constraint forces) are left out of the rule bodies.
+   Unfounded-set propagation handles positive loops in head-cycle-free components with source
+   pointers, as in smodels and clasp: every atom keeps a supporting rule, only the atoms that
+   lose theirs are checked again, and an unfounded set yields one loop nogood (when one of its
+   atoms is true) or makes its atoms false. Non-HCF disjunctive components are
    checked for minimality with a nested SAT call. Weak constraints are optimised level by level
    with core-guided OLL over solving under assumptions (MiniSat's `analyzeFinal` yields the
    cores, native weight constraints relax them), or by lexicographic branch and bound.

@@ -31,9 +31,16 @@ public data class SolveStatistics(
     val restarts: Long,
     /** Clauses learnt from conflicts and added by the unfounded-set checks. */
     val learntClauses: Long,
-    /** Unfounded-set checks: one per component and check, including minimality checks. */
+    /**
+     * Unfounded-set checks: one per component and check that had atoms to look at (atoms that lost
+     * their supporting rule), including minimality checks.
+     */
     val unfoundedSetChecks: Long,
-    /** Loop nogoods (clauses excluding unfounded sets) added to the solver. */
+    /**
+     * Unfounded sets found, each with its loop nogood: added as a clause when one of the set's
+     * atoms is true, otherwise the reason that makes its atoms false. Minimality checks count one
+     * clause each.
+     */
     val loopNogoods: Long,
     /**
      * Solver threads ([SolveOptions.threads]). With more than one, the counters are sums over all
