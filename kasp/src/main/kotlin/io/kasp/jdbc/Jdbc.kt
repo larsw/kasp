@@ -4,11 +4,15 @@ import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
 import arrow.core.raise.recover
+import arrow.core.None
+import arrow.core.Option
+import arrow.core.Some
 import io.kasp.AnswerSet
 import io.kasp.AspModule
 import io.kasp.KaspError
 import io.kasp.mapping.Mapper
 import io.kasp.mapping.NULL_TERM
+import io.kasp.module.Selection
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Term
 import java.io.PrintWriter
@@ -43,26 +47,48 @@ private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$
  * Maps the rows of [table] to facts of [predicate] (JASP's `fromTable=table@db::predicate`).
  * Column names (lower-cased when the database reports them in upper case) become the columns
  * of the predicate for named notation.
+ *
+ * With [pushDown] (and [AspModule.pushDown]) on, the conditions under which the rules can use
+ * a row become a `WHERE` clause, so only those rows are read; see [AspModule.selectiveSource]
+ * for when that is the case. The answer sets are the same either way.
  */
-public fun AspModule.fromTable(dataSource: DataSource, table: String, predicate: String = table.lowercase()): AspModule {
+public fun AspModule.fromTable(
+    dataSource: DataSource,
+    table: String,
+    predicate: String = table.lowercase(),
+    pushDown: Boolean = true,
+): AspModule {
     val sql = "SELECT * FROM $table"
-    return lazySource(
+    return selectiveSource(
         predicate,
         { checkIdentifier(table); columnsOf(dataSource, "$sql WHERE 1 = 0") },
-        { checkIdentifier(table); rows(dataSource, sql, emptyList(), predicate, mapper) },
+        { selection ->
+            checkIdentifier(table)
+            read(dataSource, SqlQuery(sql, emptyList()), sql, predicate, mapper, pushedSelection(pushDown, selection))
+        },
     )
 }
 
 /**
  * Maps the result of an SQL query to facts of [predicate]; [parameters] are bound to the `?`
  * placeholders. The query's column labels become the predicate's columns.
+ *
+ * With [pushDown] (and [AspModule.pushDown]) on, the conditions under which the rules can use
+ * a row are applied to the query as `SELECT * FROM (sql) q WHERE ...`; if the database rejects
+ * that statement, the query is run as given.
  */
-public fun AspModule.fromQuery(dataSource: DataSource, sql: String, predicate: String, vararg parameters: Any?): AspModule {
+public fun AspModule.fromQuery(
+    dataSource: DataSource,
+    sql: String,
+    predicate: String,
+    vararg parameters: Any?,
+    pushDown: Boolean = true,
+): AspModule {
     val params = parameters.toList()
-    return lazySource(
+    return selectiveSource(
         predicate,
         { columnsOf(dataSource, "SELECT * FROM ($sql) q WHERE 1 = 0", params) },
-        { rows(dataSource, sql, params, predicate, mapper) },
+        { selection -> read(dataSource, SqlQuery(sql, params), "SELECT * FROM ($sql) q", predicate, mapper, pushedSelection(pushDown, selection)) },
     )
 }
 
@@ -153,6 +179,52 @@ private fun columnsOf(dataSource: DataSource, sql: String, params: List<Any?> = 
     }
 
 private fun columnName(label: String): String = if (label == label.uppercase()) label.lowercase() else label
+
+private fun pushedSelection(pushDown: Boolean, selection: (Int) -> Selection): Option<(Int) -> Selection> =
+    if (pushDown) Some(selection) else None
+
+/**
+ * Reads [plain], or, when [selection] narrows the relation, [filterable] with a WHERE clause for
+ * it (falling back to [plain] if the database rejects the narrowed statement).
+ */
+context(_: Raise<KaspError>)
+private fun read(
+    dataSource: DataSource,
+    plain: SqlQuery,
+    filterable: String,
+    predicate: String,
+    mapper: Mapper,
+    selection: Option<(Int) -> Selection>,
+): List<Atom> {
+    val narrowed = selection.flatMap { select ->
+        val (columns, quote) = columnInfo(dataSource, "$filterable WHERE 1 = 0", plain.parameters)
+        pushedQuery(filterable, plain.parameters, columns, quote, select(columns.size), mapper)
+    }
+    return narrowed.fold(
+        { rows(dataSource, plain.sql, plain.parameters, predicate, mapper) },
+        { query ->
+            recover({ rows(dataSource, query.sql, query.parameters, predicate, mapper) }) {
+                rows(dataSource, plain.sql, plain.parameters, predicate, mapper)
+            }
+        },
+    )
+}
+
+/** The columns (raw labels and types) of [sql]'s result, and the database's identifier quote string. */
+context(_: Raise<KaspError>)
+private fun columnInfo(dataSource: DataSource, sql: String, params: List<Any?>): Pair<List<SqlColumn>, String> =
+    database {
+        dataSource.connection.use { c ->
+            val quote = c.metaData.identifierQuoteString ?: " "
+            c.prepareStatement(sql).use { st ->
+                bind(st, params)
+                st.executeQuery().use { rs ->
+                    val md = rs.metaData
+                    (1..md.columnCount).map { SqlColumn(md.getColumnLabel(it), md.getColumnType(it)) } to quote
+                }
+            }
+        }
+    }
 
 context(_: Raise<KaspError>)
 private fun rows(

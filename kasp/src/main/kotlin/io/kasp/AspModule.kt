@@ -11,8 +11,11 @@ import io.kasp.mapping.Mapper
 import io.kasp.mapping.ValueShape
 import io.kasp.module.PredicateSchema
 import io.kasp.module.SchemaRewriter
+import io.kasp.module.Selection
+import io.kasp.module.selectionOf
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
+import io.kasp.syntax.Signature
 import io.kasp.syntax.Term
 import io.kasp.syntax.parseProgram
 import kotlin.reflect.KClass
@@ -47,6 +50,13 @@ public class AspModule(
     private val outputs = ArrayList<Relation<*>>()
     private val declaredSchemas = LinkedHashMap<String, List<String>>()
     private val constants = LinkedHashMap<String, Term>()
+
+    /**
+     * Whether selective sources (database tables and queries, SPARQL queries and graphs) may
+     * read only the rows that the rules can use; see [selectiveSource]. On by default; with
+     * `false` every source reads its whole relation, as without push-down.
+     */
+    public var pushDown: Boolean = true
 
     // ------------------------------------------------------------------------------------------
     // Program text
@@ -111,11 +121,26 @@ public class AspModule(
         produce: Raise<KaspError>.() -> Collection<Atom>,
     ): AspModule = lazySource(predicate, columns, produce)
 
+    /**
+     * Like [source], for a source that can filter what it reads. When the module is solved,
+     * [produce] gets a function from the arity of the relation to the [Selection] of its facts
+     * that the rules can use, and may read only those (or any superset): the answer sets are
+     * the same either way. The selection is [Selection.All] unless the relation is hidden by
+     * `#show`, is not read back as objects, is not derived by a rule, and every use of it in the
+     * rules is positive, outside aggregates, and restricted by a constant or a comparison with
+     * a constant; it is always [Selection.All] when [pushDown] is off.
+     */
+    public fun selectiveSource(
+        predicate: String,
+        columns: Raise<KaspError>.() -> List<String>?,
+        produce: Raise<KaspError>.(selection: (arity: Int) -> Selection) -> Collection<Atom>,
+    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns, produce) }
+
     internal fun lazySource(
         predicate: String,
         columns: Raise<KaspError>.() -> List<String>?,
         produce: Raise<KaspError>.() -> Collection<Atom>,
-    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns, produce) }
+    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns) { produce() } }
 
     // ------------------------------------------------------------------------------------------
     // Outputs and schemas
@@ -138,7 +163,15 @@ public class AspModule(
 
     /** The program after JASP-specific rewriting (named notation, navigation), for inspection. */
     context(_: Raise<KaspError>)
-    public fun program(options: SolveOptions = SolveOptions()): Program = buildProgram(options)
+    public fun program(options: SolveOptions = SolveOptions()): Program = buildProgram(options).first
+
+    /**
+     * The facts of [predicate] with [arity] that the rules can use, as handed to a selective
+     * source when the module is solved with [options]; for inspecting the push-down.
+     */
+    context(_: Raise<KaspError>)
+    public fun selection(predicate: String, arity: Int, options: SolveOptions = SolveOptions()): Selection =
+        buildProgram(options).let { (program, mapped) -> selectionFor(program, mapped, predicate, arity) }
 
     /**
      * Builds the facts from the current inputs and returns the answer sets, lazily: the solver
@@ -146,8 +179,10 @@ public class AspModule(
      */
     context(raise: Raise<KaspError>)
     public fun solve(options: SolveOptions = SolveOptions()): AnswerSets {
-        val program = buildProgram(options)
-        val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { it.produce(raise) }
+        val (program, mapped) = buildProgram(options)
+        val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { source ->
+            source.produce(raise) { arity -> source.predicate?.let { selectionFor(program, mapped, it, arity) } ?: Selection.All }
+        }
         // FactWriter accumulates facts and the identity map of entities across all object inputs.
         val writer = FactWriter(mapper)
         inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
@@ -162,20 +197,26 @@ public class AspModule(
     public fun <T : Any> first(relation: Relation<T>, options: SolveOptions = SolveOptions()): Option<Set<T>> =
         solve(options.copy(models = 1)).firstOrNull().toOption().map { it[relation] }
 
+    private fun selectionFor(program: Program, mapped: Set<String>, predicate: String, arity: Int): Selection =
+        if (pushDown) selectionOf(program, Signature(predicate, arity), mapped) else Selection.All
+
+    /** The rewritten program, and the predicates that the object mapping reads (never pushed down). */
     context(_: Raise<KaspError>)
-    private fun buildProgram(options: SolveOptions): Program {
+    private fun buildProgram(options: SolveOptions): Pair<Program, Set<String>> {
         val parsed = parseProgram(fragments.joinToString("\n"), constants + options.constants)
-        val (schemas, roots) = collectSchemas()
-        return SchemaRewriter(schemas, roots, mapper).rewrite(parsed)
+        val (schemas, roots, mapped) = collectSchemas()
+        return SchemaRewriter(schemas, roots, mapper).rewrite(parsed) to mapped
     }
 
     context(raise: Raise<KaspError>)
-    private fun collectSchemas(): Pair<Map<String, PredicateSchema>, Map<String, String>> {
+    private fun collectSchemas(): Triple<Map<String, PredicateSchema>, Map<String, String>, Set<String>> {
         val schemas = LinkedHashMap<String, PredicateSchema>()
         val roots = LinkedHashMap<String, String>()
         val visited = HashSet<KClass<*>>()
+        val mapped = LinkedHashSet<String>()
 
-        fun register(predicate: String, schema: PredicateSchema) {
+        fun register(predicate: String, schema: PredicateSchema, objects: Boolean = true) {
+            if (objects) mapped += predicate
             val existing = schemas[predicate]
             if (existing == null) {
                 schemas[predicate] = schema
@@ -233,12 +274,12 @@ public class AspModule(
                 input.alias?.let { roots[it] = input.predicate }
             }
             is ModuleInput.Source -> if (input.predicate != null) {
-                input.columns(raise)?.let { register(input.predicate, PredicateSchema(it, emptySet(), null)) }
+                input.columns(raise)?.let { register(input.predicate, PredicateSchema(it, emptySet(), null), objects = false) }
             }
         }
         for (r in outputs) registerType(r.predicate, r.type)
-        for ((p, cols) in declaredSchemas) register(p, PredicateSchema(cols, emptySet(), null))
-        return schemas to roots
+        for ((p, cols) in declaredSchemas) register(p, PredicateSchema(cols, emptySet(), null), objects = false)
+        return Triple(schemas, roots, mapped)
     }
 
     context(raise: Raise<KaspError>)
@@ -260,6 +301,6 @@ internal sealed interface ModuleInput {
     class Source(
         val predicate: String?,
         val columns: Raise<KaspError>.() -> List<String>?,
-        val produce: Raise<KaspError>.() -> Collection<Atom>,
+        val produce: Raise<KaspError>.(selection: (arity: Int) -> Selection) -> Collection<Atom>,
     ) : ModuleInput
 }

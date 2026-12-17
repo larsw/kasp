@@ -69,6 +69,9 @@ public class Mapper private constructor(private val codecs: Map<KClass<*>, TermC
 
     internal fun isBasic(kClass: KClass<*>): Boolean = codecFor(kClass) != null
 
+    /** Whether [types] are encoded by kasp's built-in codecs, not by a custom codec registered for them. */
+    internal fun hasBuiltinCodecs(vararg types: KClass<*>): Boolean = types.all { codecs[it] === BuiltinCodecs.all[it] }
+
     /** Encodes a basic value (or `null`) as a term. */
     context(_: Raise<KaspError>)
     public fun encode(value: Any?): Term = when (value) {
