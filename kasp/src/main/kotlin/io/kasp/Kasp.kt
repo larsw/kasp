@@ -224,6 +224,12 @@ public object Kasp {
         includes: IncludeResolver = IncludeResolver.NONE,
     ): Program = parseProgram(text, constants, includes)
 
+    /** The signature of 0.3.0, kept for binary compatibility; use the overload with `includes`. */
+    @Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+    context(_: Raise<KaspError>)
+    public fun parse(text: String, constants: Map<String, Term> = emptyMap()): Program =
+        parseProgram(text, constants, IncludeResolver.NONE)
+
     /** Answer sets of an ASP program given as text, enumerated lazily. */
     context(_: Raise<KaspError>)
     public fun solve(text: String, options: SolveOptions = SolveOptions()): AnswerSets =

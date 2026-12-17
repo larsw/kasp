@@ -17,6 +17,12 @@ public fun parseProgram(
     includes: IncludeResolver = IncludeResolver.NONE,
 ): Program = parseProgram(listOf(ProgramSource(text)), constants, includes)
 
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `includes`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+context(raise: Raise<KaspError>)
+public fun parseProgram(text: String, constants: Map<String, Term> = emptyMap()): Program =
+    parseProgram(listOf(ProgramSource(text)), constants, IncludeResolver.NONE)
+
 /**
  * Parses several sources (such as the files given on the command line) into one [Program]: as
  * if they were concatenated, except that `#include` names are resolved relative to the file of
@@ -42,15 +48,15 @@ internal sealed interface Item {
     data class Include(val name: String, val directive: Token) : Item
 }
 
-/** Tokens after which a term starts: a `|` after one of them opens an absolute value. */
-private val TERM_STARTS: Set<Tok> = setOf(
-    Tok.PLUS, Tok.MINUS, Tok.STAR, Tok.SLASH, Tok.BACKSLASH, Tok.POW, Tok.LPAREN, Tok.COMMA, Tok.BAR,
-    Tok.EQ, Tok.NE, Tok.LT, Tok.LE, Tok.GT, Tok.GE, Tok.DOTDOT,
-)
-
 internal class Parser(private val tokens: List<Token>, private val raise: Raise<KaspError>) {
     private var pos = 0
     private var anonymous = 0
+
+    /** Tokens after which a term starts: a `|` after one of them opens an absolute value. */
+    private val termStarts: Set<Tok> = setOf(
+        Tok.PLUS, Tok.MINUS, Tok.STAR, Tok.SLASH, Tok.BACKSLASH, Tok.POW, Tok.LPAREN, Tok.COMMA, Tok.BAR,
+        Tok.EQ, Tok.NE, Tok.LT, Tok.LE, Tok.GT, Tok.GE, Tok.DOTDOT,
+    )
 
     /** The first pool (`p(1;2)`) read, if any: statements with pools are unpooled after parsing. */
     var firstPool: Token? = null
@@ -242,7 +248,7 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
                 Tok.RPAREN, Tok.RBRACK -> depth--
                 Tok.LBRACE -> if (depth == 0 && absolute == 0) return true
                 Tok.BAR -> when {
-                    i == pos || tokens[i - 1].type in TERM_STARTS -> absolute++
+                    i == pos || tokens[i - 1].type in termStarts -> absolute++
                     absolute > 0 -> absolute--
                     depth == 0 -> return false
                 }
