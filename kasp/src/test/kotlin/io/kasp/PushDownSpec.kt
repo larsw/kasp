@@ -89,6 +89,8 @@ internal class PushDownSpec : FunSpec({
             selection("#show r/1. r(X) :- emp(X, sales, S). emp(9, sales, 9).") shouldBe Selection.All
             selection("#show r/1. r(X) :- emp(X, sales, S). { emp(9, hr, 9) }.") shouldBe Selection.All
             selection("#show r/1. r(X) :- emp(X, sales, S).", protected = setOf("emp")) shouldBe Selection.All
+            // -emp adds the constraint :- emp(X, Y, Z), -emp(X, Y, Z), an unrestricted use.
+            selection("#show r/1. r(X) :- emp(X, sales, S). -emp(1, hr, 2).") shouldBe Selection.All
         }
 
         test("other arities are other relations") {

@@ -18,6 +18,7 @@ import io.kasp.syntax.Signature
 import io.kasp.syntax.Statement
 import io.kasp.syntax.Term
 import io.kasp.syntax.WeakConstraint
+import io.kasp.syntax.atoms
 import io.kasp.syntax.isGround
 
 /*
@@ -71,13 +72,14 @@ public fun <T> Selection.pushable(translate: (ArgumentCondition) -> Option<T>): 
  * The facts of [signature] that the rules of [program] can use. The relation is read whole
  * ([Selection.All]) when its facts are shown in answer sets (no `#show`, or `#show` of the
  * relation), when it is in [protected] (read back as objects), when a rule derives it (it
- * occurs in a head), or when it occurs under default negation or in an aggregate. Otherwise
+ * occurs in a head), when it occurs under default negation or in an aggregate, or when its
+ * classical negation occurs (which adds the constraint `:- p(X), -p(X).`). Otherwise
  * every positive use in a rule body, constraint, weak constraint or choice condition must
  * restrict it by a constant argument or a comparison with a constant; one unrestricted use
  * gives [Selection.All].
  */
 internal fun selectionOf(program: Program, signature: Signature, protected: Set<String> = emptySet()): Selection {
-    if (signature.name in protected || isShown(program, signature)) return Selection.All
+    if (signature.name in protected || isShown(program, signature) || hasComplement(program, signature)) return Selection.All
     val uses = program.statements.flatMap { usesIn(it, signature) }
     return when {
         uses.any { it is Use.Blocking } -> Selection.All
@@ -92,6 +94,15 @@ internal fun selectionOf(program: Program, signature: Signature, protected: Set<
 private fun isShown(program: Program, signature: Signature): Boolean {
     val shows = program.statements.filterIsInstance<ShowDirective>()
     return shows.isEmpty() || shows.any { it.signature == signature }
+}
+
+/** Whether `-p` (or `p`, for `-p`) occurs: core rewriting then adds a constraint that uses the relation. */
+private fun hasComplement(program: Program, signature: Signature): Boolean {
+    val complement = Signature(
+        if (signature.name.startsWith("-")) signature.name.removePrefix("-") else "-${signature.name}",
+        signature.arity,
+    )
+    return program.statements.any { st -> st.atoms().any { (atom, _) -> atom.signature == complement } }
 }
 
 private sealed interface Use {

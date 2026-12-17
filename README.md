@@ -279,7 +279,8 @@ change them. The whole relation is read when:
 
 - it is shown: the program has no `#show`, or `#show emp/3.`;
 - the object mapping reads it (an `output`, or an object input with the same predicate);
-- a rule derives it (it occurs in a head), or it occurs under `not` or in an aggregate;
+- a rule derives it (it occurs in a head), it occurs under `not` or in an aggregate, or its
+  classical negation `-emp` occurs;
 - one use has no condition, as in `p(X) :- emp(X, D, S).`
 
 The rules still apply their own conditions, so a source may push any subset of them, and

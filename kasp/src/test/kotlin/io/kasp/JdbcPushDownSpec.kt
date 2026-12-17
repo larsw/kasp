@@ -104,10 +104,11 @@ private val conditions: Arb<String> = arbitrary {
 
 /** A body use of `emp/5`: positive with some conditions, or (rarely) a use that blocks the push-down. */
 private val uses: Arb<String> = arbitrary {
-    when (Arb.int(0..19).bind()) {
+    when (Arb.int(0..21).bind()) {
         0 -> "p(X) :- q(X), not emp(X, sales, 1, true, 3). q(1..3)."
         1 -> "p(N) :- N = #count{ X : emp(X, _, _, _, _) }."
         2 -> "p(X) :- emp(X, _, _, _, _)."
+        3 -> "-emp(1, hr, 2, true, 3) :- q(1). q(1)."
         else -> {
             val conds = Arb.list(conditions, 0..3).bind()
             val constant = Arb.of("D", "D", "D", Arb.of(deptConstants).bind()).bind()
@@ -243,6 +244,16 @@ internal class JdbcPushDownSpec : FunSpec({
         answers(module, pushDown = true) shouldBe setOf("s(0) s(1) s(2)")
         trace.statements.last() shouldBe "SELECT * FROM Emp"
         trace.statements.any { "WHERE (" in it } shouldBe true
+    }
+
+    test("classical negation of the relation keeps every row, for its consistency constraint") {
+        load(listOf(EmpData("hr", 2, true, BigDecimal("3")), EmpData("sales", 5, true, null)))
+        val module = aspModule {
+            fromTable(recorded, "Emp")
+            +"#show p/1. p(X) :- emp(X, sales, S, _, _). -emp(0, hr, 2, true, 3)."
+        }
+        answers(module, pushDown = false) shouldBe emptySet()
+        answers(module, pushDown = true) shouldBe emptySet()
     }
 
     test("a relation that no rule uses is not read") {
