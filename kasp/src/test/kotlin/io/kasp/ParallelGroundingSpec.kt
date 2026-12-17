@@ -1,0 +1,280 @@
+package io.kasp
+
+import arrow.core.Some
+import arrow.core.raise.either
+import io.kasp.cli.Command
+import io.kasp.cli.run
+import io.kasp.ground.GroundParallelism
+import io.kasp.ground.OrderedTasks
+import io.kasp.syntax.Term
+import io.kasp.syntax.parseProgram
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.PrintStream
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.random.Random
+
+/**
+ * The ground program must not depend on the number of threads: not its atoms, not their order, nor
+ * the rules, which are compared as text. By default small rules are grounded on one thread, so most
+ * tests here split every match that can be split, into parts of one candidate.
+ */
+internal class ParallelGroundingSpec : FunSpec({
+
+    fun constants(vararg values: Pair<String, Int>): Map<String, Term> = values.associate { it.first to Term.Num(it.second.toLong()) }
+
+    /** The ground program as text, or the error message. */
+    fun ground(program: String, parallelism: GroundParallelism, constants: Map<String, Term> = emptyMap()): String =
+        either { groundText(parseProgram(program, constants), parallelism) }.fold({ "error: ${it.message}" }, { it })
+
+    /** Splits whatever can be split, into parts with about [partWork] candidates. */
+    fun eager(threads: Int, partWork: Long = 1) = GroundParallelism(threads, minWork = 0, partWork = partWork)
+
+    /** Grounds [program] on one thread and on several; returns the ground program and the matches split. */
+    fun check(program: String, constants: Map<String, Term> = emptyMap()): Pair<String, Int> {
+        val expected = ground(program, GroundParallelism(), constants)
+        val splits = listOf(eager(2), eager(3, partWork = 7), eager(8)).map { parallelism ->
+            withClue("${parallelism.threads} threads, parts of ${parallelism.partWork}, $constants\n$program") {
+                // Not shouldBe at once: it would build a diff of large texts.
+                val actual = ground(program, parallelism, constants)
+                if (actual != expected) actual shouldBe expected
+            }
+            parallelism.splits
+        }
+        return expected to splits.sum()
+    }
+
+    /** The sections of a resource file: the text after each `### name` line, by name. */
+    fun sections(resource: String): Map<String, String> {
+        val text = checkNotNull(ParallelGroundingSpec::class.java.getResource(resource)) { "missing $resource" }.readText()
+        return text.split(Regex("^### ", RegexOption.MULTILINE)).drop(1).associate { it.substringBefore('\n') to it.substringAfter('\n') }
+    }
+
+    for (set in listOf("bench", "edge", "spec", "random", "language")) {
+        test("golden cases ($set): the same ground program on several threads") {
+            sections("/grounding/$set.cases").values.sumOf { check(it).second } shouldBeGreaterThan 0
+        }
+    }
+
+    test("examples: the same ground program on several threads") {
+        val directory = File(checkNotNull(ParallelGroundingSpec::class.java.getResource("/examples")).toURI())
+        val encodings = directory.listFiles().orEmpty().filter { it.name.endsWith(".lp") && !it.name.endsWith(".instance.lp") }
+        encodings.size shouldBeGreaterThan 15
+        for (encoding in encodings) {
+            val instance = File(directory, encoding.name.removeSuffix(".lp").replace("chromatic_number", "graph_coloring") + ".instance.lp")
+            val (text, splits) = check(encoding.readText() + "\n" + if (instance.exists()) instance.readText() else "")
+            withClue(encoding.name) {
+                text.startsWith("error") shouldBe false
+                splits shouldBeGreaterThan 0
+            }
+        }
+    }
+
+    test("larger benchmark programs: the same ground program with the default thresholds") {
+        val bench = sections("/grounding/bench.cases")
+        val cases = listOf(
+            Triple(bench.getValue("bench-coloring"), constants("n" to 1000), true),
+            Triple(bench.getValue("bench-queens"), constants("n" to 25), true),
+            // A chain is a long series of tiny joins: nothing to split but the final simplification.
+            Triple(bench.getValue("bench-closure"), constants("n" to 150), false),
+        )
+        for ((text, constants, split) in cases) {
+            val expected = ground(text, GroundParallelism(), constants)
+            for (threads in listOf(2, 4, 8)) {
+                val parallelism = GroundParallelism(threads)
+                withClue("$threads threads, $constants\n$text") {
+                    (ground(text, parallelism, constants) == expected) shouldBe true
+                    (parallelism.splits > 0) shouldBe split
+                }
+            }
+        }
+    }
+
+    test("joins that depend on the atoms their rule adds") {
+        // The second match of t sees the atoms added by earlier instances of the same pass.
+        check("e(1..12,1). e(X,X+1) :- e(X,1). e(7,3). t(X,Y) :- e(X,Y). t(X,Z) :- t(X,Y), t(Y,Z).").second shouldBeGreaterThan 0
+        check("{ p(1..6) }. q(X,Y) :- p(X), p(Y). p(X+Y) :- q(X,Y), p(Y), X+Y < 30.")
+        check("a(1..5). b(X,Y) | b(Y,X) :- a(X), a(Y), not b(X,X). b(X,Z) :- b(X,Y), b(Y,Z), not a(Z+1).")
+        // The bindings before the split match, from an interval and from an aggregate.
+        check("{ p(1..9) }. q(N,X,Y) :- N = 1..3, p(X), p(Y), X*N < Y. :- N = #count{ X : p(X) }, p(Y), p(Z), N < Y+Z.")
+    }
+
+    test("aggregates that assign a variable before or after the split match") {
+        // The variable also occurs in the elements: the aggregate gives another result once it is bound.
+        check("p(1..9). { q(1..3) }. :- N = #count{ N : q(N) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        check("p(1..9). { q(1..3) }. r(X,Y) :- N = #count{ N : q(N) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        // Grounding the elements numbers the atoms d(Z,Z), which no rule has derived yet.
+        check("{ r(1..5,1..5) }. d(X,N) :- r(X,Y), N = #count{ Z : r(X,Z), not d(Z,Z) }, N > 1, Y < 3.").second shouldBeGreaterThan 0
+        check("{ r(1..5,1..5) }. d(Y,X) :- r(X,Y), N = #count{ Z : r(Z,X), not d(Z,9) }, r(Y,N), not d(N,N).").second shouldBeGreaterThan 0
+    }
+
+    test("the first error in program order is reported") {
+        val facts = "n(1..40). w(X,X) :- n(X), X != 25. w(25,a). v(X,X) :- n(X), X != 24. v(24,b)."
+        check("$facts :~ n(X), n(Y), w(X,W), X < Y. [W@1,X,Y]").first shouldBe
+            ground("$facts :~ n(X), n(Y), w(X,W), X < Y. [W@1,X,Y]", GroundParallelism())
+        check("$facts :~ n(X), w(X,W), v(X,V). [W@V,X]").first.startsWith("error: ") shouldBe true
+        // Grounding the aggregate fails for X = 24, the weight for X = 25, and the other way round.
+        check("$facts { c(1..3) }. :~ n(X), w(X,W), v(X,V), #max{ Y : c(Y) } < V. [W@1,X]").first.startsWith("error: ") shouldBe true
+        check("$facts { c(1..3) }. :~ n(X), w(X,W), v(X,V), #max{ Y : c(Y) } < W. [V@1,X]").first.startsWith("error: ") shouldBe true
+    }
+
+    test("random programs: the same ground program on several threads") {
+        var grounded = 0
+        var splits = 0
+        val features = HashMap<String, Int>()
+        for (seed in 0 until 1500) {
+            val program = RandomProgram(Random(seed)).text()
+            val (text, split) = check(program)
+            splits += split
+            if (text.startsWith("error")) continue
+            grounded++
+            for (f in listOf("#external", ";", "#count", "|", "{", ":~", "not ", "__agg", "#sum")) if (f in program || f in text) features.merge(f, 1, Int::plus)
+        }
+        // The generator must not degenerate into programs that are rejected or miss a feature.
+        grounded shouldBeGreaterThan 900
+        splits shouldBeGreaterThan 5000
+        for ((feature, count) in features) withClue("$feature in $features") { count shouldBeGreaterThan 10 }
+        features.size shouldBe 9
+    }
+
+    test("command line: --ground with -t gives the same text, also for included files") {
+        val directory = Files.createTempDirectory("kasp-ground").toFile()
+        try {
+            File(directory, "graph.lp").writeText("node(1..600). edge(X,Y) :- node(X), node(Y), X < Y, (X*7919 + Y*104729) \\ 600 < 4.\n")
+            val main = File(directory, "main.lp").apply { writeText("#include \"graph.lp\".\n{ in(X) } :- node(X).\n:- edge(X,Y), in(X;Y).\n") }
+            fun output(threads: Int): String {
+                val out = ByteArrayOutputStream()
+                run(Command(files = listOf(main.path), ground = true, threads = threads), PrintStream(out, true), System.err) { "" } shouldBe 0
+                return out.toString()
+            }
+            val expected = output(1)
+            expected.lines().size shouldBeGreaterThan 1200
+            for (threads in listOf(2, 4, 16)) (output(threads) == expected) shouldBe true
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    test("solving with several threads grounds the same program, and leaves no grounding threads") {
+        val program = "node(1..700). edge(X,Y) :- node(X), node(Y), X < Y, (X*7919 + Y*104729) \\ 700 < 2. { in(X) : node(X) } 1. :- edge(X,Y), in(X), in(Y)."
+        fun statistics(threads: Int): Pair<Long, Long> {
+            val monitor = SolveMonitor()
+            kasp { Kasp.solve(program, SolveOptions(models = 1, monitor = monitor, threads = threads)) }.use { it.toList().size shouldBe 1 }
+            return (monitor.statistics() as Some).value.let { it.groundAtoms to it.groundRules }
+        }
+        statistics(4) shouldBe statistics(1)
+        fun alive() = Thread.getAllStackTraces().keys.filter { it.name.startsWith("kasp-ground") && it.isAlive }
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (alive().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(5)
+        alive().shouldBeEmpty()
+    }
+
+    test("ordered tasks: results in order, the first failure when it is due, nothing after it") {
+        OrderedTasks(4).use { tasks ->
+            val consumed = ArrayList<Int>()
+            tasks.forEachInOrder(500, compute = { if (it % 37 == 0) Thread.sleep(1); it * it }, consume = { consumed += it })
+            consumed shouldBe List(500) { it * it }
+
+            consumed.clear()
+            val started = CopyOnWriteArrayList<Int>()
+            shouldThrow<IllegalStateException> {
+                tasks.forEachInOrder(500, compute = { started += it; check(it != 20 && it != 25) { "task $it" }; it }, consume = { consumed += it })
+            }.message shouldBe "task 20"
+            consumed shouldBe List(20) { it }
+            Thread.sleep(20)
+            (started.max() < 100) shouldBe true
+
+            // The calling thread's interrupt is kept, and does not end the work.
+            consumed.clear()
+            val caller = Thread.currentThread()
+            caller.interrupt()
+            tasks.forEachInOrder(50, compute = { if (Thread.currentThread() !== caller) Thread.sleep(1); it }, consume = { consumed += it })
+            Thread.interrupted() shouldBe true
+            consumed shouldBe List(50) { it }
+        }
+    }
+})
+
+/**
+ * Random programs with recursion, negation, disjunctions, choices, pools, intervals, external atoms,
+ * weak constraints and aggregates (also recursive ones). Most are safe. The terms stay finite:
+ * arithmetic in recursive heads is taken modulo a constant, function terms only go to a predicate that
+ * no body uses, and so does the value of an aggregate over atoms that may be recursive.
+ */
+private class RandomProgram(private val r: Random) {
+    private val size = r.nextInt(3, 8)
+    private val arity = List(6) { r.nextInt(1, 3) }
+    private val variables = listOf("X", "Y", "Z", "W")
+
+    private fun <T> one(vararg options: T): T = options[r.nextInt(options.size)]
+    private fun chance(percent: Int) = r.nextInt(100) < percent
+
+    fun text(): String = buildString {
+        appendLine("n(1..$size).")
+        repeat(r.nextInt(2, 12)) { appendLine("e(${r.nextInt(size) + 1},${r.nextInt(size) + 1}).") }
+        appendLine("s(a;f(2);\"x\";3;f(g(1))).")
+        if (chance(70)) appendLine("{ p0(${if (arity[0] == 1) "X" else "X,Y"}) : e(X,Y) }.")
+        if (chance(40)) appendLine("#external p1(${if (arity[1] == 1) "X" else "X,Y"}) : e(X,Y), ${one("X < 4", "not p2(${List(arity[2]) { "X" }.joinToString(",")})")}. [${one("true", "false", "free", "release")}]")
+        repeat(r.nextInt(3, 9)) { appendLine(rule()) }
+    }
+
+    private fun rule(): String {
+        val kind = r.nextInt(12)
+        val recursive = kind !in 3..6
+        val body = ArrayList<String>()
+        val bound = LinkedHashSet<String>()
+        repeat(r.nextInt(1, 4)) { body += positive(bound) }
+        if (chance(15)) variables.firstOrNull { it !in bound }?.let { v ->
+            body.add(r.nextInt(body.size + 1), "$v = ${one("1..3", "(1;3)", if (recursive) "#count{ A : e(A,_) }" else "#count{ A : ${element()} }", if (recursive) "#sum{ A,B : e(A,B) }" else "#sum{ A,B : e(A,B), ${element()} }")}")
+            bound += v
+        }
+        fun term() = if (bound.isEmpty() || chance(10)) "${r.nextInt(1, size + 1)}" else bound.random(r)
+        if (chance(45)) body += "${term()} ${one("<", "!=", "<=", "=", ">")} ${term()}${one("", "+1", "*2")}"
+        if (chance(35)) body += "not ${atom { term() }}"
+        if (chance(40)) body += aggregate(::term)
+        body.shuffle(r)
+        val text = body.joinToString(", ")
+        fun head() = atom { if (chance(15)) "(${term()}+${term()})\\$size" else if (chance(6)) "(${term()};${term()})" else term() }
+        return when (kind) {
+            0 -> "${head()} | ${head()} :- $text."
+            1 -> "{ ${head()} } :- $text."
+            2 -> "${one("", "1 ")}{ ${atom { if (chance(50)) "A" else term() }} : e(A,_)${one("", ", A > 1", ", not n(A+3)")} }${one("", " 2")} :- $text."
+            3, 4 -> ":- $text."
+            5 -> ":~ $text. [${if (chance(60)) "1" else term()}@${one("1", "2")},${term()}]"
+            6 -> "o(f(${term()}),${term()}) :- $text."
+            else -> "${head()} :- $text."
+        }
+    }
+
+    private fun positive(bound: MutableSet<String>): String {
+        fun v() = (if (bound.isNotEmpty() && chance(50)) bound.random(r) else variables.random(r)).also { bound += it }
+        return when (r.nextInt(10)) {
+            0, 1 -> "n(${v()})"
+            2, 3, 4 -> "e(${v()},${v()})"
+            5 -> one("s(${v()})", "s(f(${v()}))")
+            else -> atom { if (chance(8)) "${r.nextInt(1, size + 1)}" else if (chance(8)) "_" else v() }
+        }
+    }
+
+    private fun atom(term: () -> String): String {
+        val p = r.nextInt(arity.size)
+        return "p$p(${List(arity[p]) { term() }.joinToString(",")})"
+    }
+
+    /** A condition that binds A. */
+    private fun element(): String {
+        val p = r.nextInt(arity.size)
+        return if (arity[p] == 1) "p$p(A)" else one("p$p(A,_)", "p$p(A,A)", "p$p(C,A), not n(C+2)")
+    }
+
+    private fun aggregate(term: () -> String): String =
+        one("", "", "", "not ") + one("#count", "#count", "#sum", "#max", "#min") +
+            "{ A${one("", ",1")} : ${element()}${one("", ", A != ${term()}", ", n(A)")} } ${one(">=", ">=", ">", "<", "<=", "=", "!=")} ${r.nextInt(0, 4)}"
+}

@@ -41,9 +41,28 @@ import io.kasp.syntax.mapTerms
 import io.kasp.syntax.variables
 import io.kasp.util.IntList
 import java.util.BitSet
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** Upper bound on the number of candidate values of an assignment aggregate like `N = #sum{...}`. */
 private const val MAX_AGGREGATE_VALUES = 100_000
+
+/** The cost of simplifying a ground rule in the end, in candidates visited by a join (see [GroundParallelism]). */
+private const val WORK_PER_RULE = 50L
+
+/**
+ * On how many threads a program is grounded, and which rules are worth dividing between them; see
+ * docs/parallel-grounding.md. Work is counted in candidates visited by a join.
+ */
+internal class GroundParallelism(
+    val threads: Int = 1,
+    /** A rule (or a match in it) is split if its join is estimated to do at least this much work. */
+    val minWork: Long = 200_000,
+    /** The work aimed at for each part. */
+    val partWork: Long = 50_000,
+) {
+    /** The matches split so far. */
+    var splits: Int = 0
+}
 
 /**
  * Bottom-up grounder.
@@ -58,26 +77,38 @@ private const val MAX_AGGREGATE_VALUES = 100_000
  * and bound in an array, each match knows which arguments are bound (its index and key), and
  * terms are compiled to small objects over the array (see [Ev]).
  */
-internal class Grounder private constructor(private val raise: Raise<KaspError>) {
+internal class Grounder private constructor(
+    private val raise: Raise<KaspError>,
+    /** The grounder that this one works for on another thread, if any (see [Split]). */
+    private val parent: Grounder?,
+    private val parallelism: GroundParallelism,
+) {
 
     companion object {
+        /** The ground program does not depend on [parallelism]. */
         context(raise: Raise<KaspError>)
-        fun ground(program: Program, facts: Collection<Atom>): GroundProgram =
-            Grounder(raise).run(program, facts)
+        fun ground(
+            program: Program,
+            facts: Collection<Atom>,
+            parallelism: GroundParallelism = GroundParallelism(),
+        ): GroundProgram = Grounder(raise, null, parallelism).run(program, facts)
     }
 
     // ---- atom table --------------------------------------------------------------------------
-    private val atomIds = HashMap<Atom, Int>()
-    private val atomList = ArrayList<Atom>()
-    private val certain = BitSet()
-    private val possible = BitSet()
-    private val relations = HashMap<Signature, Relation>()
+    // Shared by the grounders of a run. Those on other threads only read it, and only the parts that
+    // do not change meanwhile (see [Split]).
+    private val atomIds: HashMap<Atom, Int> = parent?.atomIds ?: HashMap()
+    private val atomList: ArrayList<Atom> = parent?.atomList ?: ArrayList()
+    private val certain: BitSet = parent?.certain ?: BitSet()
+    private val possible: BitSet = parent?.possible ?: BitSet()
+    private val relations: HashMap<Signature, Relation> = parent?.relations ?: HashMap()
 
     /** Head signatures whose extension is not final yet. */
-    private val pending = HashSet<Signature>()
+    private val pending: HashSet<Signature> = parent?.pending ?: HashSet()
 
     // ---- output ------------------------------------------------------------------------------
-    private val groundRules = LinkedHashSet<GRule>()
+    // Sets, in the order of derivation; on another thread, lists for one part of a rule's instances.
+    private var groundRules: MutableCollection<GRule> = LinkedHashSet()
 
     /** An `#external` declaration: its position among the declarations of the program, and its value. */
     private data class External(val order: Int, val value: String)
@@ -90,7 +121,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
      * grounded, since a rule may still define the atom (see [keepExternals]).
      */
     private val externals = ArrayList<ExternalInstance>()
-    private val groundWeak = LinkedHashSet<GWeak>()
+    private var groundWeak: MutableCollection<GWeak> = LinkedHashSet()
     private var inconsistent = false
 
     // ---- per-instantiation state -------------------------------------------------------------
@@ -140,6 +171,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     }
 
     private fun intern(atom: Atom): Int = atomIds.getOrPut(atom) {
+        check(parent == null) { "$atom is new to a thread that must not change the atom table" }
         atomList += atom
         atomList.size - 1
     }
@@ -160,6 +192,14 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // ==========================================================================================
 
     private fun run(program: Program, facts: Collection<Atom>): GroundProgram {
+        if (parallelism.threads == 1) return groundAll(program, facts)
+        return OrderedTasks(parallelism.threads).use { tasks ->
+            this.tasks = tasks
+            groundAll(program, facts)
+        }
+    }
+
+    private fun groundAll(program: Program, facts: Collection<Atom>): GroundProgram {
         for (f in facts) certain.set(addPossible(f))
 
         val infos = compileAll(program.statements.filter { it !is ShowDirective })
@@ -484,7 +524,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         /** The compiled body plan for [deltaIndex] (as in [plan]), with the emitter of its instances. */
         fun compiled(deltaIndex: Int): CompiledRule = compiledPlans.getOrPut(deltaIndex) {
             val plan = compilePlan(this, plan(deltaIndex), emptySet(), bodyMatched)
-            CompiledRule(plan.ops, emitters.getOrPut(plan.bound) { Emitter(this, plan.bound) })
+            CompiledRule(plan.ops, emitters.getOrPut(plan.bound) { Emitter(this, plan.bound, bodyMatched) })
         }
     }
 
@@ -720,12 +760,14 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         var filters: Array<FilterOp> = emptyArray()
         var next: Int = 0
 
+        /** The index of this step in its plan. */
+        var position: Int = 0
+
         /** Key of a lookup on several arguments; only used for the lookup, never stored. */
         val buffer = ArrayList<Term>(key.size)
 
-        /** Unifies with the atom at position [p] of [rel]; the bindings it makes are on [trail]. */
-        fun unify(rel: Relation, p: Int, b: Bindings, trail: IntList): Boolean {
-            val columns = rel.columns
+        /** Unifies with the atom at position [p] of [columns]; the bindings it makes are on [trail]. */
+        fun unify(columns: Array<Array<Any?>>, p: Int, b: Bindings, trail: IntList): Boolean {
             for (j in patterns.indices) if (!patterns[j].unify(columns[patternAt[j]][p]!!, b, trail)) return false
             for (j in checks.indices) {
                 val g = columns[checkAt[j]][p]!!
@@ -824,6 +866,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             while (next < array.size && array[next] is FilterOp) next++
             op.filters = Array(next - i - 1) { array[i + 1 + it] as FilterOp }
             op.next = next
+            op.position = i
         }
         return CompiledPlan(array, bound)
     }
@@ -959,15 +1002,18 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
 
     private class CompiledChoice(val ops: Array<Op>, val condition: CompiledBody, val atom: CompiledAtom)
 
-    /** Turns the bindings of a successful body into ground rules, for the variables in [bound]. */
-    private inner class Emitter(info: RuleInfo, bound: Set<String>) {
+    /**
+     * Turns the bindings of a successful body into ground rules, for the variables in [bound]; the
+     * plan of the body records the atoms it matches in [matched].
+     */
+    private inner class Emitter(info: RuleInfo, bound: Set<String>, matched: IntArray) {
         val statement = info.statement
         val text = info.text
         val external = info.external
 
         /** Whether the rule has aggregates that are encoded if they are recursive in the ground rule. */
         val encodes = info.positiveRecursiveAggregates.isNotEmpty()
-        val body = compileBody(info, info.body, bound, info.bodyMatched)
+        val body = compileBody(info, info.body, bound, matched)
         val heads: List<CompiledAtom> = (info.head as? Disjunction)?.atoms?.map { CompiledAtom(it, info.slot) } ?: emptyList()
         val choices: List<CompiledChoice> = (info.head as? Choice)?.elements?.mapIndexed { i, e ->
             val matched = IntArray(e.condition.size)
@@ -989,7 +1035,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     private fun instantiate(info: RuleInfo, deltaIndex: Int) {
         val rule = info.compiled(deltaIndex)
         aggResults.clear()
+        split = if (tasks == null) null else split(info, deltaIndex, rule.ops)
         execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size)) { b -> emit(rule.emitter, b) }
+        split = null
     }
 
     private fun execute(ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
@@ -1055,7 +1103,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             from = 0; until = rel.size
         }
         if (s.mask == 0L) {
-            matchCandidates(s, rel, from, minOf(until, rel.size), null, ops, b, leaf)
+            val end = minOf(until, rel.size)
+            if (split != null && matchInParallel(s, rel, from, end, null, 0, ops, b, leaf)) return
+            matchCandidates(s, rel.columns, rel.ids.array(), from, end, null, 0, 0, ops, b, leaf)
             return
         }
         val key: Any = if (s.key.size == 1) {
@@ -1068,30 +1118,44 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         }
         val index = s.index ?: rel.index(s.mask).also { s.index = it }
         val hits = index[key] ?: return
-        matchCandidates(s, rel, from, until, hits, ops, b, leaf)
+        if (split != null && matchInParallel(s, rel, from, until, hits.array(), hits.size, ops, b, leaf)) return
+        matchCandidates(s, rel.columns, rel.ids.array(), from, until, hits.array(), 0, hits.size, ops, b, leaf)
     }
 
     /**
-     * Matches the atoms at positions [from] until [until] of [rel] (only those in [hits] if given),
-     * and continues the plan for each one that matches and passes the comparisons after the step.
+     * Matches the atoms at positions [from] until [until] of a relation (only those in [hits], from
+     * index [firstHit] until [endHit], if given), and continues the plan for each one that matches
+     * and passes the comparisons after the step. [columns] and [ids] are the relation's arrays when
+     * the match starts: they hold these atoms even if the relation grows meanwhile.
      */
-    private fun matchCandidates(s: MatchOp, rel: Relation, from: Int, until: Int, hits: IntList?, ops: Array<Op>, b: Bindings, leaf: (Bindings) -> Unit) {
+    private fun matchCandidates(
+        s: MatchOp,
+        columns: Array<Array<Any?>>,
+        ids: IntArray,
+        from: Int,
+        until: Int,
+        hits: IntArray?,
+        firstHit: Int,
+        endHit: Int,
+        ops: Array<Op>,
+        b: Bindings,
+        leaf: (Bindings) -> Unit,
+    ) {
         val slots = s.bindsOnly
         if (slots != null) {
             val at = s.patternAt
-            forEachPosition(from, until, hits) { p ->
+            forEachPosition(from, until, hits, firstHit, endHit) { p ->
                 // The slots are unbound: bind them, and leave them bound until the next candidate.
-                val columns = rel.columns
                 for (k in slots.indices) b[slots[k]] = columns[at[k]][p]
-                s.matched[s.literal] = rel.ids[p]
+                s.matched[s.literal] = ids[p]
                 if (passes(s.filters, b)) execute(ops, s.next, b, leaf)
             }
             for (slot in slots) b[slot] = null
         } else {
-            forEachPosition(from, until, hits) { p ->
+            forEachPosition(from, until, hits, firstHit, endHit) { p ->
                 val mark = trail.size
-                if (s.unify(rel, p, b, trail)) {
-                    s.matched[s.literal] = rel.ids[p]
+                if (s.unify(columns, p, b, trail)) {
+                    s.matched[s.literal] = ids[p]
                     if (passes(s.filters, b)) execute(ops, s.next, b, leaf)
                 }
                 while (trail.size > mark) b[trail.removeLast()] = null
@@ -1099,12 +1163,11 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         }
     }
 
-    private inline fun forEachPosition(from: Int, until: Int, hits: IntList?, action: (Int) -> Unit) {
+    private inline fun forEachPosition(from: Int, until: Int, hits: IntArray?, firstHit: Int, endHit: Int, action: (Int) -> Unit) {
         if (hits == null) {
             for (p in from until until) action(p)
         } else {
-            val n = hits.size
-            for (j in 0 until n) {
+            for (j in firstHit until endHit) {
                 val p = hits[j]
                 if (p >= from && p < until) action(p)
             }
@@ -1114,6 +1177,217 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     private fun passes(filters: Array<FilterOp>, b: Bindings): Boolean {
         for (f in filters) if (!f.holds(b)) return false
         return true
+    }
+
+    // ---- parallel instantiation --------------------------------------------------------------
+
+    /** Runs parts of a join on several threads; `null` if the program is grounded on one. */
+    private var tasks: OrderedTasks? = null
+
+    /** How the rule being instantiated is split, or `null` if it runs on this thread only. */
+    private var split: Split? = null
+
+    /** Grounders for the other threads, when not in use. */
+    private val idle = ConcurrentLinkedQueue<Grounder>()
+
+    /**
+     * How the instantiation of a rule is divided between threads so that the ground program stays the
+     * same. The candidates of one match (the first with enough of them) are divided into consecutive
+     * parts. For each part, a grounder of its own, on any thread, runs the steps from that match up to
+     * step [cut]; this thread then takes the results in the order of the parts. What these steps do
+     * must not depend on the instances emitted meanwhile, nor change anything shared:
+     *  - A rule with a head makes atoms possible and certain and numbers them. The other threads only
+     *    run the join: the steps before the first one (other than the first match, whose candidates
+     *    are fixed when it starts) that reads a relation the rule adds to, and before the first
+     *    aggregate after that match (grounding its elements may number atoms). They record the
+     *    bindings, and this thread goes on from there, for one instance after the other, just as if it
+     *    had done the join.
+     *  - A constraint or weak constraint ([whole]) is grounded when all atoms are known, and adds
+     *    none: the other threads do everything but add the ground rules to the output.
+     */
+    private class Split(
+        val info: RuleInfo,
+        val deltaIndex: Int,
+        val ops: Array<Op>,
+        val cut: Int,
+        val whole: Boolean,
+        /** By step: an estimate of the candidates that the matches after it, before [cut], visit per candidate. */
+        val visitsPerCandidate: LongArray,
+    )
+
+    /** The instances found in one part of a split match: their bindings, or for a whole rule its output. */
+    private class Part(
+        val bindings: Array<Any?>,
+        val matched: IntArray,
+        val instances: Int,
+        val rules: Collection<GRule>,
+        val weak: Collection<GWeak>,
+        val inconsistent: Boolean,
+        /** What ended the part early, after these instances. */
+        val failure: Throwable?,
+    )
+
+    /** The steps of a split plan, compiled for one grounder: matching uses buffers inside the steps. */
+    private class SplitPlan(val ops: Array<Op>, val emitter: Emitter?, val matched: IntArray)
+
+    private val splitPlans = HashMap<Pair<RuleInfo, Int>, SplitPlan>()
+
+    /** How to split the rule with the plan [ops]; `null` if it cannot be split or is too small. */
+    private fun split(info: RuleInfo, deltaIndex: Int, ops: Array<Op>): Split? {
+        val whole = info.head == null
+        val firstMatch = ops.indexOfFirst { it is MatchOp }
+        val cut = ops.indices.firstOrNull { i ->
+            val op = ops[i]
+            !whole && i > firstMatch && (op is AggAssignOp || op is MatchOp && (op.delta || op.signature in info.headSignatures))
+        } ?: ops.size
+        if (firstMatch < 0) return null
+
+        val matches = (firstMatch until cut).mapNotNull { ops[it] as? MatchOp }
+        for (m in matches) if (m.relation == null) m.relation = relations[m.signature] ?: return null
+        fun size(m: MatchOp): Long = (if (m.delta) delta[m.signature]?.run { last - first + 1 } ?: 0 else m.relation!!.size).toLong()
+        fun work(perCandidate: (MatchOp) -> Long) = matches.fold(1L) { n, m -> minOf(n * maxOf(perCandidate(m), 1), Int.MAX_VALUE.toLong()) }
+        // An upper bound first: the indexes are only built if they may be used.
+        if (work(::size) < parallelism.minWork) return null
+        fun visits(m: MatchOp): Long {
+            if (m.mask == 0L) return size(m)
+            val index = m.index ?: m.relation!!.index(m.mask).also { m.index = it }
+            return size(m) / maxOf(index.size, 1)
+        }
+        val visitsPerCandidate = LongArray(cut) { 1 }
+        var below = 1L
+        for (m in matches.asReversed()) {
+            visitsPerCandidate[m.position] = below
+            below = minOf(below * maxOf(visits(m), 1), Int.MAX_VALUE.toLong())
+        }
+        return if (below < parallelism.minWork) null else Split(info, deltaIndex, ops, cut, whole, visitsPerCandidate)
+    }
+
+    /**
+     * Matches like [matchCandidates], but on several threads, if [s] is a match of [split] with enough
+     * candidates; returns whether it did.
+     */
+    private fun matchInParallel(
+        s: MatchOp,
+        rel: Relation,
+        from: Int,
+        until: Int,
+        hits: IntArray?,
+        hitCount: Int,
+        ops: Array<Op>,
+        b: Bindings,
+        leaf: (Bindings) -> Unit,
+    ): Boolean {
+        val split = split
+        if (split == null || ops !== split.ops || s.position >= split.cut) return false
+        val candidates = if (hits == null) until - from else hitCount
+        val perCandidate = split.visitsPerCandidate[s.position]
+        val work = candidates * perCandidate
+        if (work < parallelism.minWork || candidates == 0) return false
+        // With few candidates here, divide those of the next match instead.
+        val few = candidates < 2 * parallelism.threads && perCandidate >= parallelism.minWork
+        if (few && (s.next until split.cut).any { ops[it] is MatchOp }) return false
+
+        val perPart = (parallelism.partWork / perCandidate).coerceIn(1, candidates.toLong()).toInt()
+        val parts = (candidates + perPart - 1) / perPart
+        val columns = rel.columns
+        val ids = rel.ids.array()
+        val outer = b.copyOf()
+        val matched = split.info.bodyMatched
+        val outerMatched = matched.copyOf()
+        val outerResults = HashMap(aggResults)
+        parallelism.splits++
+        tasks!!.forEachInOrder(
+            parts,
+            compute = { part ->
+                val first = part * perPart
+                val end = minOf(first + perPart, candidates)
+                val worker = idle.poll() ?: Grounder(raise, this, parallelism)
+                val result = worker.runPart(split, s.position, outer, outerMatched, outerResults) { op, steps, bindings, action ->
+                    if (hits == null) {
+                        worker.matchCandidates(op, columns, ids, from + first, from + end, null, 0, 0, steps, bindings, action)
+                    } else {
+                        worker.matchCandidates(op, columns, ids, from, until, hits, first, end, steps, bindings, action)
+                    }
+                }
+                // A grounder that failed may have bindings left; grounding ends anyway.
+                if (result.failure == null) idle += worker
+                result
+            },
+            consume = { part ->
+                for (i in 0 until part.instances) {
+                    System.arraycopy(part.bindings, i * b.size, b, 0, b.size)
+                    System.arraycopy(part.matched, i * matched.size, matched, 0, matched.size)
+                    execute(ops, split.cut, b, leaf)
+                }
+                for (r in part.rules) addRule(r)
+                groundWeak += part.weak
+                if (part.inconsistent) inconsistent = true
+                part.failure?.let { throw it }
+            },
+        )
+        System.arraycopy(outer, 0, b, 0, b.size)
+        return true
+    }
+
+    /**
+     * Grounds a part of a split rule, on a grounder of its own: [match] matches the candidates of the
+     * part at step [at], given the bindings, matched atoms and aggregates of the steps before it.
+     */
+    private inline fun runPart(
+        split: Split,
+        at: Int,
+        outer: Bindings,
+        outerMatched: IntArray,
+        outerResults: Map<Int, AggResult>,
+        match: (MatchOp, Array<Op>, Bindings, (Bindings) -> Unit) -> Unit,
+    ): Part {
+        val plan = splitPlans.getOrPut(split.info to split.deltaIndex) {
+            val matched = IntArray(outerMatched.size)
+            val compiled = compilePlan(split.info, split.info.plan(split.deltaIndex), emptySet(), matched)
+            val emitter = if (split.whole) Emitter(split.info, compiled.bound, matched) else null
+            SplitPlan(compiled.ops.copyOf(split.cut).requireNoNulls(), emitter, matched)
+        }
+        // The relations and indexes were looked up before the threads started: new ones may be added now.
+        for ((i, op) in plan.ops.withIndex()) if (op is MatchOp) {
+            val resolved = split.ops[i] as MatchOp
+            op.relation = resolved.relation
+            op.index = resolved.index
+        }
+        val b = outer.copyOf()
+        val matched = plan.matched
+        System.arraycopy(outerMatched, 0, matched, 0, matched.size)
+        aggResults.clear()
+        aggResults += outerResults
+        groundRules = ArrayList()
+        groundWeak = ArrayList()
+        inconsistent = false
+
+        var bindings = arrayOfNulls<Any>(if (split.whole) 0 else 16 * b.size)
+        var atoms = IntArray(if (split.whole) 0 else 16 * matched.size)
+        var capacity = 16
+        var instances = 0
+        val emitter = plan.emitter
+        val action: (Bindings) -> Unit = if (emitter != null) {
+            { emit(emitter, it) }
+        } else {
+            {
+                if (instances == capacity) {
+                    capacity *= 2
+                    bindings = bindings.copyOf(capacity * it.size)
+                    atoms = atoms.copyOf(capacity * matched.size)
+                }
+                System.arraycopy(it, 0, bindings, instances * it.size, it.size)
+                System.arraycopy(matched, 0, atoms, instances * matched.size, matched.size)
+                instances++
+            }
+        }
+        var failure: Throwable? = null
+        try {
+            match(plan.ops[at] as MatchOp, plan.ops, b, action)
+        } catch (e: Throwable) {
+            failure = e
+        }
+        return Part(bindings, atoms, instances, groundRules, groundWeak, inconsistent, failure)
     }
 
     // ---- emission ----------------------------------------------------------------------------
@@ -1395,10 +1669,10 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             },
         )
         // Facts derived after a rule was recorded make some rules redundant or simplify them.
-        val rules = groundRules.mapNotNull { r ->
-            if (r.kind != HeadKind.CONSTRAINT && r.head.any { certain[it] }) return@mapNotNull null
-            simplified(r.body)?.let { GRule(r.kind, ids(r.head), body(it)) }
-        }.distinct()
+        val rules = distinctInParallel(groundRules) { r ->
+            if (r.kind != HeadKind.CONSTRAINT && r.head.any { certain[it] }) null
+            else simplified(r.body)?.let { GRule(r.kind, ids(r.head), body(it)) }
+        }
         val weak = groundWeak.mapNotNull { w -> simplified(w.body)?.let { w.copy(body = body(it)) } }.distinct()
         val certainOut = BooleanArray(atoms.size) { facts[it] }
 
@@ -1502,6 +1776,17 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         fun mayHold(body: GBody): Boolean = body.pos.all { atMost[it] } && body.neg.none { atLeast[it] }
     }
 
+    /** The distinct non-null values of [f] on [items], in order; [f] runs on several threads if there are many. */
+    private fun <A, B : Any> distinctInParallel(items: Collection<A>, f: (A) -> B?): List<B> {
+        val tasks = tasks
+        if (tasks == null || items.size * WORK_PER_RULE < parallelism.minWork) return items.mapNotNull(f).distinct()
+        val source = ArrayList(items)
+        val out = LinkedHashSet<B>()
+        val parts = source.chunked((parallelism.partWork / WORK_PER_RULE).coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
+        tasks.forEachInOrder(parts.size, compute = { parts[it].mapNotNull(f) }, consume = { out += it })
+        return out.toList()
+    }
+
     /** Removes true facts from a body; `null` if a fact occurs negatively (the body is false). */
     private fun simplified(b: GBody): GBody? {
         if (b.neg.any { certain[it] }) return null
@@ -1547,6 +1832,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         }
 
         /** The index on the arguments in [mask], built on first use and kept up to date by [add]. */
+        @Synchronized // Several threads ground the aggregates of a constraint (see [Split]).
         fun index(mask: Long): HashMap<Any, IntList> = indexes.getOrPut(mask) {
             val idx = HashMap<Any, IntList>()
             atoms.forEachIndexed { p, a -> idx.getOrPut(key(a, mask)) { IntList() }.add(p) }

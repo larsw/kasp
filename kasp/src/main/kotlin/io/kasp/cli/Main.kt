@@ -13,6 +13,8 @@ import io.kasp.Optimization
 import io.kasp.OptimizationStrategy
 import io.kasp.SolveMonitor
 import io.kasp.SolveOptions
+import io.kasp.ground.GroundParallelism
+import io.kasp.groundText
 import arrow.core.Some
 import arrow.core.getOrElse
 import io.kasp.syntax.IncludeResolver
@@ -37,11 +39,13 @@ options:
   --opt-mode MODE      optimal (default), improving or ignore
   --opt-strategy S     how the optimum is found: core (core-guided, default) or
                        bb (branch and bound); improving always uses bb
-  -t, --threads N      solver threads (default 1). With more, one answer set or the
-                       optimum is searched by a portfolio of engines (the first to
-                       finish wins, so the answer set shown can differ between runs),
-                       and several answer sets are enumerated in parallel, in no fixed
-                       order. Memory grows with N; the speed-up is at most N
+  -t, --threads N      threads (default 1). With more, rules with large joins are
+                       grounded in parallel (the ground program is the same), one
+                       answer set or the optimum is searched by a portfolio of
+                       engines (the first to finish wins, so the answer set shown
+                       can differ between runs), and several answer sets are
+                       enumerated in parallel, in no fixed order. Memory grows
+                       with N; the speed-up is at most N
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
   -h, --help           show this help
@@ -134,7 +138,7 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
     }
     val program = either { parseProgram(sources, command.constants, IncludeResolver.FILES) }.getOrElse { return report(it, err) }
     if (command.ground) {
-        return either { Kasp.ground(program) }.fold({ report(it, err) }) { out.println(it); 0 }
+        return either { groundText(program, GroundParallelism(command.threads)) }.fold({ report(it, err) }) { out.println(it); 0 }
     }
     val monitor = SolveMonitor()
     val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy, command.threads)

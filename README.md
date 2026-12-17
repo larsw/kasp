@@ -134,7 +134,7 @@ the same order. With more threads, what happens depends on what is asked for:
   an aggregate counts together, such as the cells of one row in n-queens), and each thread
   enumerates one cube after the other. Every answer set lies in exactly one cube, so none is
   lost or found twice.
-- `Optimization.IMPROVING` and grounding always run on one thread.
+- `Optimization.IMPROVING` always searches on one thread.
 
 What to expect:
 
@@ -176,12 +176,13 @@ conflicts) and the slowest took about 20 s. A portfolio with 8 threads took 0.3 
 with branch and bound comes from the core-guided engines in the portfolio, that is, from the
 strategy that is the default anyway.
 
-Grounding is not parallel. While a rule is instantiated, the grounder adds atoms to its atom
-table and indexes, matches against them, and simplifies with what is known to be certain at that
-moment, so the ground program depends on the order of these steps; doing them on several threads
-with the same output would need a different grounder. There is also little to gain: grounding
-takes at most half a second on the benchmark programs (0.48 s for the transitive closure with
-80,600 atoms), a large part of it JVM warm-up.
+Grounding uses the threads too, for rules with large joins: other threads run parts of the join,
+and the calling thread adds their results to the ground program in the order of the sequential
+grounder. The ground program is therefore byte for byte the same for every N (compare
+`kasp --ground -t 1` and `-t 8`). On a
+laptop with a warm JVM, grounding the 3-coloring of 20,000 nodes takes 7.0 s on one thread and 1.6 s on
+eight, 80 queens 2.6 s and 0.9 s. A transitive closure gains nothing: its time goes to numbering the
+atoms, which stays sequential. See [docs/parallel-grounding.md](docs/parallel-grounding.md).
 
 ### Modules, increments and the host environment
 
@@ -368,7 +369,7 @@ usage: kasp [options] [file...]
   --opt-mode MODE      optimal (default), improving or ignore
   --opt-strategy S     how the optimum is found: core (core-guided, default) or
                        bb (branch and bound); improving always uses bb
-  -t, --threads N      solver threads (default 1); see "Parallel solving"
+  -t, --threads N      threads (default 1); see "Parallel solving"
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
 ```
