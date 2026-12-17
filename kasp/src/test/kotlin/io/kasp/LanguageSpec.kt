@@ -79,6 +79,13 @@ internal class LanguageSpec : FunSpec({
         test("constants are substituted before unpooling") {
             parsed("#const n = 3. p(1;n).") shouldBe "p(1).\np(3)."
         }
+
+        test("a constant cannot be a pool, as in clingo") {
+            either { Kasp.parse("#const n = (1;2). p(n).") }.shouldBeLeft().message shouldBe
+                "parse error at 1:14: a pool (';') is not allowed in a #const value"
+            either { Kasp.parse("p(1;2). #const n = f(1;2).") }.shouldBeLeft().message shouldBe
+                "parse error at 1:23: a pool (';') is not allowed in a #const value"
+        }
     }
 
     context("absolute value") {
@@ -160,6 +167,14 @@ internal class LanguageSpec : FunSpec({
                 "parse error at 1:1: cannot include \"none.lp\": no such program"
             either { Kasp.parse("#include none.") }.shouldBeLeft().message shouldStartWith
                 "parse error at 1:10: expected a file name in quotes after #include"
+        }
+
+        test("IncludeResolver.FILES reads malformed UTF-8 with replacement characters, as the command line does") {
+            val dir = tempdir()
+            dir.resolve("bad.lp").writeBytes(byteArrayOf(*"name(\"".toByteArray(), 0xff.toByte(), *"\").".toByteArray()))
+            val main = dir.resolve("main.lp").toPath()
+            val program = kasp { parseProgram(listOf(ProgramSource("#include \"bad.lp\".", Some(main))), emptyMap(), IncludeResolver.FILES) }
+            program.toString() shouldBe "name(\"\uFFFD\")."
         }
 
         test("IncludeResolver.FILES resolves names against the directory of the including file") {

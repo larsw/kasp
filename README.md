@@ -449,7 +449,9 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   element of a choice or aggregate stands for one element per combination;
 - `#include "file".`, resolved relative to the including file (or the working directory for
   standard input); each file is read once, so a file included again, or a cycle of includes, is
-  skipped as with clingo. The command line reads files; the library rejects `#include` unless it
+  skipped as with clingo. Files are read as UTF-8, malformed bytes becoming replacement
+  characters, whether given on the command line or included. Grounding errors quote the rule but
+  do not name its file. The command line reads files; the library rejects `#include` unless it
   is given an `IncludeResolver` (`Kasp.parse(text, includes = IncludeResolver.FILES)`, or one of
   your own);
 - `#program base.` (accepted and ignored: kasp grounds only the base part, so other program parts
@@ -470,7 +472,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   before it derives one of its atoms) clingo keeps or drops a different rule. When several
   declarations select an atom, the first one (in program order) gives its value, and any
   `release` makes it false; clingo resolves conflicting values in its grounding order;
-- `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
+- `#const` (one value: a pool such as `#const n = (1;2).` is an error, as in clingo), `#show p/n.`,
+  `#show.`, comments `%` and `%* ... *%`.
 
 Restrictions: no recursion (in the ground rules) through non-convex aggregates, no program parts
 other than `base` and no theory atoms (`&a { ... }`).

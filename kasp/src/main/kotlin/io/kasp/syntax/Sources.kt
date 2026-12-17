@@ -28,13 +28,15 @@ public fun interface IncludeResolver {
 
         /**
          * Reads files from the file system. A relative name is resolved against the directory of the
-         * including file, or the working directory for text that does not come from a file.
+         * including file, or the working directory for text that does not come from a file. Files are
+         * read as UTF-8; malformed bytes become replacement characters, as in the files given on the
+         * command line.
          */
         public val FILES: IncludeResolver = IncludeResolver { name, from ->
             Either.catch {
                 val base = from.file.map { it.toAbsolutePath().parent }.getOrElse { Path.of("").toAbsolutePath() }
                 val path = base.resolve(name).normalize()
-                ProgramSource(Files.readString(path), Some(path))
+                ProgramSource(String(Files.readAllBytes(path), Charsets.UTF_8), Some(path))
             }.mapLeft { e -> "${e::class.simpleName}: ${e.message}" }
         }
     }

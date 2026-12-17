@@ -99,7 +99,12 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
                     advance()
                     val name = expect(Tok.IDENT, "constant name").text
                     expect(Tok.EQ, "'='")
+                    val start = pos
                     val value = term()
+                    // As in clingo, a constant has one value: a ';' in it can only make a pool.
+                    (start until pos).firstOrNull { tokens[it].type == Tok.SEMI }?.let {
+                        fail("a pool (';') is not allowed in a #const value", tokens[it])
+                    }
                     expect(Tok.DOT, "'.'")
                     constants[name] = value
                 }
