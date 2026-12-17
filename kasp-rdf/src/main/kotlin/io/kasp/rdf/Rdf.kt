@@ -1,9 +1,11 @@
 package io.kasp.rdf
 
+import arrow.core.None
 import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
+import arrow.core.raise.recover
 import io.kasp.AnswerSet
 import io.kasp.AspModule
 import io.kasp.KaspError
@@ -99,27 +101,46 @@ public fun RdfStore(endpoint: String, updateEndpoint: String = endpoint): RdfSto
  * predicate's columns for named notation. [parameters] are substituted for variables of the
  * query before it runs, like the `?` parameters of an SQL query: values may be `java.net.URI`
  * (an IRI), strings, numbers, booleans, dates and times, ASP terms, or Jena nodes.
+ *
+ * With [pushDown] (and [AspModule.pushDown]) on, the constants that the rules require of the
+ * relation's arguments become a `FILTER` on the projected variables, so only the solutions the
+ * rules can use are read; see [AspModule.selectiveSource] for when that is the case. If the
+ * narrowed query fails, the query is run as given. The answer sets are the same either way.
  */
 public fun AspModule.fromSparql(
     store: RdfStore,
     query: String,
     predicate: String,
     parameters: Map<String, Any> = emptyMap(),
-): AspModule = source(
+    pushDown: Boolean = true,
+): AspModule = selectiveSource(
     predicate,
     { parseSelect(query).resultVars },
-    { select(store, parseSelect(query), predicate, parameters) },
+    { selection ->
+        val parsed = parseSelect(query)
+        val narrowed = if (pushDown) narrowed(parsed, selection(parsed.resultVars.size)) else None
+        narrowed.fold(
+            { select(store, parsed, predicate, parameters) },
+            { q -> recover({ select(store, q, predicate, parameters) }) { select(store, parsed, predicate, parameters) } },
+        )
+    },
 )
 
 /**
  * Maps every triple of the default graph, or of the named [graph], to a fact
- * `predicate(S, P, O)` with the columns `s`, `p`, and `o`.
+ * `predicate(S, P, O)` with the columns `s`, `p`, and `o`. With [pushDown], constants that the
+ * rules require (`triple(S, iri("..."), O)`) narrow the triple pattern, as for [fromSparql].
  */
-public fun AspModule.fromGraph(store: RdfStore, predicate: String = "triple", graph: String? = null): AspModule =
+public fun AspModule.fromGraph(
+    store: RdfStore,
+    predicate: String = "triple",
+    graph: String? = null,
+    pushDown: Boolean = true,
+): AspModule =
     if (graph == null) {
-        fromSparql(store, GRAPH_QUERY, predicate)
+        fromSparql(store, GRAPH_QUERY, predicate, pushDown = pushDown)
     } else {
-        fromSparql(store, NAMED_GRAPH_QUERY, predicate, mapOf("graph" to URI(graph)))
+        fromSparql(store, NAMED_GRAPH_QUERY, predicate, mapOf("graph" to URI(graph)), pushDown)
     }
 
 /**
