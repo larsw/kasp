@@ -1299,8 +1299,9 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         return out
     }
 
-    private fun exactValue(fn: AggFunction, tuples: Collection<GAggElement>): Term {
-        val distinct = tuples.map { it.tuple }.distinct()
+    /** The value of an aggregate whose [elements] all hold: their tuples are distinct, since the elements are. */
+    private fun exactValue(fn: AggFunction, elements: List<GAggElement>): Term {
+        val distinct = elements.map { it.tuple }
         return when (fn) {
             AggFunction.COUNT -> Term.Num(distinct.size.toLong())
             AggFunction.SUM -> Term.Num(distinct.sumOf { (it.first() as Term.Num).value })
@@ -1375,8 +1376,10 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         // compact the atom table to the possible atoms only.
         val newId = IntArray(atomList.size) { -1 }
         val atoms = ArrayList<Atom>()
+        val facts = BitSet()
         for (id in atomList.indices) if (possible[id]) {
             newId[id] = atoms.size
+            if (certain[id]) facts.set(atoms.size)
             atoms += atomList[id]
         }
         fun ids(xs: List<Int>) = xs.map { newId[it] }
@@ -1397,7 +1400,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             simplified(r.body)?.let { GRule(r.kind, ids(r.head), body(it)) }
         }.distinct()
         val weak = groundWeak.mapNotNull { w -> simplified(w.body)?.let { w.copy(body = body(it)) } }.distinct()
-        val certainOut = BooleanArray(atoms.size) { certain[atomIds.getValue(atoms[it])] }
+        val certainOut = BooleanArray(atoms.size) { facts[it] }
 
         val showAll = shows.isEmpty()
         val shownSignatures = shows.mapNotNull { it.signature }.toSet()
