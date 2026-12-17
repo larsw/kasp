@@ -29,7 +29,7 @@ internal class GroundingGoldenSpec : FunSpec({
         return (if (status == 0) out else err).toString().trimEnd()
     }
 
-    for (set in listOf("bench", "edge", "spec", "random")) {
+    for (set in listOf("bench", "edge", "spec", "random", "language")) {
         val programs = sections("/grounding/$set.cases")
         val golden = sections("/grounding/$set.golden")
         test("$set: every program has a recorded ground program") {

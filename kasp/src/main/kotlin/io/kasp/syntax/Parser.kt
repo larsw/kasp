@@ -20,6 +20,9 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
     private var pos = 0
     private var anonymous = 0
 
+    /** The first pool (`p(1;2)`) read, if any: statements with pools are unpooled after parsing. */
+    private var firstPool: Token? = null
+
     private val peek: Token get() = tokens[pos]
     private fun peekAt(offset: Int): Token = tokens[minOf(pos + offset, tokens.size - 1)]
     private fun at(type: Tok): Boolean = peek.type == type
@@ -60,12 +63,15 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
             }
         }
         val all = constants + overrides
-        if (all.isEmpty()) return Program(statements)
         val substitute: (Term) -> Term = { t -> if (t is Term.Sym) all[t.name] ?: t else t }
-        return Program(statements.map { it.mapTerms(substitute) })
+        val substituted = if (all.isEmpty()) statements else statements.map { it.mapTerms(substitute) }
+        return Program(if (firstPool == null) substituted else substituted.flatMap { it.unpool() })
     }
 
-    fun singleTerm(): Term = term().also { if (!at(Tok.EOF)) fail("unexpected $peek after term") }
+    fun singleTerm(): Term = term().also {
+        if (!at(Tok.EOF)) fail("unexpected $peek after term")
+        firstPool?.let { fail("a pool (';') is not allowed in a single term", it) }
+    }
 
     private fun statement(): List<Statement> {
         val t = peek
@@ -322,12 +328,32 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
         val name = if (neg) "-${nameTok.text}" else nameTok.text
         if (!accept(Tok.LPAREN)) return Atom(name, emptyList())
         if (accept(Tok.RPAREN)) return Atom(name, emptyList())
-        return if (namedArgumentAhead()) namedArguments(name) else {
-            val args = arrayListOf(term())
-            while (accept(Tok.COMMA)) args += term()
+        if (namedArgumentAhead()) return namedArguments(name)
+        val args = arguments()
+        if (at(Tok.SEMI)) {
+            val vectors = pooledArguments(args)
             expect(Tok.RPAREN, "')'")
-            Atom(name, args)
+            return Atom(name, listOf(Term.Fn(ARGUMENT_POOL, vectors.map { Term.Fn("", it) })))
         }
+        expect(Tok.RPAREN, "')'")
+        return Atom(name, args)
+    }
+
+    /**
+     * The argument vectors of a pool such as `p(1,2;3)`, which stands for `p(1,2)` and `p(3)`: [first],
+     * and those after each `;`.
+     */
+    private fun pooledArguments(first: List<Term>): List<List<Term>> {
+        if (firstPool == null) firstPool = peek
+        val vectors = arrayListOf(first)
+        while (accept(Tok.SEMI)) vectors += arguments()
+        return vectors
+    }
+
+    private fun arguments(): List<Term> {
+        val args = arrayListOf(term())
+        while (accept(Tok.COMMA)) args += term()
+        return args
     }
 
     /** `name:` or `a.b.c:` at the current position. */
@@ -428,6 +454,18 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
         return primary()
     }
 
+    /** Inside parentheses: a single term, or a tuple `t1,...,tn` (`t,` for a one-element tuple). */
+    private fun tupleOrTerm(): Term {
+        val first = term()
+        if (!at(Tok.COMMA)) return first
+        val args = arrayListOf(first)
+        while (accept(Tok.COMMA)) {
+            if (at(Tok.RPAREN) || at(Tok.SEMI)) break
+            args += term()
+        }
+        return Term.Fn("", args)
+    }
+
     private fun primary(): Term {
         val t = peek
         return when (t.type) {
@@ -445,13 +483,15 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
             Tok.IDENT -> {
                 advance()
                 if (accept(Tok.LPAREN)) {
-                    val args = ArrayList<Term>()
-                    if (!at(Tok.RPAREN)) {
-                        args += term()
-                        while (accept(Tok.COMMA)) args += term()
+                    if (accept(Tok.RPAREN)) return Term.Sym(t.text)
+                    val args = arguments()
+                    if (at(Tok.SEMI)) {
+                        val vectors = pooledArguments(args)
+                        expect(Tok.RPAREN, "')'")
+                        return Term.Fn(POOL, vectors.map { Term.Fn(t.text, it) })
                     }
                     expect(Tok.RPAREN, "')'")
-                    if (args.isEmpty()) Term.Sym(t.text) else Term.Fn(t.text, args)
+                    Term.Fn(t.text, args)
                 } else {
                     Term.Sym(t.text)
                 }
@@ -459,15 +499,17 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
             Tok.LPAREN -> {
                 advance()
                 if (accept(Tok.RPAREN)) return Term.Fn("", emptyList())
-                val first = term()
-                if (accept(Tok.RPAREN)) return first
-                val args = arrayListOf(first)
-                while (accept(Tok.COMMA)) {
-                    if (at(Tok.RPAREN)) break
-                    args += term()
+                val first = tupleOrTerm()
+                if (!at(Tok.SEMI)) {
+                    expect(Tok.RPAREN, "')'")
+                    return first
                 }
+                // A pool of terms or tuples: `(1;2)` stands for 1 and 2, `(1,2;3)` for (1,2) and 3.
+                if (firstPool == null) firstPool = peek
+                val alternatives = arrayListOf(first)
+                while (accept(Tok.SEMI)) alternatives += tupleOrTerm()
                 expect(Tok.RPAREN, "')'")
-                Term.Fn("", args)
+                Term.Fn(POOL, alternatives)
             }
             Tok.DIRECTIVE -> when (t.text) {
                 "#inf", "#infimum" -> {

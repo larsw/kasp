@@ -426,10 +426,14 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   (`N = #count{...}`);
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
   `#minimize` / `#maximize`;
+- pools (`p(1;2)`, `p(1,2;3)`, `f(a;b)`), expanded as gringo does: a rule stands for one rule per
+  combination of the alternatives of its head atoms and body literals (so a pool in a fact gives
+  several facts, and a pool in a body literal, negated or not, a disjunction of bodies), and an
+  element of a choice or aggregate stands for one element per combination;
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
 Restrictions: aggregates must not be involved in recursion (aggregate-stratified programs); no
-`#external`, `#program`, `#include`, pools (`p(1;2)`), absolute value (`|X|`) or theory atoms.
+`#external`, `#program`, `#include`, absolute value (`|X|`) or theory atoms.
 
 ## How it works
 

@@ -1,0 +1,42 @@
+% Output of `kasp --ground` for each program in language.cases (the error message if grounding
+% fails).
+
+### pool-facts
+p(1).
+p(2).
+p(3).
+c(1,2).
+c(3).
+t(1).
+t(2).
+u((1,2)).
+u(3).
+f(g(1),h(a)).
+f(g(1),h(b)).
+f(g(2),h(a)).
+f(g(2),h(b)).
+
+### pool-rules
+q(1).
+q(3).
+r(2).
+b.
+a.
+w(2).
+w(4).
+w(3).
+w(5).
+k.
+x | p(5).
+x | p(6).
+
+### pool-elements
+q(1).
+q(3).
+cnt(4).
+s(6).
+{ch(7)}.
+{ch(8)}.
+:- not #count{("ch",7):ch(7);("ch",8):ch(8)}>=1<=1.
+:~ . [1@1]
+
