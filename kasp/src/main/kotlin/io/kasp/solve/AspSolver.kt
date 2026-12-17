@@ -211,7 +211,7 @@ internal class Engine(
     // Unfounded set checking
     private val componentOf = IntArray(n) { -1 }
     private val localIndex = IntArray(n)
-    private val hcf = ArrayList<HcfComponent>()
+    private val hcf = ArrayList<LoopComponent>()
     private val nonHcf = ArrayList<NonHcfComponent>()
 
     init {
@@ -488,15 +488,6 @@ internal class Engine(
     // Components of the positive dependency graph
     // ==========================================================================================
 
-    private class HcfComponent(val atoms: IntArray) {
-        val entryLit = IntList()
-        val entryHead = IntList()
-        val entryInternal = ArrayList<IntArray>()
-        lateinit var headEntries: Array<IntList>
-        lateinit var internalOccurrences: Array<IntList>
-        var dirty = true
-    }
-
     private class NonHcfComponent(val id: Int, val atoms: IntArray, val rules: IntArray)
 
     private fun buildComponents() {
@@ -537,25 +528,25 @@ internal class Engine(
                 nonHcf += NonHcfComponent(id, atoms, rules)
                 continue
             }
-            val comp = HcfComponent(atoms)
+            val entryLit = IntList()
+            val entryHead = IntList()
+            val entryInternal = ArrayList<IntArray>()
             for (r in rules) {
                 val rule = gp.rules[r]
                 rule.head.forEachIndexed { i, h ->
                     if (componentOf[h] != id) return@forEachIndexed
-                    comp.entryLit.add(ruleSupports[r]!![i])
-                    comp.entryHead.add(localIndex[h])
-                    comp.entryInternal += rule.body.pos.filter { componentOf[it] == id }.map { localIndex[it] }.distinct().toIntArray()
+                    entryLit.add(ruleSupports[r]!![i])
+                    entryHead.add(localIndex[h])
+                    entryInternal += rule.body.pos.filter { componentOf[it] == id }.map { localIndex[it] }.distinct().toIntArray()
                 }
             }
-            val m = atoms.size
-            comp.headEntries = Array(m) { IntList(2) }
-            comp.internalOccurrences = Array(m) { IntList(2) }
-            for (e in 0 until comp.entryHead.size) {
-                comp.headEntries[comp.entryHead[e]].add(e)
-                for (a in comp.entryInternal[e]) comp.internalOccurrences[a].add(e)
-            }
-            val vars = (atoms.map { atomVar[it] } + comp.entryLit.toList().map(::varOf)).toIntArray()
-            sat.addPropagator({ comp.dirty = true; null }, vars)
+            val comp = LoopComponent(
+                atomLits = IntArray(atoms.size) { atomLit(atoms[it]) },
+                entryLit = entryLit.toIntArray(),
+                entryHead = entryHead.toIntArray(),
+                entryInternal = entryInternal.toTypedArray(),
+            )
+            for ((v, p) in comp.propagators()) sat.addPropagator(p, intArrayOf(v))
             hcf += comp
         }
     }
@@ -567,14 +558,16 @@ internal class Engine(
     override fun check(solver: SatSolver, total: Boolean): List<IntArray> {
         boundViolation()?.let { return listOf(it) }
         for (c in hcf) {
-            if (!total && !c.dirty) continue
-            c.dirty = false
-            sat.counters.unfoundedChecks++
-            val nogoods = unfounded(c)
-            if (nogoods.isNotEmpty()) {
-                sat.counters.loopNogoods += nogoods.size
-                c.dirty = true
-                return nogoods
+            when (val result = c.check(sat)) {
+                LoopComponent.Result.Founded -> continue
+                LoopComponent.Result.Implied -> {
+                    sat.counters.loopNogoods++
+                    return emptyList()
+                }
+                is LoopComponent.Result.Conflict -> {
+                    sat.counters.loopNogoods++
+                    return listOf(result.nogood)
+                }
             }
         }
         if (total) for (c in nonHcf) {
@@ -585,49 +578,6 @@ internal class Engine(
             }
         }
         return emptyList()
-    }
-
-    /** Loop nogoods for the greatest unfounded set of a head-cycle-free component, if non-empty. */
-    private fun unfounded(c: HcfComponent): List<IntArray> {
-        val m = c.atoms.size
-        val candidate = BooleanArray(m) { !sat.isFalse(atomLit(c.atoms[it])) }
-        val founded = BooleanArray(m)
-        val entries = c.entryHead.size
-        val remaining = IntArray(entries) { c.entryInternal[it].size }
-        val queue = IntList()
-        for (e in 0 until entries) {
-            val h = c.entryHead[e]
-            if (remaining[e] == 0 && candidate[h] && !founded[h] && !sat.isFalse(c.entryLit[e])) {
-                founded[h] = true; queue.add(h)
-            }
-        }
-        while (!queue.isEmpty()) {
-            val a = queue.removeLast()
-            val occ = c.internalOccurrences[a]
-            for (k in 0 until occ.size) {
-                val e = occ[k]
-                if (--remaining[e] == 0) {
-                    val h = c.entryHead[e]
-                    if (candidate[h] && !founded[h] && !sat.isFalse(c.entryLit[e])) {
-                        founded[h] = true; queue.add(h)
-                    }
-                }
-            }
-        }
-        val unfounded = (0 until m).filter { candidate[it] && !founded[it] }
-        if (unfounded.isEmpty()) return emptyList()
-        val inU = BooleanArray(m)
-        unfounded.forEach { inU[it] = true }
-        val external = LinkedHashSet<Int>()
-        for (a in unfounded) {
-            val hs = c.headEntries[a]
-            for (k in 0 until hs.size) {
-                val e = hs[k]
-                if (c.entryInternal[e].none { inU[it] }) external += c.entryLit[e]
-            }
-        }
-        val ext = external.toIntArray()
-        return unfounded.map { a -> intArrayOf(negate(atomLit(c.atoms[a]))) + ext }
     }
 
     /**

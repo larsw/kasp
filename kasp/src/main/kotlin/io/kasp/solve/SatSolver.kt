@@ -49,7 +49,9 @@ internal fun interface Propagator {
 
 /**
  * Checks run at every propagation fixpoint. Returned clauses are added to the solver; they may
- * be conflicting or unit under the current assignment (e.g. loop nogoods).
+ * be conflicting or unit under the current assignment (e.g. loop nogoods). A check may also
+ * make literals true with [SatSolver.imply] instead (e.g. the atoms of an unfounded set); the
+ * solver then propagates them before it decides anything.
  */
 internal fun interface Theory {
     fun check(solver: SatSolver, total: Boolean): List<IntArray>
@@ -447,9 +449,10 @@ internal class SatSolver(
     }
 
     /**
-     * Makes [lit] true with the given reason clause (which must contain [lit]; all its other
-     * literals must be false). If [lit] is already false, returns [reason], which is then a
-     * falsified clause for the propagator to return.
+     * Makes [lit] true with the given reason clause, whose literals other than [lit] must all be
+     * false; [lit] itself may be left out of it, so that several literals can share one reason.
+     * If [lit] is already false, returns [reason], which is then a falsified clause for the
+     * propagator to return (and must contain [lit]).
      */
     fun imply(lit: Int, reason: IntArray): IntArray? = when (value(lit)) {
         TRUE -> null
@@ -983,6 +986,7 @@ internal class SatSolver(
             val total = trail.size == numVars
             val th = theory
             if (th != null) {
+                val before = trail.size
                 val extra = th.check(this, total)
                 // A cancelled check may have given up, so its verdict does not count.
                 if (cancel != null && cancel.requested) return Status.CANCELLED
@@ -990,6 +994,7 @@ internal class SatSolver(
                     for (c in extra) if (!addTheoryClause(c)) return Status.UNSAT
                     continue
                 }
+                if (trail.size != before) continue
             }
             // The assumptions come first, at levels 1..assumptions.size, so every decision below the
             // current level is an assumption while they are being placed.
