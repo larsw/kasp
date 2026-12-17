@@ -263,8 +263,8 @@ after all integers, so `H > 20` holds for `H = null`; exclude nulls explicitly.
 
 #### Reading only the rows the rules use
 
-Database and SPARQL sources read only the rows that some rule can use, when kasp can tell
-which rows those are. For every use of the relation, the constants in its argument positions
+With push-down switched on (see below), database and SPARQL sources read only the rows that
+some rule can use, when kasp can tell which rows those are. For every use of the relation, the constants in its argument positions
 and the comparisons of an argument's variable with a constant in the same body are collected;
 the source reads the rows that satisfy all conditions of at least one use:
 
@@ -292,10 +292,19 @@ columns read through a custom codec, and joins between relations are left to the
 the database or endpoint rejects the narrowed query, the plain one runs. On a 100,000-row
 table, the rule above reads 990 rows and solves in about 5 ms instead of 50 ms.
 
-Push-down is on by default. Switch it off for a module with `module.pushDown = false`, or
-for one source with `fromTable(..., pushDown = false)` (also `fromQuery`, `fromSparql`,
-`fromGraph`). `module.selection("emp", 3)` shows what a source is told, and
-`selectiveSource` lets your own sources use it.
+Push-down is **opt-in**: switch it on for a module with `module.pushDown = true`. A source can
+then opt out with `fromTable(..., pushDown = false)` (also `fromQuery`, `fromSparql`,
+`fromGraph`). It pays off when the rules read a small part of a large table or graph. It has
+two observable effects:
+
+- A relation that the program does not show and that is not an `output` is read back by
+  `answerSet.objects<T>("emp")`, `answerSet[relation]` and `module.first(relation)` as only
+  the rows that were read, not the whole table. Declare the relations you read back with
+  `output<T>("emp")`; those are always read whole.
+- The ground program differs, so the order of the answer sets can differ.
+
+`module.selection("emp", 3)` shows what a source is told, and `selectiveSource` lets your own
+sources use it.
 
 ### RDF and SPARQL
 

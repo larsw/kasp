@@ -53,10 +53,16 @@ public class AspModule(
 
     /**
      * Whether selective sources (database tables and queries, SPARQL queries and graphs) may
-     * read only the rows that the rules can use; see [selectiveSource]. On by default; with
-     * `false` every source reads its whole relation, as without push-down.
+     * read only the rows that the rules can use; see [selectiveSource]. **Off by default**:
+     * with `false` every source reads its whole relation. Switching it on speeds up large
+     * sources, with two observable effects:
+     *
+     * - a relation that is not shown (`#show`) and not an `output` is read back by
+     *   [AnswerSet.objects], `get` and [first] as only the rows that were read, not the whole
+     *   source; declare the relations you read back with `output()`;
+     * - the ground program differs, so the order of the answer sets can differ.
      */
-    public var pushDown: Boolean = true
+    public var pushDown: Boolean = false
 
     // ------------------------------------------------------------------------------------------
     // Program text
@@ -128,7 +134,7 @@ public class AspModule(
      * the same either way. The selection is [Selection.All] unless the relation is hidden by
      * `#show`, is not read back as objects, is not derived by a rule, and every use of it in the
      * rules is positive, outside aggregates, and restricted by a constant or a comparison with
-     * a constant; it is always [Selection.All] when [pushDown] is off.
+     * a constant; it is always [Selection.All] unless [pushDown] is on.
      */
     public fun selectiveSource(
         predicate: String,

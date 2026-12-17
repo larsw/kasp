@@ -118,6 +118,7 @@ internal class RdfPushDownSpec : FunSpec({
         checkAll(300, PropTestConfig(seed = 19), graphs, programs, Arb.of(queries)) { triples, program, query ->
             val store = RdfStore(dataset(triples))
             val module = aspModule {
+                pushDown = true
                 fromSparql(store, query, "triple")
                 +program
             }
@@ -136,6 +137,7 @@ internal class RdfPushDownSpec : FunSpec({
         val data = dataset(triples)
         val store = RdfStore(data)
         val module = aspModule {
+            pushDown = true
             fromGraph(store)
             +"#show r/1. r(S) :- triple(S, iri(\"${EX}q\"), O), O = 7."
         }
@@ -199,6 +201,7 @@ internal class RdfPushDownSpec : FunSpec({
 
     test("a shown relation, or one switched off per source, is read whole") {
         val module = aspModule {
+            pushDown = true
             fromGraph(RdfStore(DatasetFactory.create()), pushDown = false)
             +"#show r/1. r(S) :- triple(S, iri(\"${EX}q\"), _)."
         }

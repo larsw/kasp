@@ -102,10 +102,13 @@ public fun RdfStore(endpoint: String, updateEndpoint: String = endpoint): RdfSto
  * query before it runs, like the `?` parameters of an SQL query: values may be `java.net.URI`
  * (an IRI), strings, numbers, booleans, dates and times, ASP terms, or Jena nodes.
  *
- * With [pushDown] (and [AspModule.pushDown]) on, the constants that the rules require of the
- * relation's arguments become a `FILTER` on the projected variables, so only the solutions the
- * rules can use are read; see [AspModule.selectiveSource] for when that is the case. If the
- * narrowed query fails, the query is run as given. The answer sets are the same either way.
+ * Push-down is opt-in: when [AspModule.pushDown] is on (off by default), the constants that the
+ * rules require of the relation's arguments become a `FILTER` on the projected variables, so
+ * only the solutions the rules can use are read; see [AspModule.selectiveSource] for when that
+ * is the case. If the narrowed query fails, the query is run as given. [pushDown] = `false`
+ * opts this source out. The answer sets are the same, but a relation that is not shown is read
+ * back as only the solutions that were read, and the answer-set order can differ; use
+ * `output()` for relations read back.
  */
 public fun AspModule.fromSparql(
     store: RdfStore,
@@ -128,8 +131,9 @@ public fun AspModule.fromSparql(
 
 /**
  * Maps every triple of the default graph, or of the named [graph], to a fact
- * `predicate(S, P, O)` with the columns `s`, `p`, and `o`. With [pushDown], constants that the
- * rules require (`triple(S, iri("..."), O)`) narrow the triple pattern, as for [fromSparql].
+ * `predicate(S, P, O)` with the columns `s`, `p`, and `o`. When [AspModule.pushDown] is on,
+ * constants that the rules require (`triple(S, iri("..."), O)`) narrow the triple pattern, as
+ * for [fromSparql]; [pushDown] = `false` opts this source out.
  */
 public fun AspModule.fromGraph(
     store: RdfStore,

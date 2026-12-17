@@ -6,9 +6,9 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
 /**
- * Review of issue 19: reading a hidden input relation back as objects must not depend on the
- * push-down. AnswerSet.objects / get read every true atom, not only shown ones, so a relation
- * that is not declared with output() is still observable.
+ * Review of issue 19: AnswerSet.objects / get / first read every true atom, not only shown
+ * ones, so a relation that is not declared with output() is still observable. The push-down is
+ * opt-in because it changes what such a read-back sees.
  */
 internal class PushDownReadbackSpec : FunSpec({
     val db = jdbcDataSource("jdbc:h2:mem:kasp_readback;DB_CLOSE_DELAY=-1")
@@ -19,16 +19,27 @@ internal class PushDownReadbackSpec : FunSpec({
         +"#show big/1. big(X) :- t(X), X > 3."
     }
 
-    test("objects of a hidden input relation are the same with and without push-down") {
-        val off = module().apply { pushDown = false }
-        val on = module()
-        val expected = kasp { off.solve().first().objects<Int>("t") }
-        expected shouldBe setOf(1, 5)
-        kasp { on.solve().first().objects<Int>("t") } shouldBe expected
+    test("by default the whole table is read, so a hidden input relation reads back whole") {
+        kasp { module().solve().first().objects<Int>("t") } shouldBe setOf(1, 5)
     }
 
-    test("first(relation) of a hidden input relation is the same with and without push-down") {
-        val t = relation<Int>("t")
-        kasp { module().first(t) }.getOrNull() shouldBe setOf(1, 5)
+    test("by default first(relation) of a hidden input relation is the whole table") {
+        kasp { module().first(relation<Int>("t")) }.getOrNull() shouldBe setOf(1, 5)
+    }
+
+    test("with push-down on, a hidden input relation reads back only the rows that were read") {
+        // Documented behaviour of pushDown = true: t is hidden by #show and not an output(), so
+        // only the rows the rule can use (a > 3) are read. Declare output<Int>("t") to read it whole.
+        val on = module().apply { pushDown = true }
+        kasp { on.solve().first().objects<Int>("t") } shouldBe setOf(5)
+        kasp { on.solve().first().toString() } shouldBe kasp { module().solve().first().toString() }
+    }
+
+    test("with push-down on, an output() relation is still read whole") {
+        val on = module().apply {
+            pushDown = true
+            output<Int>("t")
+        }
+        kasp { on.solve().first().objects<Int>("t") } shouldBe setOf(1, 5)
     }
 })

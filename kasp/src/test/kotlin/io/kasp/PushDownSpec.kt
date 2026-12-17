@@ -102,8 +102,9 @@ internal class PushDownSpec : FunSpec({
             selection("#show r/1. r(X) :- emp(X, D, S), S > X + 1, D < #sup.") shouldBe Selection.All
         }
 
-        test("modules apply named notation and #const before the analysis, and can switch it off") {
+        test("modules apply named notation and #const before the analysis; push-down is off until switched on") {
             val module = aspModule {
+                pushDown = true
                 schema("emp", "id", "dept", "salary")
                 constant("floor", 100)
                 +"#show r/1. r(X) :- emp(id: X, dept: sales, salary: S), S >= floor."
@@ -112,8 +113,10 @@ internal class PushDownSpec : FunSpec({
             kasp { module.selection("emp", 2) } shouldBe anyOf()
             module.output<EmpRow>("emp")
             kasp { module.selection("emp", 3) } shouldBe Selection.All
-            val off = aspModule { +"#show r/1. r(X) :- emp(X, sales, S)." }.apply { pushDown = false }
+            val off = aspModule { +"#show r/1. r(X) :- emp(X, sales, S)." }
             kasp { off.selection("emp", 3) } shouldBe Selection.All
+            off.pushDown = true
+            kasp { off.selection("emp", 3) } shouldBe anyOf(listOf(cond(1, CmpOp.EQ, SALES)))
         }
     }
 
