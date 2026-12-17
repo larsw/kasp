@@ -136,6 +136,7 @@ public class AspModule(
      * rules is positive, outside aggregates, and restricted by a constant or a comparison with
      * a constant; it is always [Selection.All] unless [pushDown] is on.
      */
+    @KaspInternalApi
     public fun selectiveSource(
         predicate: String,
         columns: Raise<KaspError>.() -> List<String>?,
@@ -176,6 +177,7 @@ public class AspModule(
      * source when the module is solved with [options]; for inspecting the push-down.
      */
     context(_: Raise<KaspError>)
+    @KaspInternalApi
     public fun selection(predicate: String, arity: Int, options: SolveOptions = SolveOptions()): Selection =
         buildProgram(options).let { (program, mapped) -> selectionFor(program, mapped, predicate, arity) }
 

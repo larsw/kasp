@@ -85,6 +85,16 @@
         </testResources>
         <plugins>
             <plugin>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-maven-plugin</artifactId>
+                <configuration>
+                    <args combine.children="append">
+                        <!-- The module's own use of its internal push-down API -->
+                        <arg>-opt-in=io.kasp.KaspInternalApi</arg>
+                    </args>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>

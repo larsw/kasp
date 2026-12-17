@@ -304,7 +304,9 @@ two observable effects:
 - The ground program differs, so the order of the answer sets can differ.
 
 `module.selection("emp", 3)` shows what a source is told, and `selectiveSource` lets your own
-sources use it.
+sources use it. Both, with `Selection`, `ArgumentCondition` and `pushable`, are marked
+`@KaspInternalApi`: they are not stable, may change in any release, and need
+`@OptIn(KaspInternalApi::class)` or the compiler argument `-opt-in=io.kasp.KaspInternalApi`.
 
 ### RDF and SPARQL
 

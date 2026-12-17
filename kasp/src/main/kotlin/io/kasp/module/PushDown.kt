@@ -3,6 +3,7 @@ package io.kasp.module
 import arrow.core.None
 import arrow.core.Option
 import arrow.core.Some
+import io.kasp.KaspInternalApi
 import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.Atom
 import io.kasp.syntax.AtomLiteral
@@ -35,6 +36,7 @@ import io.kasp.syntax.isGround
  */
 
 /** A condition `argument op value` on the argument at [position] (from 0) of a relation's facts. */
+@KaspInternalApi
 public data class ArgumentCondition(val position: Int, val op: CmpOp, val value: Term) {
     override fun toString(): String = "#$position ${op.symbol} $value"
 }
@@ -43,6 +45,7 @@ public data class ArgumentCondition(val position: Int, val op: CmpOp, val value:
  * The facts of an input relation that the rules of a module can use, computed when the module
  * is solved and handed to selective sources (see [io.kasp.AspModule.selectiveSource]).
  */
+@KaspInternalApi
 public sealed interface Selection {
     /** Every fact may be needed: read the whole relation. */
     public data object All : Selection
@@ -61,6 +64,7 @@ public sealed interface Selection {
  * needed. Returns [None] when the whole relation must be read, and `Some(emptyList())` when no
  * row is needed.
  */
+@KaspInternalApi
 public fun <T> Selection.pushable(translate: (ArgumentCondition) -> Option<T>): Option<List<List<T>>> = when (this) {
     Selection.All -> None
     is Selection.AnyOf -> alternatives
