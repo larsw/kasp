@@ -1,5 +1,8 @@
 package io.kasp.ground
 
+import arrow.core.None
+import arrow.core.Option
+import arrow.core.Some
 import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
@@ -15,6 +18,8 @@ import io.kasp.syntax.Atom
 import io.kasp.syntax.AtomLiteral
 import io.kasp.syntax.Choice
 import io.kasp.syntax.CmpOp
+import io.kasp.syntax.externalValue
+import io.kasp.syntax.isExternalMarker
 import io.kasp.syntax.Comparison
 import io.kasp.syntax.Disjunction
 import io.kasp.syntax.Head
@@ -73,6 +78,18 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
 
     // ---- output ------------------------------------------------------------------------------
     private val groundRules = LinkedHashSet<GRule>()
+
+    /** An `#external` declaration: its position among the declarations of the program, and its value. */
+    private data class External(val order: Int, val value: String)
+
+    /** An instance of an `#external` declaration: the atom it selects if its ground [conditions] may hold. */
+    private class ExternalInstance(val atom: Int, val declaration: External, val conditions: GBody)
+
+    /**
+     * The instances of the `#external` declarations; the values are given once the program is
+     * grounded, since a rule may still define the atom (see [keepExternals]).
+     */
+    private val externals = ArrayList<ExternalInstance>()
     private val groundWeak = LinkedHashSet<GWeak>()
     private var inconsistent = false
 
@@ -118,6 +135,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
         for (f in facts) certain.set(addPossible(f))
 
         val infos = compileAll(program.statements.filter { it !is ShowDirective })
+        infos.filter { it.external.isSome() }.forEachIndexed { i, info -> info.external = info.external.map { it.copy(order = i) } }
         val (defining, checking) = infos.partition { (it.statement as? Rule)?.head != null }
 
         val components = dependencyOrder(defining)
@@ -260,8 +278,14 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
 
     private inner class RuleInfo(val statement: Statement) {
         val head: Head? = (statement as? Rule)?.head
+
+        /**
+         * The `#external` declaration the rule stands for, if any (its order is set by [run]); its
+         * marker is left out of [body].
+         */
+        var external: Option<External> = (statement as? Rule)?.externalValue()?.map { External(-1, it) } ?: None
         val body: List<Literal> = when (statement) {
-            is Rule -> statement.body
+            is Rule -> if (external.isSome()) statement.body.filterNot(::isExternalMarker) else statement.body
             is WeakConstraint -> statement.body
             is ShowDirective -> emptyList()
         }
@@ -825,6 +849,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     private inner class Emitter(info: RuleInfo, bound: Set<String>) {
         val statement = info.statement
         val text = info.text
+        val external = info.external
         val body = compileBody(info, info.body, bound, info.bodyMatched)
         val heads: List<CompiledAtom> = (info.head as? Disjunction)?.atoms?.map { CompiledAtom(it, info.slot) } ?: emptyList()
         val choices: List<CompiledChoice> = (info.head as? Choice)?.elements?.mapIndexed { i, e ->
@@ -990,13 +1015,22 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
                 val key = em.terms.map { it.eval(b) ?: return }
                 groundWeak += GWeak(body, weight.value, level.value, key)
             }
-            is Rule -> when (st.head) {
+            is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else groundRules += GRule(HeadKind.CONSTRAINT, emptyList(), body)
                 is Disjunction -> emitDisjunction(em.heads, body, b)
                 is Choice -> emitChoice(em.choices, body, b)
             }
             is ShowDirective -> Unit
         }
+    }
+
+    /**
+     * Records an instance of an `#external` declaration whose [conditions] are not certainly false.
+     * The atom becomes possible (whatever the value: gringo puts it in the domain) but never certain:
+     * a rule may still define it, and the conditions may still turn out false (see [keepExternals]).
+     */
+    private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
+        for (g in em.heads.flatMap { it.expand(b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
     }
 
     /** Makes the head atoms of an instance possible, without emitting a rule (see [groundComponent]). */
@@ -1201,6 +1235,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     // ==========================================================================================
 
     private fun finish(shows: List<ShowDirective>): GroundProgram {
+        keepExternals()
         // Atoms that never became possible are false: drop them from negative literals and
         // compact the atom table to the possible atoms only.
         val newId = IntArray(atomList.size) { -1 }
@@ -1236,6 +1271,97 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             !a.predicate.startsWith(AUX_PREFIX) && (showAll || a.signature in shownSignatures)
         }
         return GroundProgram(atoms, certainOut, shown, rules, weak, inconsistent)
+    }
+
+    /**
+     * Gives the external atoms their values, as clingo does. The conditions of a declaration only
+     * select atoms: an instance selects its atom unless its conditions are false. An atom that a
+     * ground rule defines is not external: its value is dropped. Otherwise the atom gets the value of
+     * the first declaration (in program order) that selects it, or `false` if one of them releases
+     * it: `true` makes the atom a fact, `free` a choice, `false` and `release` leave it false.
+     *
+     * A rule defines the atoms of its head that do not occur in its body, unless it is dropped, as
+     * gringo and clasp drop rules: its body is false, or contradictory (`a, not a`), or it is a
+     * tautology (a head atom occurs positively in the body), or it is a disjunction with a true atom.
+     * Whether a body is false is decided with the well-founded model of the ground program (see
+     * [Bounds]): more precisely than the grounder above, whose dependencies are between predicates,
+     * and in rare programs more precisely than gringo, which decides it while grounding.
+     */
+    private fun keepExternals() {
+        if (externals.isEmpty()) return
+        val bounds = Bounds()
+        val defined = BitSet()
+        defined.or(certain)
+        for (r in groundRules) {
+            if (r.kind == HeadKind.CONSTRAINT || !bounds.mayHold(r.body)) continue
+            if (r.kind == HeadKind.DISJUNCTIVE && r.head.size > 1 && r.head.any { bounds.isTrue(it) }) continue
+            if (r.body.pos.any { it in r.body.neg } || r.head.any { it in r.body.pos }) continue
+            for (h in r.head) if (h !in r.body.neg) defined.set(h)
+        }
+        val selected = externals.filter { bounds.mayHold(it.conditions) && !defined[it.atom] }.groupBy { it.atom }
+        for ((atom, instances) in selected) {
+            if (instances.any { it.declaration.value == "release" }) continue
+            when (instances.minBy { it.declaration.order }.declaration.value) {
+                "true" -> certain.set(atom)
+                "free" -> groundRules += GRule(HeadKind.CHOICE, listOf(atom), GBody.EMPTY)
+            }
+        }
+    }
+
+    /**
+     * Bounds on the ground program's atoms: those that are certainly true and those that may be
+     * true, by an alternating fixpoint (as for the well-founded model) over the ground rules, with
+     * external atoms possible but never true (their values are not known while grounding). An
+     * aggregate may hold but is never certain.
+     */
+    private inner class Bounds {
+        private val atLeast = BitSet()
+        private var atMost = BitSet()
+
+        init {
+            val rules = groundRules.filter { it.kind != HeadKind.CONSTRAINT } +
+                externals.map { GRule(HeadKind.CHOICE, listOf(it.atom), it.conditions) }
+            val normal = groundRules.filter { it.kind == HeadKind.DISJUNCTIVE && it.head.size == 1 && it.body.aggs.isEmpty() }
+            atLeast.or(certain)
+            while (true) {
+                atMost = derive(rules.filter { r -> r.body.neg.none { atLeast[it] } })
+                val known = atLeast.cardinality()
+                atLeast.or(derive(normal.filter { r -> r.body.neg.none { atMost[it] } }))
+                if (atLeast.cardinality() == known) break
+            }
+        }
+
+        /** The atoms derivable from [certain] by [rules], ignoring their negative literals and aggregates. */
+        private fun derive(rules: List<GRule>): BitSet {
+            val out = BitSet().apply { or(certain) }
+            val missing = IntArray(rules.size)
+            val waiting = HashMap<Int, IntList>()
+            val queue = ArrayDeque<Int>()
+            fun add(atom: Int) {
+                if (!out[atom]) {
+                    out.set(atom); queue.addLast(atom)
+                }
+            }
+            rules.forEachIndexed { i, r ->
+                val open = r.body.pos.filterNot { out[it] }
+                missing[i] = open.size
+                open.forEach { waiting.getOrPut(it) { IntList() }.add(i) }
+            }
+            rules.forEachIndexed { i, r -> if (missing[i] == 0) r.head.forEach(::add) }
+            while (queue.isNotEmpty()) {
+                val rs = waiting[queue.removeFirst()] ?: continue
+                for (j in 0 until rs.size) {
+                    val i = rs[j]
+                    if (--missing[i] == 0) rules[i].head.forEach(::add)
+                }
+            }
+            return out
+        }
+
+        fun isTrue(atom: Int): Boolean = atLeast[atom]
+
+        /** Whether [body] may hold: its positive atoms may be true and its negative ones are not certain. */
+        fun mayHold(body: GBody): Boolean = body.pos.all { atMost[it] } && body.neg.none { atLeast[it] }
     }
 
     /** Removes true facts from a body; `null` if a fact occurs negatively (the body is false). */

@@ -180,15 +180,62 @@ internal class LanguageSpec : FunSpec({
             answers("#external p. [release] a :- not p.") shouldBe setOf("a")
         }
 
-        test("an external atom declared true or free is a consequence or a choice") {
+        test("an external atom declared true or free is true or a choice") {
             answers("#external p(X) : r(X). [true] r(1..2). a :- p(1).") shouldBe setOf("a p(1) p(2) r(1) r(2)")
             answers("#external p. [free]") shouldBe setOf("", "p")
             either { Kasp.parse("#external p. [maybe]") }.shouldBeLeft().message shouldBe
                 "parse error at 1:15: expected true, false, free or release but found 'maybe'"
         }
 
+        test("the conditions of an external declaration only select its instances, as in clingo") {
+            // clingo 5.8.3: q(1) is true whether or not r holds, and a choice whether or not r holds.
+            answers("#external q(1) : r. [true] {r}.") shouldBe setOf("q(1)", "q(1) r")
+            answers("#external q(1) : not r. [true] {r}.") shouldBe setOf("q(1)", "q(1) r")
+            answers("#external q(1) : r. [free] {r}.") shouldBe setOf("", "q(1)", "r", "q(1) r")
+            // A condition that is certainly false selects nothing.
+            answers("#external q(1) : r. [true]") shouldBe setOf("")
+            answers("#external q(1) : not s. [true] s.") shouldBe setOf("s")
+        }
+
+        test("an external atom that a ground rule defines loses its value; other instances keep theirs") {
+            answers("#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).") shouldBe
+                setOf("d(1) d(2) q(2)", "d(1) d(2) q(1) q(2) r")
+            answers("#external q(1). [true] q(1) | p.") shouldBe setOf("p", "q(1)")
+            answers("#external q(1). [true] { q(1) }.") shouldBe setOf("", "q(1)")
+            // A loop through the external atom: once defined, q(1) is unfounded.
+            answers("#external q(1). [true] q(1) :- s. s :- q(1).") shouldBe setOf("")
+            // Rules the grounder drops (their body is certainly false) define nothing, as with gringo.
+            answers("#external q(1). [true] q(1) :- s.") shouldBe setOf("q(1)")
+            answers("#external q(1). [true] q(1) :- not s. s.") shouldBe setOf("q(1) s")
+        }
+
+        test("clasp's simplifications decide which rules define an external atom") {
+            // A tautology, a contradictory body and a satisfied disjunction define nothing; a rule
+            // with the atom in its negative body does not define it either.
+            answers("#external p. [true] p :- p.") shouldBe setOf("p")
+            answers("#external p. [true] p :- not p.") shouldBe setOf("p")
+            answers("#external p. [true] p :- q, not q. {q}.") shouldBe setOf("p", "p q")
+            answers("#external p. [true] p | q. q.") shouldBe setOf("p q")
+            answers("#external p. [true] #external q. [true] p :- not q. q :- not p.") shouldBe setOf("p", "q")
+        }
+
+        test("an external atom is in the domain whatever its value, so rules over it define atoms") {
+            answers("#external r(2). #external q(2). [true] q(2) :- r(2).") shouldBe setOf("")
+        }
+
+        test("the first declaration of an atom gives its value, unless one releases it") {
+            answers("#external p. [free] #external p. [true]") shouldBe setOf("", "p")
+            answers("#external p. [true] #external p. [release]") shouldBe setOf("")
+        }
+
+        test("an external declaration prints as one") {
+            parsed("#external q(X) : d(X), not e(X). [true]") shouldBe "#external q(X) : d(X), not e(X). [true]"
+            parsed("#external q. [free]") shouldBe "#external q. [free]"
+            parsed("#external q.") shouldBe "#external q. [false]"
+        }
+
         test("a navigation atom may follow an external declaration") {
-            parsed("#external p. [e.skills](E, S) :- q(E, S).") shouldBe "[e.skills](E,S) :- q(E,S)."
+            parsed("#external p. [e.skills](E, S) :- q(E, S).") shouldBe "#external p. [false]\n[e.skills](E,S) :- q(E,S)."
         }
     }
 

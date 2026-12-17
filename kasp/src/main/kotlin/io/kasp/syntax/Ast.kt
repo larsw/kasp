@@ -1,5 +1,7 @@
 package io.kasp.syntax
 
+import arrow.core.Option
+
 /** Predicate name and arity, rendered `name/arity`. */
 public data class Signature(val name: String, val arity: Int) {
     override fun toString(): String = "$name/$arity"
@@ -143,11 +145,48 @@ public data class ChoiceElement(val atom: Atom, val condition: List<Literal> = e
 /** Top-level program statement. */
 public sealed interface Statement
 
+/**
+ * Predicate of the body literal that marks the rule an `#external` declaration stands for (see
+ * [Rule.isExternal]); its argument is the value as a string. ASP text cannot produce it:
+ * identifiers cannot start with '#'.
+ */
+internal const val EXTERNAL: String = "#external"
+
+/** The values an `#external` declaration may give its atoms. */
+internal val EXTERNAL_VALUES: Set<String> = setOf("true", "false", "free", "release")
+
+/** The marker literal of an `#external` declaration giving the value [value] (see [Rule.isExternal]). */
+internal fun externalMarker(value: String): AtomLiteral = AtomLiteral(Atom(EXTERNAL, listOf(Term.Str(value))))
+
+/** Whether [literal] is the marker of an `#external` declaration. */
+internal fun isExternalMarker(literal: Literal): Boolean = literal is AtomLiteral && literal.atom.predicate == EXTERNAL
+
+/** The value given by the `#external` declaration this rule stands for, if it stands for one. */
+internal fun Rule.externalValue(): Option<String> =
+    Option.fromNullable(body.firstOrNull(::isExternalMarker)).map { ((it as AtomLiteral).atom.args.single() as Term.Str).value }
+
 /** `head :- body.` */
 public data class Rule(val head: Head?, val body: List<Literal> = emptyList()) : Statement {
     val isFact: Boolean get() = body.isEmpty() && head is Disjunction && head.atoms.size == 1
 
+    /**
+     * Whether this rule stands for an `#external p : conditions. [value]` declaration: its head is
+     * `p`, its body the conditions and a marker literal holding the value. Such a rule does not
+     * derive `p`. The conditions only select the instances of `p`, as in clingo: every instance
+     * whose conditions are not certainly false is external, whatever their truth in an answer set.
+     * An instance gets the value of the first declaration (in program order) that selects it, or
+     * `false` if any declaration releases it; but an atom that a ground rule defines (see
+     * the README) is not external, and its value is dropped, as with clingo.
+     */
+    val isExternal: Boolean get() = body.any(::isExternalMarker)
+
     override fun toString(): String = when {
+        isExternal -> {
+            val conditions = body.filterNot(::isExternalMarker)
+            val atom = (head as? Disjunction)?.atoms?.singleOrNull() ?: error("an external declaration has one atom: $head")
+            val value = externalValue().getOrNull()
+            "#external $atom${if (conditions.isEmpty()) "" else " : " + conditions.joinToString(", ")}. [$value]"
+        }
         head == null -> ":- ${body.joinToString(", ")}."
         body.isEmpty() -> "$head."
         else -> "$head :- ${body.joinToString(", ")}."

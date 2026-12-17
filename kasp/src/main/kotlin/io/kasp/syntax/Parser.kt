@@ -75,7 +75,7 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
 
     /**
      * Reads every statement and `#const` declaration (into [constants]) of the source. `#program
-     * base.` is accepted and ignored; `#external` declarations become the rules of their value.
+     * base.` is accepted and ignored; `#external` declarations become marked rules.
      */
     fun items(constants: MutableMap<String, Term>): List<Item> {
         val items = ArrayList<Item>()
@@ -118,8 +118,9 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
     /**
      * `#external p(X) : body. [value]` declares atoms whose truth value clingo's API can assign. kasp
      * has no such API, so every external atom keeps the value given in the text, as with the clingo
-     * command line: `false` (the default) and `release` add nothing (rules may still derive the
-     * atom), `true` makes it a consequence of the body, and `free` a choice.
+     * command line: `false` (the default) and `release` make it false, `true` true and `free` a
+     * choice; rules may define it all the same. The declaration becomes a rule marked as one (see
+     * [Rule.isExternal]); the grounder gives the values.
      */
     private fun external(): List<Statement> {
         advance()
@@ -127,16 +128,16 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
         val body = if (accept(Tok.COLON)) conjunction() else emptyList()
         expect(Tok.DOT, "'.' at the end of the #external declaration")
         // `[` may also start a navigation atom `[e.p](...)` in the next statement.
-        if (!at(Tok.LBRACK) || peekAt(1).type != Tok.IDENT || peekAt(2).type != Tok.RBRACK) return emptyList()
-        advance()
-        val value = advance()
-        advance()
-        return when (value.text) {
-            "true" -> listOf(Rule(Disjunction(listOf(atom)), body))
-            "free" -> listOf(Rule(Choice(listOf(ChoiceElement(atom))), body))
-            "false", "release" -> emptyList()
-            else -> fail("expected true, false, free or release but found $value", value)
+        val value = if (!at(Tok.LBRACK) || peekAt(1).type != Tok.IDENT || peekAt(2).type != Tok.RBRACK) {
+            "false"
+        } else {
+            advance()
+            val value = advance()
+            advance()
+            if (value.text !in EXTERNAL_VALUES) fail("expected true, false, free or release but found $value", value)
+            value.text
         }
+        return listOf(Rule(Disjunction(listOf(atom)), body + externalMarker(value)))
     }
 
     fun singleTerm(): Term = term().also {

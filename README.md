@@ -443,10 +443,22 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   your own);
 - `#program base.` (accepted and ignored: kasp grounds only the base part, so other program parts
   are an error);
-- `#external p(X) : body.`: kasp has no API to assign the truth value of an external atom, so an
-  external atom keeps the value given in the text, as with the clingo command line: `false` (the
-  default) and `release` add nothing (rules may still derive the atom), `[true]` makes it a
-  consequence of the body, `[free]` a choice;
+- `#external p(X) : body. [value]`: kasp has no API to assign the truth value of an external atom,
+  so an external atom keeps the value given in the text, as with the clingo command line: `false`
+  (the default) and `release` make it false, `[true]` true and `[free]` a choice. As in clingo, the
+  body only selects the instances: an instance whose body is not false is external, whatever the
+  body's truth in an answer set; external atoms are in the domain of their predicate whatever
+  their value. An atom that a ground rule defines is not external, and its value is dropped: a rule
+  (fact, normal, disjunctive or choice rule) defines the atoms of its head that are not in its
+  body, unless gringo or clasp drop it (its body is false, or contradictory as in `a, not a`, or
+  it is a tautology with a head atom in its positive body, or it is a disjunction with a true
+  atom). So in `#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).`, `q(1)` is an ordinary
+  atom and `q(2)` is true. Whether a body is false is decided with the well-founded model of the
+  ground program (external atoms unknown); gringo decides it from what it knows while grounding,
+  so in rare programs (a negative literal in a recursive component, or a disjunction gringo writes
+  before it derives one of its atoms) clingo keeps or drops a different rule. When several
+  declarations select an atom, the first one (in program order) gives its value, and any
+  `release` makes it false; clingo resolves conflicting values in its grounding order;
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
 Restrictions: no recursion through non-convex aggregates, no program parts other than `base`
