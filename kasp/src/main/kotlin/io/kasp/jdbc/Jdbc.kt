@@ -3,8 +3,10 @@ package io.kasp.jdbc
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
-import arrow.core.raise.recover
+import arrow.core.Either
 import arrow.core.None
+import arrow.core.getOrElse
+import arrow.core.raise.recover
 import arrow.core.Option
 import arrow.core.Some
 import io.kasp.AnswerSet
@@ -189,7 +191,9 @@ private fun pushedSelection(pushDown: Boolean, selection: (Int) -> Selection): O
 
 /**
  * Reads [plain], or, when [selection] narrows the relation, [filterable] with a WHERE clause for
- * it (falling back to [plain] if the database rejects the narrowed statement).
+ * it. Only an SQL error of the narrowed statement itself (preparing, running or reading it)
+ * makes the plain read run instead, with a warning in the `io.kasp` log; a failure to get a
+ * connection is raised as it is.
  */
 context(_: Raise<KaspError>)
 private fun read(
@@ -207,12 +211,29 @@ private fun read(
     return narrowed.fold(
         { rows(dataSource, plain.sql, plain.parameters, predicate, mapper) },
         { query ->
-            recover({ rows(dataSource, query.sql, query.parameters, predicate, mapper) }) {
-                rows(dataSource, plain.sql, plain.parameters, predicate, mapper)
-            }
+            database { dataSource.connection.use { statementRows(it, query, predicate, mapper) } }
+                .getOrElse { rejection ->
+                    LOG.log(
+                        System.Logger.Level.WARNING,
+                        "push-down: the database rejected the narrowed statement for '$predicate' " +
+                            "(${rejection.message}); reading the whole relation instead. Statement: ${query.sql}",
+                    )
+                    rows(dataSource, plain.sql, plain.parameters, predicate, mapper)
+                }
         },
     )
 }
+
+private val LOG = System.getLogger("io.kasp")
+
+/** Runs [query] on [connection]; an [SQLException] of the statement is returned, not thrown. */
+private fun statementRows(connection: Connection, query: SqlQuery, predicate: String, mapper: Mapper): Either<SQLException, List<Atom>> =
+    Either.catchOrThrow<SQLException, List<Atom>> {
+        connection.prepareStatement(query.sql).use { st ->
+            bind(st, query.parameters)
+            st.executeQuery().use { rs -> readAll(rs, predicate, mapper) }
+        }
+    }
 
 /** The columns (raw labels and types) of [sql]'s result, and the database's identifier quote string. */
 context(_: Raise<KaspError>)

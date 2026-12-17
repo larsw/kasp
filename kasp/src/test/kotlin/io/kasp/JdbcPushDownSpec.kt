@@ -3,6 +3,8 @@ package io.kasp
 import io.kasp.jdbc.fromQuery
 import io.kasp.jdbc.fromTable
 import io.kasp.jdbc.jdbcDataSource
+import arrow.core.raise.either
+import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
@@ -10,6 +12,7 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
@@ -27,6 +30,9 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
 import javax.sql.DataSource
 
 /** What a [Recording] data source saw: the statements prepared and the rows read. */
@@ -34,9 +40,35 @@ private class Trace {
     val statements = ArrayList<String>()
     var rows = 0
 
+    /** When set, getConnection fails once the metadata statement of a read was prepared twice. */
+    var losingConnection = false
+
     fun reset() {
         statements.clear()
         rows = 0
+    }
+
+    fun connectionLost(): Boolean = losingConnection && statements.count { "WHERE 1 = 0" in it } >= 2
+}
+
+/** The records that the `io.kasp` logger (the target of System.getLogger("io.kasp")) published while [block] ran. */
+private fun <T> logged(block: () -> T): Pair<T, List<LogRecord>> {
+    val logger = java.util.logging.Logger.getLogger("io.kasp")
+    val records = ArrayList<LogRecord>()
+    val handler = object : Handler() {
+        override fun publish(record: LogRecord) {
+            records += record
+        }
+
+        override fun flush() = Unit
+
+        override fun close() = Unit
+    }
+    logger.addHandler(handler)
+    return try {
+        block() to records
+    } finally {
+        logger.removeHandler(handler)
     }
 }
 
@@ -49,6 +81,7 @@ private fun recording(target: DataSource, trace: Trace, failing: (String) -> Boo
 
 private fun <T : Any> wrap(iface: Class<T>, target: T, trace: Trace, failing: (String) -> Boolean): T = iface.cast(
     Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, method, args ->
+        if (method.name == "getConnection" && trace.connectionLost()) throw SQLException("connection lost")
         if (method.name == "prepareStatement") {
             val sql = args[0] as String
             trace.statements += sql
@@ -241,9 +274,34 @@ internal class JdbcPushDownSpec : FunSpec({
             +"#show s/1. s(X) :- emp(X, sales, S, _, _), S < 3."
         }
         trace.reset()
-        answers(module, pushDown = true) shouldBe setOf("s(0) s(1) s(2)")
+        val (result, records) = logged { answers(module, pushDown = true) }
+        result shouldBe setOf("s(0) s(1) s(2)")
         trace.statements.last() shouldBe "SELECT * FROM Emp"
         trace.statements.any { "WHERE (" in it } shouldBe true
+        // The fallback is not silent: one warning per read, with the database's message.
+        records shouldHaveSize 1
+        records.single().level shouldBe Level.WARNING
+        records.single().message shouldContain "rejected: SELECT * FROM Emp WHERE ("
+        records.single().message shouldContain "reading the whole relation instead"
+    }
+
+    test("a lost connection is raised, not mistaken for a rejected narrowed statement") {
+        load(List(10) { i -> EmpData("sales", i, true, null) })
+        val module = aspModule {
+            fromTable(recording(db, trace), "Emp")
+            +"#show s/1. s(X) :- emp(X, sales, S, _, _), S < 3."
+            pushDown = true
+        }
+        trace.reset()
+        trace.losingConnection = true
+        val (result, records) = try {
+            logged { either { module.solve().toList() } }
+        } finally {
+            trace.losingConnection = false
+        }
+        result.shouldBeLeft().shouldBeInstanceOf<KaspError.DatabaseError>()
+        trace.statements.none { "WHERE (" in it } shouldBe true
+        records shouldHaveSize 0
     }
 
     test("classical negation of the relation keeps every row, for its consistency constraint") {

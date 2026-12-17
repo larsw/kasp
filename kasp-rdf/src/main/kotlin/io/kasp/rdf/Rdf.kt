@@ -1,11 +1,11 @@
 package io.kasp.rdf
 
+import arrow.core.Either
 import arrow.core.None
 import arrow.core.getOrElse
 import arrow.core.raise.Raise
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
-import arrow.core.raise.recover
 import io.kasp.AnswerSet
 import io.kasp.AspModule
 import io.kasp.KaspError
@@ -124,7 +124,16 @@ public fun AspModule.fromSparql(
         val narrowed = if (pushDown) narrowed(parsed, selection(parsed.resultVars.size)) else None
         narrowed.fold(
             { select(store, parsed, predicate, parameters) },
-            { q -> recover({ select(store, q, predicate, parameters) }) { select(store, parsed, predicate, parameters) } },
+            { q ->
+                selectNarrowed(store, q, predicate, parameters).getOrElse { rejection ->
+                    LOG.log(
+                        System.Logger.Level.WARNING,
+                        "push-down: the SPARQL query for '$predicate' failed in its narrowed form " +
+                            "(${rejection.message}); reading the whole relation instead. Query: ${q.serialize().trim()}",
+                    )
+                    select(store, parsed, predicate, parameters)
+                }
+            },
         )
     },
 )
@@ -267,19 +276,46 @@ private fun parseSelect(text: String): Query {
     return query
 }
 
+private val LOG = System.getLogger("io.kasp")
+
+context(_: Raise<KaspError>)
+private fun substitution(parameters: Map<String, Any>): QuerySolutionMap = QuerySolutionMap().apply {
+    val model = ModelFactory.createDefaultModel()
+    parameters.forEach { [name, value] -> add(name, model.asRDFNode(parameterNode(name, value))) }
+}
+
+private fun execute(connection: RDFConnection, query: Query, substitution: QuerySolutionMap, predicate: String): List<Atom> {
+    val variables = query.resultVars
+    return connection.newQuery().query(query).substitution(substitution).build().use { execution ->
+        execution.execSelect().asSequence()
+            .map { row -> Atom(predicate, variables.map { row.get(it)?.asNode().toTerm() }) }
+            .toList()
+    }
+}
+
 context(_: Raise<KaspError>)
 private fun select(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>): List<Atom> {
-    val substitution = QuerySolutionMap().apply {
-        val model = ModelFactory.createDefaultModel()
-        parameters.forEach { [name, value] -> add(name, model.asRDFNode(parameterNode(name, value))) }
-    }
-    val variables = query.resultVars
+    val substitution = substitution(parameters)
+    return jena { store.connect().use { execute(it, query, substitution, predicate) } }
+}
+
+/**
+ * Runs the narrowed [query]; an error of the query itself is returned, not raised. A bad
+ * parameter or a failure to connect is raised as it is.
+ */
+context(_: Raise<KaspError>)
+private fun selectNarrowed(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>): Either<RuntimeException, List<Atom>> {
+    val substitution = substitution(parameters)
     return jena {
         store.connect().use { connection ->
-            connection.newQuery().query(query).substitution(substitution).build().use { execution ->
-                execution.execSelect().asSequence()
-                    .map { row -> Atom(predicate, variables.map { row.get(it)?.asNode().toTerm() }) }
-                    .toList()
+            try {
+                Either.Right(execute(connection, query, substitution, predicate))
+            } catch (e: JenaException) {
+                Either.Left(e)
+            } catch (e: HttpException) {
+                Either.Left(e)
+            } catch (e: AtlasException) {
+                Either.Left(e)
             }
         }
     }
