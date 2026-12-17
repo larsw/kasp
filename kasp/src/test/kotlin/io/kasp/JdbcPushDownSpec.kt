@@ -285,6 +285,19 @@ internal class JdbcPushDownSpec : FunSpec({
         records.single().message shouldContain "reading the whole relation instead"
     }
 
+    test("with the module switch off, a read needs no metadata query for the narrowing") {
+        load(List(5) { i -> EmpData("sales", i, true, null) })
+        val module = aspModule {
+            fromTable(recorded, "Emp")
+            +"#show s/1. s(X) :- emp(X, sales, S, _, _), S < 3."
+        }
+        trace.reset()
+        kasp { module.solve().toList() }
+        // One "WHERE 1 = 0" statement for the columns of the schema, none for the narrowing.
+        trace.statements.count { "WHERE 1 = 0" in it } shouldBe 1
+        trace.statements.last() shouldBe "SELECT * FROM Emp"
+    }
+
     test("a lost connection is raised, not mistaken for a rejected narrowed statement") {
         load(List(10) { i -> EmpData("sales", i, true, null) })
         val module = aspModule {

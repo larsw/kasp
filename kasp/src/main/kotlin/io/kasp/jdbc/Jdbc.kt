@@ -69,7 +69,7 @@ public fun AspModule.fromTable(
         { checkIdentifier(table); columnsOf(dataSource, "$sql WHERE 1 = 0") },
         { selection ->
             checkIdentifier(table)
-            read(dataSource, SqlQuery(sql, emptyList()), sql, predicate, mapper, pushedSelection(pushDown, selection))
+            read(dataSource, SqlQuery(sql, emptyList()), sql, predicate, mapper, pushedSelection(pushDown && this@fromTable.pushDown, selection))
         },
     )
 }
@@ -99,7 +99,7 @@ public fun AspModule.fromQuery(
     return selectiveSource(
         predicate,
         { columnsOf(dataSource, "SELECT * FROM ($sql) q WHERE 1 = 0", params) },
-        { selection -> read(dataSource, SqlQuery(sql, params), "SELECT * FROM ($sql) q", predicate, mapper, pushedSelection(pushDown, selection)) },
+        { selection -> read(dataSource, SqlQuery(sql, params), "SELECT * FROM ($sql) q", predicate, mapper, pushedSelection(pushDown && this@fromQuery.pushDown, selection)) },
     )
 }
 
