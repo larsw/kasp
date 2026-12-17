@@ -189,9 +189,11 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
     /**
      * Grounds the rules of a component semi-naively. A rule with recursive aggregates (whose
      * elements depend on the component) cannot be grounded before the component is complete: until
-     * then it is instantiated in full whenever an atom of the component it depends on is added, and
-     * only makes its head atoms possible, ignoring the recursive aggregates (assignments use the
-     * candidate values of the elements found so far, which include the final ones the last time).
+     * then its instances only make their head atoms possible, ignoring the recursive aggregates.
+     * Such a rule is instantiated semi-naively too (an instance with no new atom in its body adds
+     * no head atom), unless a recursive aggregate may assign a variable: the candidate values of an
+     * assignment depend on all the elements found so far, so the rule is instantiated in full
+     * whenever an atom it depends on is added (the last time with the final elements).
      *
      * Once nothing is added any more, these rules are instantiated once more and emitted. Before,
      * if some of their aggregates are positive and may be recursive, their instances are probed for
@@ -201,6 +203,7 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
      */
     private fun groundComponent(component: Set<Signature>, rules: List<RuleInfo>) {
         val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
+        val (assigning, seminaive) = deferred.partition { it.mayAssignDeferred() }
         val probed = deferred.filter { it.positiveRecursiveAggregates.isNotEmpty() }
         if (probed.isNotEmpty()) componentRules = ArrayList()
         fun sizes() = component.associateWith { relations[it]?.size ?: 0 }
@@ -214,7 +217,8 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
             fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
             for (r in plain) for (i in recursiveDeltas(r)) instantiate(r, i)
-            for (r in deferred) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1)
+            for (r in seminaive) for (i in recursiveDeltas(r)) instantiatePossible(r, i)
+            for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1)
             previous = now
         }
         delta = emptyMap()
@@ -233,6 +237,13 @@ internal class Grounder private constructor(private val raise: Raise<KaspError>)
             componentRules = null
         }
         for (r in deferred) instantiate(r, -1)
+    }
+
+    /** Whether a recursive aggregate of the rule may assign a variable (`X = #count{...}`), depending on the plan. */
+    private fun RuleInfo.mayAssignDeferred(): Boolean = deferredAggregates.any { i ->
+        val l = body[i] as AggregateLiteral
+        val guards = listOfNotNull(l.aggregate.lower, l.aggregate.upper)
+        !l.negated && guards.any { it.op == CmpOp.EQ && it.term is Term.Var }
     }
 
     private fun instantiatePossible(info: RuleInfo, deltaIndex: Int) {
