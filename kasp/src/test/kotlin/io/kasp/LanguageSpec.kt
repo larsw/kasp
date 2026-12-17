@@ -1,12 +1,20 @@
 package io.kasp
 
+import arrow.core.Some
+import arrow.core.left
 import arrow.core.raise.either
+import arrow.core.right
+import io.kasp.syntax.IncludeResolver
+import io.kasp.syntax.ProgramSource
+import io.kasp.syntax.parseProgram
 import io.kasp.syntax.parseTerm
+import io.kotest.engine.spec.tempdir
 import io.kotest.assertions.arrow.core.shouldBeLeft
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
+import java.nio.file.Path
 
 /**
  * Language features beyond the core of ASP-Core-2 (issue #16). Expected answer sets were checked
@@ -101,6 +109,86 @@ internal class LanguageSpec : FunSpec({
 
         test("an absolute value must be closed") {
             either { Kasp.parse("p(|X).") }.shouldBeLeft().message shouldBe "parse error at 1:5: expected '|' closing the absolute value but found ')'"
+        }
+    }
+
+    context("#include") {
+        /** An in-memory file system: the include resolver of a library user who keeps programs elsewhere. */
+        fun resolver(files: Map<String, String>) = IncludeResolver { name, _ ->
+            files[name]?.let { ProgramSource(it, Some(Path.of(name))).right() } ?: "no such program".left()
+        }
+
+        test("text without a file cannot include, unless an include resolver is given") {
+            either { Kasp.parse("a.\n#include \"b.lp\".") }.shouldBeLeft().message shouldBe
+                "parse error at 2:1: cannot include \"b.lp\": the program text has no file to resolve the name against " +
+                "(parse with IncludeResolver.FILES to read files)"
+            val program = kasp { Kasp.parse("a.\n#include \"b.lp\".", includes = resolver(mapOf("b.lp" to "b :- a."))) }
+            kasp { Kasp.solve(program).map { it.toString() }.toSet() } shouldBe setOf("a b")
+        }
+
+        test("each file is included once, so cycles of includes end") {
+            val files = mapOf(
+                "a.lp" to "#include \"b.lp\". a :- b.",
+                "b.lp" to "#include \"a.lp\". #include \"c.lp\". b :- c.",
+                "c.lp" to "#include \"b.lp\". c. #include \"c.lp\".",
+            )
+            val program = kasp { Kasp.parse("#include \"a.lp\". #include \"c.lp\".", includes = resolver(files)) }
+            program.toString() shouldBe "c.\nb :- c.\na :- b."
+        }
+
+        test("constants declared in any file apply to every file") {
+            val files = mapOf("n.lp" to "#const n = 3.")
+            kasp { Kasp.solve(Kasp.parse("p(1..n). #include \"n.lp\".", includes = resolver(files))).map { it.toString() }.toSet() } shouldBe
+                setOf("p(1) p(2) p(3)")
+        }
+
+        test("an error in an included file names the file") {
+            val files = mapOf("bad.lp" to "ok.\nnot ok.")
+            either { Kasp.parse("#include \"bad.lp\".", includes = resolver(files)) }.shouldBeLeft().message shouldBe
+                "parse error at 2:1: 'not' is not a valid predicate name (in bad.lp)"
+            either { Kasp.parse("#include \"none.lp\".", includes = resolver(files)) }.shouldBeLeft().message shouldBe
+                "parse error at 1:1: cannot include \"none.lp\": no such program"
+            either { Kasp.parse("#include none.") }.shouldBeLeft().message shouldStartWith
+                "parse error at 1:10: expected a file name in quotes after #include"
+        }
+
+        test("IncludeResolver.FILES resolves names against the directory of the including file") {
+            val dir = tempdir()
+            dir.resolve("sub").mkdir()
+            dir.resolve("main.lp").writeText("#include \"sub/rules.lp\". fact(1).")
+            dir.resolve("sub/rules.lp").writeText("#include \"more.lp\". #include \"../main.lp\". r(X) :- fact(X).")
+            dir.resolve("sub/more.lp").writeText("m(X) :- r(X).")
+            val main = dir.resolve("main.lp").toPath()
+            val program = kasp { parseProgram(listOf(ProgramSource(main.toFile().readText(), Some(main))), emptyMap(), IncludeResolver.FILES) }
+            kasp { Kasp.solve(program).map { it.toString() }.toSet() } shouldBe setOf("fact(1) m(1) r(1)")
+            val missing = either { parseProgram(listOf(ProgramSource("#include \"nowhere.lp\".", Some(main))), emptyMap(), IncludeResolver.FILES) }
+            missing.shouldBeLeft().message shouldStartWith "parse error at 1:1: cannot include \"nowhere.lp\": NoSuchFileException"
+        }
+    }
+
+    context("#program and #external") {
+        test("#program base. changes nothing; other program parts are an error") {
+            parsed("#program base. a. #program base. b.") shouldBe "a.\nb."
+            either { Kasp.parse("a.\n#program step(t).\nb(t).") }.shouldBeLeft().message shouldBe
+                "parse error at 2:10: only '#program base.' is supported: kasp grounds a single program part"
+        }
+
+        test("an external atom is false unless rules derive it, as with clingo's default value") {
+            answers("#external p. a :- p. b :- not p.") shouldBe setOf("b")
+            answers("#external p(X) : r(X). r(1..2). a(X) :- p(X). q :- not p(1).") shouldBe setOf("q r(1) r(2)")
+            answers("#external p. [false] p :- q. {q}.") shouldBe setOf("", "p q")
+            answers("#external p. [release] a :- not p.") shouldBe setOf("a")
+        }
+
+        test("an external atom declared true or free is a consequence or a choice") {
+            answers("#external p(X) : r(X). [true] r(1..2). a :- p(1).") shouldBe setOf("a p(1) p(2) r(1) r(2)")
+            answers("#external p. [free]") shouldBe setOf("", "p")
+            either { Kasp.parse("#external p. [maybe]") }.shouldBeLeft().message shouldBe
+                "parse error at 1:15: expected true, false, free or release but found 'maybe'"
+        }
+
+        test("a navigation atom may follow an external declaration") {
+            parsed("#external p. [e.skills](E, S) :- q(E, S).") shouldBe "[e.skills](E,S) :- q(E,S)."
         }
     }
 })

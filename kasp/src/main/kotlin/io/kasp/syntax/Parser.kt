@@ -7,21 +7,48 @@ import io.kasp.KaspError
  * Parses ASP text (ASP-Core-2 plus common DLV/clingo extensions) into a [Program].
  *
  * [constants] override `#const` declarations in the text, like clingo's `-c name=value`.
+ * `#include "file".` directives are resolved by [includes]; by default they are an error, since
+ * the text does not come from a file.
  */
 context(raise: Raise<KaspError>)
-public fun parseProgram(text: String, constants: Map<String, Term> = emptyMap()): Program =
-    Parser(Lexer(text, raise).tokenize(), raise).program(constants)
+public fun parseProgram(
+    text: String,
+    constants: Map<String, Term> = emptyMap(),
+    includes: IncludeResolver = IncludeResolver.NONE,
+): Program = parseProgram(listOf(ProgramSource(text)), constants, includes)
+
+/**
+ * Parses several sources (such as the files given on the command line) into one [Program]: as
+ * if they were concatenated, except that `#include` names are resolved relative to the file of
+ * the source they occur in. [constants] override `#const` declarations in every source.
+ */
+context(raise: Raise<KaspError>)
+public fun parseProgram(
+    sources: List<ProgramSource>,
+    constants: Map<String, Term>,
+    includes: IncludeResolver,
+): Program = ParseUnit(includes).run {
+    sources.forEach { read(it) }
+    program(constants)
+}
 
 /** Parses a single term, e.g. for `-c` constant definitions. */
 context(raise: Raise<KaspError>)
 public fun parseTerm(text: String): Term = Parser(Lexer(text, raise).tokenize(), raise).singleTerm()
 
-private class Parser(private val tokens: List<Token>, private val raise: Raise<KaspError>) {
+/** A statement read by the parser, or an `#include` directive to be resolved after the source is read. */
+internal sealed interface Item {
+    data class Read(val statement: Statement) : Item
+    data class Include(val name: String, val directive: Token) : Item
+}
+
+internal class Parser(private val tokens: List<Token>, private val raise: Raise<KaspError>) {
     private var pos = 0
     private var anonymous = 0
 
     /** The first pool (`p(1;2)`) read, if any: statements with pools are unpooled after parsing. */
-    private var firstPool: Token? = null
+    var firstPool: Token? = null
+        private set
 
     private val peek: Token get() = tokens[pos]
     private fun peekAt(offset: Int): Token = tokens[minOf(pos + offset, tokens.size - 1)]
@@ -46,26 +73,70 @@ private class Parser(private val tokens: List<Token>, private val raise: Raise<K
     // Program and statements
     // -----------------------------------------------------------------------------------------
 
-    fun program(overrides: Map<String, Term>): Program {
-        val statements = ArrayList<Statement>()
-        val constants = LinkedHashMap<String, Term>()
+    /**
+     * Reads every statement and `#const` declaration (into [constants]) of the source. `#program
+     * base.` is accepted and ignored; `#external` declarations become the rules of their value.
+     */
+    fun items(constants: MutableMap<String, Term>): List<Item> {
+        val items = ArrayList<Item>()
         while (!at(Tok.EOF)) {
             anonymous = 0
-            if (at(Tok.DIRECTIVE) && peek.text == "#const") {
-                advance()
-                val name = expect(Tok.IDENT, "constant name").text
-                expect(Tok.EQ, "'='")
-                val value = term()
-                expect(Tok.DOT, "'.'")
-                constants[name] = value
-            } else {
-                statements += statement()
+            val t = peek
+            when {
+                t.type == Tok.DIRECTIVE && t.text == "#const" -> {
+                    advance()
+                    val name = expect(Tok.IDENT, "constant name").text
+                    expect(Tok.EQ, "'='")
+                    val value = term()
+                    expect(Tok.DOT, "'.'")
+                    constants[name] = value
+                }
+                t.type == Tok.DIRECTIVE && t.text == "#include" -> {
+                    advance()
+                    val name = expect(Tok.STRING, "a file name in quotes after #include").text
+                    expect(Tok.DOT, "'.'")
+                    items += Item.Include(name, t)
+                }
+                t.type == Tok.DIRECTIVE && t.text == "#program" -> program()
+                t.type == Tok.DIRECTIVE && t.text == "#external" -> external().forEach { items += Item.Read(it) }
+                else -> statement().forEach { items += Item.Read(it) }
             }
         }
-        val all = constants + overrides
-        val substitute: (Term) -> Term = { t -> if (t is Term.Sym) all[t.name] ?: t else t }
-        val substituted = if (all.isEmpty()) statements else statements.map { it.mapTerms(substitute) }
-        return Program(if (firstPool == null) substituted else substituted.flatMap { it.unpool() })
+        return items
+    }
+
+    /** `#program base.`: the only program part, so the directive changes nothing. */
+    private fun program() {
+        advance()
+        val name = expect(Tok.IDENT, "a program name")
+        if (name.text != "base" || !at(Tok.DOT)) {
+            fail("only '#program base.' is supported: kasp grounds a single program part", name)
+        }
+        advance()
+    }
+
+    /**
+     * `#external p(X) : body. [value]` declares atoms whose truth value clingo's API can assign. kasp
+     * has no such API, so every external atom keeps the value given in the text, as with the clingo
+     * command line: `false` (the default) and `release` add nothing (rules may still derive the
+     * atom), `true` makes it a consequence of the body, and `free` a choice.
+     */
+    private fun external(): List<Statement> {
+        advance()
+        val atom = atom()
+        val body = if (accept(Tok.COLON)) conjunction() else emptyList()
+        expect(Tok.DOT, "'.' at the end of the #external declaration")
+        // `[` may also start a navigation atom `[e.p](...)` in the next statement.
+        if (!at(Tok.LBRACK) || peekAt(1).type != Tok.IDENT || peekAt(2).type != Tok.RBRACK) return emptyList()
+        advance()
+        val value = advance()
+        advance()
+        return when (value.text) {
+            "true" -> listOf(Rule(Disjunction(listOf(atom)), body))
+            "free" -> listOf(Rule(Choice(listOf(ChoiceElement(atom))), body))
+            "false", "release" -> emptyList()
+            else -> fail("expected true, false, free or release but found $value", value)
+        }
     }
 
     fun singleTerm(): Term = term().also {

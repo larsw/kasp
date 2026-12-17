@@ -430,10 +430,21 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   combination of the alternatives of its head atoms and body literals (so a pool in a fact gives
   several facts, and a pool in a body literal, negated or not, a disjunction of bodies), and an
   element of a choice or aggregate stands for one element per combination;
+- `#include "file".`, resolved relative to the including file (or the working directory for
+  standard input); each file is read once, so a file included again, or a cycle of includes, is
+  skipped as with clingo. The command line reads files; the library rejects `#include` unless it
+  is given an `IncludeResolver` (`Kasp.parse(text, includes = IncludeResolver.FILES)`, or one of
+  your own);
+- `#program base.` (accepted and ignored: kasp grounds only the base part, so other program parts
+  are an error);
+- `#external p(X) : body.`: kasp has no API to assign the truth value of an external atom, so an
+  external atom keeps the value given in the text, as with the clingo command line: `false` (the
+  default) and `release` add nothing (rules may still derive the atom), `[true]` makes it a
+  consequence of the body, `[free]` a choice;
 - `#const`, `#show p/n.`, `#show.`, comments `%` and `%* ... *%`.
 
 Restrictions: aggregates must not be involved in recursion (aggregate-stratified programs); no
-`#external`, `#program`, `#include` or theory atoms.
+program parts other than `base` and no theory atoms (`&a { ... }`).
 
 ## How it works
 

@@ -13,9 +13,15 @@ import io.kasp.Optimization
 import io.kasp.OptimizationStrategy
 import io.kasp.SolveMonitor
 import io.kasp.SolveOptions
+import arrow.core.Some
+import arrow.core.getOrElse
+import io.kasp.syntax.IncludeResolver
+import io.kasp.syntax.ProgramSource
 import io.kasp.syntax.Term
+import io.kasp.syntax.parseProgram
 import io.kasp.syntax.parseTerm
 import java.io.File
+import java.nio.file.Path
 import java.io.PrintStream
 import kotlin.system.exitProcess
 
@@ -23,6 +29,7 @@ private const val USAGE = """usage: kasp [options] [file...]
 
 Computes the answer sets of an ASP program (ASP-Core-2 syntax, with DLV's `v` disjunction).
 Files are concatenated; with no file (or `-`) the program is read from standard input.
+`#include "file".` reads a file relative to the including file (or the working directory).
 
 options:
   -n, --models N       number of answer sets to print (0 = all, default 1)
@@ -115,18 +122,23 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         out.println(USAGE)
         return 0
     }
-    val text = try {
-        if (command.files.isEmpty()) stdin() else command.files.joinToString("\n") { if (it == "-") stdin() else File(it).readText() }
+    val sources = try {
+        if (command.files.isEmpty()) {
+            listOf(ProgramSource(stdin()))
+        } else {
+            command.files.map { if (it == "-") ProgramSource(stdin()) else ProgramSource(File(it).readText(), Some(Path.of(it))) }
+        }
     } catch (e: java.io.IOException) {
         err.println("kasp: ${e.message}")
         return 1
     }
+    val program = either { parseProgram(sources, command.constants, IncludeResolver.FILES) }.getOrElse { return report(it, err) }
     if (command.ground) {
-        return either { Kasp.ground(text, command.constants) }.fold({ report(it, err) }) { out.println(it); 0 }
+        return either { Kasp.ground(program) }.fold({ report(it, err) }) { out.println(it); 0 }
     }
     val monitor = SolveMonitor()
     val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy, command.threads)
-    return either { Kasp.solve(text, options) }.fold({ report(it, err) }) { answers -> answers.use {
+    return either { Kasp.solve(program, options = options) }.fold({ report(it, err) }) { answers -> answers.use {
         // Answer sets are printed as they are found, so the enumeration stays lazy.
         val (count, optimized) = answers.fold(0 to false) { (count, optimized), answer ->
             out.println("Answer: ${count + 1}")

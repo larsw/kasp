@@ -17,6 +17,7 @@ import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
 import io.kasp.syntax.Rule
 import io.kasp.syntax.Disjunction
+import io.kasp.syntax.IncludeResolver
 import io.kasp.syntax.Term
 import io.kasp.syntax.isGround
 import io.kasp.syntax.parseProgram
@@ -215,8 +216,13 @@ public fun term(value: Any?, mapper: Mapper = Mapper.Default): Term = kasp { map
 
 /** Entry points for plain ASP programs (no object mapping). */
 public object Kasp {
+    /** Parses [text]; `#include` directives are read with [includes] (by default they are an error). */
     context(_: Raise<KaspError>)
-    public fun parse(text: String, constants: Map<String, Term> = emptyMap()): Program = parseProgram(text, constants)
+    public fun parse(
+        text: String,
+        constants: Map<String, Term> = emptyMap(),
+        includes: IncludeResolver = IncludeResolver.NONE,
+    ): Program = parseProgram(text, constants, includes)
 
     /** Answer sets of an ASP program given as text, enumerated lazily. */
     context(_: Raise<KaspError>)
@@ -233,8 +239,11 @@ public object Kasp {
 
     /** The ground program (after simplification), rendered in ASP syntax; useful for debugging. */
     context(_: Raise<KaspError>)
-    public fun ground(text: String, constants: Map<String, Term> = emptyMap()): String =
-        ground(CoreRewriter.rewrite(parseProgram(text, constants)), emptyList()).toString()
+    public fun ground(text: String, constants: Map<String, Term> = emptyMap()): String = ground(parseProgram(text, constants))
+
+    /** The ground program of a parsed program (after simplification), rendered in ASP syntax. */
+    context(_: Raise<KaspError>)
+    public fun ground(program: Program): String = ground(CoreRewriter.rewrite(program), emptyList()).toString()
 }
 
 context(_: Raise<KaspError>)

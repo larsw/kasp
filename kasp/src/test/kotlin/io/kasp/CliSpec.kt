@@ -41,6 +41,20 @@ internal class CliSpec : FunSpec({
         r.out shouldContain "Models: 3"
     }
 
+    test("#include reads a file relative to the including file, or to the working directory") {
+        val dir = tempdir()
+        dir.resolve("lib").mkdir()
+        dir.resolve("lib/rules.lp").writeText("#include \"facts.lp\". q(X) :- p(X).")
+        dir.resolve("lib/facts.lp").writeText("p(1..n).")
+        val main = dir.resolve("main.lp").apply { writeText("#include \"lib/rules.lp\".\n#const n = 2.") }
+        kasp(main.path).out.lines()[1] shouldBe "p(1) p(2) q(1) q(2)"
+        kasp(stdin = "#include \"${dir.resolve("lib/rules.lp").path}\". #const n = 1.").out.lines()[1] shouldBe "p(1) q(1)"
+        kasp(stdin = "#include \"nowhere/at/all.lp\".").let {
+            it.status shouldBe 1
+            it.err shouldStartWith "kasp: parse error at 1:1: cannot include \"nowhere/at/all.lp\""
+        }
+    }
+
     test("optimization output") {
         val r = kasp("-n", "0", stdin = "{ a; b }. :~ a. [1@1] :~ not b. [2@1] :- not a, not b.")
         r.out.lines() shouldBe listOf("Answer: 1", "b", "Optimization: 0", "SATISFIABLE", "OPTIMUM FOUND", "Models: 1")

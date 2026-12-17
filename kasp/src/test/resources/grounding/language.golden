@@ -60,3 +60,19 @@ i(0).
 m(-3).
 a(3) | b(-3).
 
+### external
+r(1).
+r(2).
+r(3).
+t(1).
+t(2).
+t(3).
+b.
+{f(2)}.
+{f(3)}.
+p(3) :- f(3).
+a(3) :- p(3).
+
+### program-part
+kasp: parse error at 2:10: only '#program base.' is supported: kasp grounds a single program part
+
