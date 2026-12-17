@@ -169,13 +169,19 @@ internal class LoopComponent(
         }
 
         // The candidates left without a source form the greatest unfounded set; start a smaller
-        // one at a true atom if there is one (that gives a conflict), else at any of them.
+        // one at a true atom if there is one (that gives a conflict), else at any of them. The
+        // lowest such atom: the result then depends on the assignment only, not on the order in
+        // which sources were lost.
         var start = -1
+        var startTrue = false
         for (i in 0 until todo.size) {
             val a = todo[i]
             if (candidate[a] != s || source[a] != NO_SOURCE) continue
-            if (start < 0 || solver.isTrue(atomLits[a])) start = a
-            if (solver.isTrue(atomLits[a])) break
+            val isTrue = solver.isTrue(atomLits[a])
+            if (start < 0 || (isTrue && !startTrue) || (isTrue == startTrue && a < start)) {
+                start = a
+                startTrue = isTrue
+            }
         }
         if (start < 0) return Result.Founded
         val set = unfoundedSet(solver, start, s)
