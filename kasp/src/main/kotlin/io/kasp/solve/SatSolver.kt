@@ -51,7 +51,10 @@ internal fun interface Propagator {
  * Checks run at every propagation fixpoint. Returned clauses are added to the solver; they may
  * be conflicting or unit under the current assignment (e.g. loop nogoods). A check may also
  * make literals true with [SatSolver.imply] instead (e.g. the atoms of an unfounded set); the
- * solver then propagates them before it decides anything.
+ * solver then propagates them before it decides anything. A check may rely on the assignment
+ * being at a propagation fixpoint: it is only called when no propagation is pending, and
+ * [Unfounded] assumes that a false atom in a rule body has already made the rule's support
+ * literal false.
  */
 internal fun interface Theory {
     fun check(solver: SatSolver, total: Boolean): List<IntArray>
