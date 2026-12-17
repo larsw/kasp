@@ -396,6 +396,22 @@ scripts/kasp program.lp          # uses the cache if it exists, otherwise plain 
 
 The cache works only with the exact JDK build and jar it was made with, so rebuild it after either changes. kasp targets Java 21, so the cache stays optional. `scripts/kasp` reads `$KASP_AOT_CACHE` if you keep the cache elsewhere.
 
+The CLI can also be compiled into a native executable, which needs no JVM to run. Building it takes GraalVM for JDK 25 (`$GRAALVM_HOME`, or `native-image` on the `PATH`), a C compiler and the zlib headers; a plain `mvn` build is not affected.
+
+```sh
+mvn package                      # builds kasp/target/kasp-*-cli.jar
+scripts/build-native-image.sh    # writes kasp/target/kasp-native; takes an output path, then native-image options
+kasp/target/kasp-native program.lp
+```
+
+The executable holds the code of the jar it was built from, so rebuild it after the jar changes; `scripts/kasp` does not use it. It differs from `java -jar` in these ways:
+
+- It uses the serial garbage collector, and its heap may grow to 80% of the machine's memory (the JVM's default is 25%).
+- It takes JVM-style arguments such as `-Xmx2g`, `-XX:...` and `-D...` for itself wherever they appear on the command line.
+- It reads and writes UTF-8 also in a `C` or `POSIX` locale.
+- The stack of its main thread follows `ulimit -s`, so it can accept more deeply nested terms.
+- On x86-64 it needs a CPU of the x86-64-v3 level (with AVX2), unless built with another `-march`.
+
 ## Examples
 
 [`examples/`](examples) has twenty classic problems as ASP programs, each an encoding (`name.lp`) and, for
