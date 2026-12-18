@@ -86,15 +86,47 @@ public data class SolveOptions(
      * (a portfolio can be luckier than that, or gain nothing). [Optimization.IMPROVING] always
      * searches on the calling thread. See [AnswerSets] for when the threads end.
      *
-     * Grounding uses the threads for rules with large joins that yield few instances; the ground
-     * program is the same for every number of threads. It happens during the call to `solve`, and
-     * its threads have ended when `solve` returns or raises an error.
+     * Grounding uses as many threads, unless [groundingThreads] says otherwise.
      */
     val threads: Int = 1,
+    /**
+     * Grounding threads; 0 (the default) means as many as [threads]. With more than one, rules
+     * with large joins that yield few instances are grounded in parallel. The ground program is
+     * the same for every number of grounding threads, byte for byte, so with `threads = 1` the
+     * answer sets come in the same order as with one grounding thread. Grounding happens during
+     * the call to `solve`, and its threads have ended when `solve` returns or raises an error.
+     */
+    val groundingThreads: Int = 0,
 ) {
     init {
         require(threads >= 1) { "threads must be at least 1, but is $threads" }
+        require(groundingThreads >= 0) { "groundingThreads must not be negative, but is $groundingThreads" }
     }
+
+    /** The 0.3.0 constructor, for code compiled against it. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        models: Int = 0,
+        optimization: Optimization = Optimization.OPTIMAL,
+        constants: Map<String, Term> = emptyMap(),
+        monitor: SolveMonitor? = null,
+        optimizationStrategy: OptimizationStrategy = OptimizationStrategy.CORE_GUIDED,
+        threads: Int = 1,
+    ) : this(models, optimization, constants, monitor, optimizationStrategy, threads, 0)
+
+    /** The 0.3.0 `copy`, for code compiled against it; keeps [groundingThreads]. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        models: Int = this.models,
+        optimization: Optimization = this.optimization,
+        constants: Map<String, Term> = this.constants,
+        monitor: SolveMonitor? = this.monitor,
+        optimizationStrategy: OptimizationStrategy = this.optimizationStrategy,
+        threads: Int = this.threads,
+    ): SolveOptions = SolveOptions(models, optimization, constants, monitor, optimizationStrategy, threads, groundingThreads)
+
+    /** The threads that grounding uses. */
+    internal val groundingThreadCount: Int get() = if (groundingThreads == 0) threads else groundingThreads
 }
 
 /**
@@ -269,11 +301,12 @@ internal fun solvePipeline(
     options: SolveOptions,
     context: ObjectContext,
     tuning: SatTuning = SatTuning.DEFAULT,
+    parallelism: GroundParallelism = GroundParallelism(options.groundingThreadCount),
 ): AnswerSets {
     val counters = SolverCounters()
     options.monitor?.attach(counters)
     val groundStart = System.nanoTime()
-    val gp = ground(CoreRewriter.rewrite(program), facts, GroundParallelism(options.threads))
+    val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
     counters.groundNanos = System.nanoTime() - groundStart
     counters.groundAtoms = gp.size.toLong()
     counters.groundRules = gp.rules.size.toLong()

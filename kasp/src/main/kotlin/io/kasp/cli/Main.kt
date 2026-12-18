@@ -46,6 +46,9 @@ options:
                        can differ between runs), and several answer sets are
                        enumerated in parallel, in no fixed order. Memory grows
                        with N; the speed-up is at most N
+  --ground-threads N   grounding threads (default: as many as -t). The ground
+                       program is the same for every N, so with -t 1 the answer
+                       sets come in the same order as on one thread
   --stats              write solver statistics to standard error after solving
   --ground             print the simplified ground program instead of solving
   -h, --help           show this help
@@ -62,6 +65,8 @@ internal data class Command(
     val ground: Boolean = false,
     val stats: Boolean = false,
     val threads: Int = 1,
+    /** Grounding threads; 0 for as many as [threads]. */
+    val groundingThreads: Int = 0,
     val help: Boolean = false,
 )
 
@@ -91,6 +96,11 @@ private tailrec fun parseArguments(command: Command, args: List<String>): Comman
             val n = value.toIntOrNull()
             ensure(n != null && n >= 1) { "$name expects a positive number" }
             command.copy(threads = n)
+        }
+        "--ground-threads" -> withValue { value ->
+            val n = value.toIntOrNull()
+            ensure(n != null && n >= 1) { "$name expects a positive number" }
+            command.copy(groundingThreads = n)
         }
         "-c", "--const" -> withValue { definition ->
             ensure('=' in definition) { "$name expects NAME=TERM" }
@@ -137,11 +147,11 @@ internal fun run(command: Command, out: PrintStream, err: PrintStream, stdin: ()
         return 1
     }
     val program = either { parseProgram(sources, command.constants, IncludeResolver.FILES) }.getOrElse { return report(it, err) }
-    if (command.ground) {
-        return either { groundText(program, GroundParallelism(command.threads)) }.fold({ report(it, err) }) { out.println(it); 0 }
-    }
     val monitor = SolveMonitor()
-    val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy, command.threads)
+    val options = SolveOptions(command.models, command.optimization, command.constants, monitor, command.strategy, command.threads, command.groundingThreads)
+    if (command.ground) {
+        return either { groundText(program, GroundParallelism(options.groundingThreadCount)) }.fold({ report(it, err) }) { out.println(it); 0 }
+    }
     return either { Kasp.solve(program, options = options) }.fold({ report(it, err) }) { answers -> answers.use {
         // Answer sets are printed as they are found, so the enumeration stays lazy.
         val (count, optimized) = answers.fold(0 to false) { (count, optimized), answer ->
