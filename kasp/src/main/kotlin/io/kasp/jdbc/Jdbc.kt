@@ -64,7 +64,7 @@ public fun AspModule.fromTable(
     pushDown: Boolean = true,
 ): AspModule {
     val sql = "SELECT * FROM $table"
-    return selectiveSource(
+    return joiningSource(
         predicate,
         { checkIdentifier(table); columnsOf(dataSource, "$sql WHERE 1 = 0") },
         { selection ->
@@ -96,7 +96,7 @@ public fun AspModule.fromQuery(
     pushDown: Boolean = true,
 ): AspModule {
     val params = parameters.toList()
-    return selectiveSource(
+    return joiningSource(
         predicate,
         { columnsOf(dataSource, "SELECT * FROM ($sql) q WHERE 1 = 0", params) },
         { selection -> read(dataSource, SqlQuery(sql, params), "SELECT * FROM ($sql) q", predicate, mapper, pushedSelection(pushDown && this@fromQuery.pushDown, selection)) },

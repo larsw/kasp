@@ -215,14 +215,15 @@ internal class Engine(
     private val nonHcf = ArrayList<NonHcfComponent>()
 
     init {
-        for (i in 0 until n) atomVar[i] = sat.newVar(preferFalse = true)
         val t = sat.newVar(preferFalse = false)
         trueLit = posLit(t)
         falseLit = negLit(t)
         sat.addClause(intArrayOf(trueLit))
         if (gp.inconsistent) sat.addClause(intArrayOf())
-
-        for (i in 0 until n) if (gp.certain[i]) sat.addClause(intArrayOf(posLit(atomVar[i])))
+        // Certain atoms (facts) are the constant true: they get no variable of their own, so the
+        // search does not depend on how many facts there are. Removing facts that no rule uses
+        // (as the push-down does) then gives the same SAT problem and the same answer-set order.
+        for (i in 0 until n) atomVar[i] = if (gp.certain[i]) t else sat.newVar(preferFalse = true)
         translateRules()
         val weakLevels = if (useCosts) translateWeak() else emptyList()
         levels = weakLevels.toLongArray()

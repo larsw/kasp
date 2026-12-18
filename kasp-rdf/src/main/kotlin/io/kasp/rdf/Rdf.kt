@@ -182,7 +182,7 @@ public fun AspModule.fromSparql(
     parameters: Map<String, Any> = emptyMap(),
     pushDown: Boolean = true,
     literals: LiteralMapping = LiteralMapping.Plain,
-): AspModule = selectiveSource(
+): AspModule = joiningSource(
     predicate,
     { parseSelect(query).resultVars },
     { selection ->

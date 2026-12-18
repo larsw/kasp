@@ -5,6 +5,7 @@ import arrow.core.Some
 import arrow.core.none
 import arrow.core.raise.either
 import io.kasp.module.ArgumentCondition
+import io.kasp.module.ArgumentIn
 import io.kasp.module.Selection
 import io.kasp.module.pushable
 import io.kasp.syntax.CmpOp
@@ -51,6 +52,14 @@ import org.apache.jena.sparql.syntax.ElementSubQuery
  *    strings, and the third ill-formed numeric literals that kasp still reads as n.
  * Ordering comparisons are not pushed: ASP orders every non-number after every number, and the
  * nodes that become numbers are not a SPARQL type.
+ *
+ * A membership (a semi-join, see io.kasp.module.ArgumentIn) is the disjunction of these
+ * filters for its values, written with IN lists: ?v IN (numbers) || str(?v) IN (lexical forms)
+ * || (ill-formed numeric literal) || sameTerm(?v, iri or literal)... It keeps every node that
+ * gives one of the values, under LiteralMapping.Plain and Exact alike; one value without a
+ * filter (true, false, null, a blank node) leaves the membership to the rules. The filter
+ * never binds a variable, unlike VALUES, which would bind a variable that an OPTIONAL leaves
+ * unbound, and could only list single nodes, while under Plain many nodes give one term.
  */
 
 private val NUMERIC_DATATYPES: List<XSDDatatype> = listOf(
@@ -71,7 +80,10 @@ private val UNPUSHED_SYMBOLS = setOf("true", "false", "null")
 internal fun narrowed(query: Query, selection: Selection): Option<Query> {
     val variables = query.resultVars
     return selection
-        .pushable { c -> Option.fromNullable(variables.getOrNull(c.position)).flatMap { filterFor(Var.alloc(it), c) } }
+        .pushable(
+            { c -> Option.fromNullable(variables.getOrNull(c.position)).flatMap { filterFor(Var.alloc(it), c) } },
+            { m -> Option.fromNullable(variables.getOrNull(m.position)).flatMap { membershipFilter(Var.alloc(it), m) } },
+        )
         .map { alternatives ->
             val filter = alternatives
                 .map { conjunction -> conjunction.reduce<Expr, Expr> { a, b -> E_LogicalAnd(a, b) } }
@@ -110,15 +122,52 @@ private fun filterFor(variable: Var, condition: ArgumentCondition): Option<Expr>
         is Term.Num -> Some(
             E_LogicalOr(
                 E_LogicalOr(E_Equals(v, NodeValue.makeInteger(value.value)), lexicalForm(v, value.value.toString())),
-                E_LogicalAnd(
-                    E_OneOf(E_Datatype(v), ExprList(NUMERIC_DATATYPES.map { NodeValue.makeNode(NodeFactory.createURI(it.uri)) })),
-                    E_LogicalNot(E_IsNumeric(v)),
-                ),
+                illFormedNumber(v),
             ),
         )
         else -> none()
     }
 }
+
+/**
+ * The disjunction of [filterFor] the equalities with every value of [membership], grouped into
+ * IN lists; [None] when a value has no filter.
+ */
+private fun membershipFilter(variable: Var, membership: ArgumentIn): Option<Expr> {
+    val v = ExprVar(variable)
+    val numbers = membership.values.filterIsInstance<Term.Num>().map { it.value }
+    val texts = membership.values.mapNotNull {
+        when (it) {
+            is Term.Str -> it.value
+            is Term.Sym -> it.name.takeUnless { name -> name in UNPUSHED_SYMBOLS }
+            else -> null
+        }
+    }
+    val nodes = membership.values
+        .filter { it !is Term.Num && it !is Term.Str && it !is Term.Sym }
+        .map { term -> if (term is Term.Fn) Term.iriOf(term).fold({ literalOf(term) }, { Some(NodeFactory.createURI(it)) }) else none() }
+    if (texts.size + numbers.size + nodes.size < membership.values.size || nodes.any { it.isNone() }) return none()
+    val lexicalForms = (numbers.map { it.toString() } + texts).distinct()
+    val parts = listOfNotNull(
+        numbers.takeIf { it.isNotEmpty() }?.let { E_OneOf(v, ExprList(it.map { n -> NodeValue.makeInteger(n) })) },
+        lexicalForms.takeIf { it.isNotEmpty() }?.let { E_OneOf(E_Str(v), ExprList(it.map { t -> NodeValue.makeString(t) })) },
+        numbers.takeIf { it.isNotEmpty() }?.let { illFormedNumber(v) },
+    ) + nodes.map { E_SameTerm(v, NodeValue.makeNode(it.getOrNull()!!)) }
+    return Some(anyOf(parts))
+}
+
+/** `a || b || ...` as a balanced tree (a long chain would nest deeply), or `false` for none. */
+private fun anyOf(exprs: List<Expr>): Expr = when (exprs.size) {
+    0 -> NodeValue.FALSE
+    1 -> exprs.single()
+    else -> E_LogicalOr(anyOf(exprs.subList(0, exprs.size / 2)), anyOf(exprs.subList(exprs.size / 2, exprs.size)))
+}
+
+/** A numeric literal that is not well-formed, which kasp may still read as a number. */
+private fun illFormedNumber(v: ExprVar): Expr = E_LogicalAnd(
+    E_OneOf(E_Datatype(v), ExprList(NUMERIC_DATATYPES.map { NodeValue.makeNode(NodeFactory.createURI(it.uri)) })),
+    E_LogicalNot(E_IsNumeric(v)),
+)
 
 /** The literal that a `lang(...)` or `typed(...)` term stands for. */
 private fun literalOf(term: Term.Fn): Option<Node> =

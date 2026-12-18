@@ -35,6 +35,23 @@ internal class PushDownReadbackSpec : FunSpec({
         kasp { on.solve().first().toString() } shouldBe kasp { module().solve().first().toString() }
     }
 
+    test("with push-down on, a hidden relation joined with another reads back only the rows with a partner") {
+        // Issue 22: the semi-join narrows the read like a selection does, with the same remedy.
+        fun joined() = aspModule {
+            fromTable(db, "T", "t")
+            input("wanted", listOf(5, 7))
+            +"#show hit/1. hit(X) :- t(X), wanted(X)."
+        }
+        val on = joined().apply { pushDown = true }
+        kasp { on.solve().first().objects<Int>("t") } shouldBe setOf(5)
+        kasp { on.solve().first().toString() } shouldBe kasp { joined().solve().first().toString() }
+        val declared = joined().apply {
+            pushDown = true
+            output<Int>("t")
+        }
+        kasp { declared.solve().first().objects<Int>("t") } shouldBe setOf(1, 5)
+    }
+
     test("with push-down on, an output() relation is still read whole") {
         val on = module().apply {
             pushDown = true
