@@ -45,8 +45,26 @@ import java.util.BitSet
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
-/** Upper bound on the number of candidate values of an assignment aggregate like `N = #sum{...}`. */
+/** Upper bound on the number of candidate values of a #sum assignment like `N = #sum{...}`. */
 private const val MAX_AGGREGATE_VALUES = 100_000
+
+/**
+ * Upper bound on the number of candidate values of a #count, #min or #max assignment. They have
+ * at most one more value than elements, and each value has a ground rule with all the elements:
+ * at this bound 10^8 elements, more than a grounding holds in memory (`N = #count{ X : p(X) }`
+ * over 10,000 guessed atoms runs out of a 16 GB heap). A recursive assignment whose values grow
+ * by one in every round of its component, as in `{ r(X) } :- X = #count{ A : r(A) }.` (on which
+ * gringo does not stop either), ends here after some seconds instead of never.
+ */
+private const val MAX_EXTREME_VALUES = 10_000
+
+/**
+ * The elements that recursive aggregates may ground to drop instances while a component is
+ * grounded (see [Grounder.prunesDeferred]); beyond that they are left out again. Their elements are
+ * then grounded once per instance in each round, which, where the values of an assignment grow
+ * without end, would make the rounds slower and slower before [MAX_EXTREME_VALUES] is reached.
+ */
+private const val PRUNING_BUDGET = 10_000_000L
 
 /** The cost of simplifying a ground rule in the end, in candidates visited by a join (see [GroundParallelism]). */
 private const val WORK_PER_RULE = 50L
@@ -204,6 +222,19 @@ internal class Grounder private constructor(
     private var possibleOnly = false
 
     /**
+     * While [possibleOnly] instantiates a rule that is instantiated in full whenever an atom it
+     * mentions is added (one whose recursive aggregate assigns a variable): its other recursive
+     * aggregates are then not left out, but drop the instances in which no value they can take
+     * with the elements found so far satisfies their comparison (see [mayHold]). Without that, a
+     * value assigned to the variable could make a head atom possible that adds an element, which
+     * adds a value, and so on without end (`{ r(X) } :- X = #count{ A : r(A) }, #min{ 0 : r(0); 5 } = X.`).
+     */
+    private var prunesDeferred = false
+
+    /** The elements grounded for [prunesDeferred] in the current component, up to [PRUNING_BUDGET]. */
+    private var pruningWork = 0L
+
+    /**
      * While the rules of a component with recursive aggregates are probed, instances only record
      * the dependencies between their ground atoms (see [groundComponent]).
      */
@@ -341,10 +372,11 @@ internal class Grounder private constructor(
         val probes = deferred.any { it.positiveRecursiveAggregates.isNotEmpty() }
         if (probes) componentRules = ArrayList()
         fun sizes() = component.associateWith { relations[it]?.size ?: 0 }
+        pruningWork = 0
         var previous = sizes()
         delta = emptyMap()
         for (r in plain) instantiate(r, -1)
-        for (r in deferred) instantiatePossible(r, -1)
+        for (r in deferred) instantiatePossible(r, -1, inFull = r in assigning)
         while (true) {
             val now = sizes()
             if (now == previous) break
@@ -362,7 +394,7 @@ internal class Grounder private constructor(
                     for (i in recursiveDeltas(r)) instantiatePossible(r, i)
                 }
             }
-            for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1)
+            for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1, inFull = true)
             previous = now
         }
         delta = emptyMap()
@@ -392,12 +424,18 @@ internal class Grounder private constructor(
         assignedVariable(body[i] as AggregateLiteral, emptySet()) != null
     }
 
-    private fun instantiatePossible(info: RuleInfo, deltaIndex: Int) {
+    /**
+     * Instantiates a rule of the component being grounded, making its head atoms possible; [inFull]
+     * if the rule is instantiated in full again whenever an atom it mentions is added (see [prunesDeferred]).
+     */
+    private fun instantiatePossible(info: RuleInfo, deltaIndex: Int, inFull: Boolean = false) {
         possibleOnly = true
+        prunesDeferred = inFull
         try {
             instantiate(info, deltaIndex)
         } finally {
             possibleOnly = false
+            prunesDeferred = false
         }
     }
 
@@ -1918,7 +1956,16 @@ internal class Grounder private constructor(
                 is AggLit -> {
                     val assigned = aggResults[l.index]
                     // While the component is grounded, a recursive aggregate may still gain elements.
-                    if (possibleOnly && l.deferred && assigned == null) continue
+                    if (possibleOnly && l.deferred && assigned == null) {
+                        if (prunesDeferred && !l.negated && pruningWork < PRUNING_BUDGET) {
+                            val agg = l.aggregate
+                            val guards = guardsOf(agg, b) ?: return null
+                            val elements = groundAggregateElements(agg, b)
+                            pruningWork += elements.size + 1
+                            if (!mayHold(agg.function, elements, guards)) return null
+                        }
+                        continue
+                    }
                     val result = assigned ?: run {
                         val agg = l.aggregate
                         val elements = groundAggregateElements(agg, b)
@@ -1939,7 +1986,9 @@ internal class Grounder private constructor(
                 }
             }
         }
-        return GBody(sortedDistinct(pos), sortedDistinct(neg), if (aggs.size < 2) aggs else aggs.distinct())
+        // While a component is grounded, [emit] only asks whether the body may hold: comparing the
+        // aggregates, whose elements may be many, would only cost time.
+        return GBody(sortedDistinct(pos), sortedDistinct(neg), if (aggs.size < 2 || possibleOnly) aggs else aggs.distinct())
     }
 
     /**
@@ -2029,6 +2078,62 @@ internal class Grounder private constructor(
         return AggResult.Keep(GAggregate(fn, elements, effective))
     }
 
+    /**
+     * Whether some value that the aggregate may take, given which of its [elements] are certain,
+     * satisfies each of the [guards]: false only if none can, so that no instance whose aggregate
+     * may hold is dropped. A #count or #sum is between the value of its certain tuples and that of
+     * all its tuples with the negative weights or the positive ones; a #min or #max is one of its
+     * [candidateValues].
+     */
+    private fun mayHold(fn: AggFunction, elements: List<GAggElement>, guards: List<GGuard>): Boolean {
+        val byTuple = elements.groupBy { it.tuple }
+        val certainTuples = byTuple.filterValues { es -> es.any { it.isUnconditional } }.keys
+        val uncertainTuples = byTuple.keys - certainTuples
+        fun w(t: List<Term>) = (t.first() as Term.Num).value
+        fun between(low: Long, high: Long) = guards.all { g ->
+            val v = g.value
+            if (v !is Term.Num) return@all g.op.holds(TermOrder.compare(Term.Num(low), v)) // the same for every integer
+            when (g.op) {
+                CmpOp.EQ -> v.value in low..high
+                CmpOp.NE -> low != high || low != v.value
+                CmpOp.LT -> low < v.value
+                CmpOp.LE -> low <= v.value
+                CmpOp.GT -> high > v.value
+                CmpOp.GE -> high >= v.value
+            }
+        }
+        return when (fn) {
+            AggFunction.COUNT -> between(certainTuples.size.toLong(), byTuple.size.toLong())
+            AggFunction.SUM -> {
+                val certain = certainTuples.sumOf(::w)
+                between(certain + uncertainTuples.sumOf { minOf(w(it), 0) }, certain + uncertainTuples.sumOf { maxOf(w(it), 0) })
+            }
+            AggFunction.MIN, AggFunction.MAX -> extremeValues(fn, certainTuples, uncertainTuples).any { v ->
+                guards.all { g -> g.op.holds(TermOrder.compare(v, g.value)) }
+            }
+        }
+    }
+
+    /**
+     * The values a #min or #max may take: the weight of an uncertain tuple below the least weight
+     * of the certain ones (above the greatest, for #max), or that weight (#sup or #inf if there is none).
+     */
+    private fun extremeValues(fn: AggFunction, certainTuples: Set<List<Term>>, uncertainTuples: Set<List<Term>>): List<Term> {
+        fun w(t: List<Term>) = (t.first() as Term.Num).value
+        return if (fn == AggFunction.MIN) {
+            val certainMin = certainTuples.minOfOrNull { w(it) }
+            val values = uncertainTuples.map { w(it) }.filter { certainMin == null || it < certainMin }.toSortedSet()
+            values.map<Long, Term>(Term::Num) + listOf(certainMin?.let(Term::Num) ?: Term.Sup)
+        } else {
+            val certainMax = certainTuples.maxOfOrNull { w(it) }
+            val values = uncertainTuples.map { w(it) }.filter { certainMax == null || it > certainMax }.toSortedSet()
+            values.map<Long, Term>(Term::Num) + listOf(certainMax?.let(Term::Num) ?: Term.Inf)
+        }
+    }
+
+    private fun tooManyValues(fn: AggFunction): Nothing =
+        raise.raise(KaspError.GroundingError("too many possible values for ${fn.symbol} assignment"))
+
     private fun candidateValues(fn: AggFunction, elements: List<GAggElement>): List<Term> {
         if (elements.all { it.isUnconditional }) return listOf(exactValue(fn, elements))
         val byTuple = elements.groupBy { it.tuple }
@@ -2036,29 +2141,22 @@ internal class Grounder private constructor(
         val uncertainTuples = byTuple.keys - certainTuples
         fun w(t: List<Term>) = (t.first() as Term.Num).value
         return when (fn) {
-            AggFunction.COUNT -> (certainTuples.size..byTuple.size).map { Term.Num(it.toLong()) }
+            AggFunction.COUNT -> {
+                if (uncertainTuples.size >= MAX_EXTREME_VALUES) tooManyValues(fn)
+                (certainTuples.size..byTuple.size).map { Term.Num(it.toLong()) }
+            }
             AggFunction.SUM -> {
                 var sums = hashSetOf(certainTuples.sumOf { w(it) })
                 for (t in uncertainTuples) {
                     val next = HashSet<Long>(sums)
                     for (s in sums) next += s + w(t)
                     sums = next
-                    if (sums.size > MAX_AGGREGATE_VALUES) {
-                        raise.raise(KaspError.GroundingError("too many possible values for #sum assignment"))
-                    }
+                    if (sums.size > MAX_AGGREGATE_VALUES) tooManyValues(fn)
                 }
                 sums.sorted().map(Term::Num)
             }
-            AggFunction.MIN -> {
-                val certainMin = certainTuples.minOfOrNull { w(it) }
-                val values = uncertainTuples.map { w(it) }.filter { certainMin == null || it < certainMin }.toSortedSet()
-                values.map<Long, Term>(Term::Num) + listOf(certainMin?.let(Term::Num) ?: Term.Sup)
-            }
-            AggFunction.MAX -> {
-                val certainMax = certainTuples.maxOfOrNull { w(it) }
-                val values = uncertainTuples.map { w(it) }.filter { certainMax == null || it > certainMax }.toSortedSet()
-                values.map<Long, Term>(Term::Num) + listOf(certainMax?.let(Term::Num) ?: Term.Inf)
-            }
+            AggFunction.MIN, AggFunction.MAX ->
+                extremeValues(fn, certainTuples, uncertainTuples).also { if (it.size > MAX_EXTREME_VALUES) tooManyValues(fn) }
         }
     }
 
