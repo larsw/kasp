@@ -12,15 +12,20 @@ State of the project when work stopped on 2026-12-18, and how to continue. Delet
 
 Issue #26: `p(X) :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). dom(1..2).` derives `p(2)` (wrong). Root cause: the planner treated `X = #agg{..}` as assigning X even when X also occurs in the elements.
 
-- Fix is on origin branch `issue-26-aggregate-globals` (4 commits, head `ef72047`), **not merged**, issue still open.
-- An independent review was started and may not have finished. Its brief: acceptance regression (programs clingo 5.6.2 accepts but the branch now rejects as unsafe), correct-on-main-wrong-on-branch (must be 0), performance, parallel-grounding output, push-down. If it pushed failing tests they are on `review-26-tests`.
-- Standing instruction: merge #26 only if the review is clean. If the review is missing, rerun it (see "How the work was run"). If it finds problems, fix them first.
+- Fix is on origin branch `issue-26-aggregate-globals` (head `ef72047` before the follow-up below), **not merged**, issue still open.
+- The first independent review said **fix first**. The core fix is right (0 programs correct on main and wrong on the branch, 30,000 programs). Two things must be fixed before merging:
+  1. README must say kasp does not solve arithmetic for a variable the way gringo does. Rules like `p(X) :- d(X-1), X = #count{a:q(X)}.` or `d(X;X+1)` pools are now rejected as unsafe, although clingo accepts them (main only accepted them through the buggy assignment).
+  2. A new hang: `{ r(X) } :- X = #min{ 0 : r(0); X+1 }, X = #count{ A : r(A) }.` grounds forever on the branch (`#count` has no cap like `#sum`'s "too many possible values").
+- A fix agent was started on the same branch for these two items (Opus, high effort; report comes back to the lead thread). Check `git log origin/issue-26-aggregate-globals` for new commits. Then **review again** (an independent Opus medium review with its own oracle and clingo; the brief is in the thread; the same checks as before plus the acceptance-regression list) and merge only if clean.
+- Older bugs the review found, not caused by this branch and not to be fixed in it: #27 (`X = #agg{..} op t(X)` second guard evaluated wrongly) and #28 (`#min`/`#max` ignore `#inf`/`#sup`/constant weights). Failing tests are on `review-26-tests`.
 - After the merge: close #26, set its card to Done, and update `docs/whitepaper/whitepaper.tex` where it lists #26 as open: lines about 213, 1086, 1646, 1974-1984 (Known defects), 2027-2030 (Future Work), 2063, 2068. Keep #25 as the one open defect. Rebuild with `scripts/build-whitepaper.sh`; the build must stay at 0 overfull/underfull boxes and 0 warnings. The writing passes (humanizer, report-copyedit, report-review) are required for any whitepaper text change.
 
 ## Open issues
 
 | # | Topic | Notes |
 |---|---|---|
+| 28 | `#min`/`#max` with `#inf`/`#sup` weights | wrong answers, from the #26 review |
+| 27 | `X = #agg{..} op t(X)` | wrong answers, from the #26 review |
 | 26 | Aggregate `=` global variable | see above |
 | 25 | Bodyless choice rule instantiated before its condition atom is derived | pre-dates 0.3.0; failing test is `xtest` in OracleSpec; fix idea in the issue (ground each element as `{p} :- B, c` semi-naively; also removes a quadratic cost added by #24) |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
@@ -32,8 +37,8 @@ Issue #26: `p(X) :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). dom(1..2).` de
 ## Branches on origin
 
 - Safe to delete: `feat/native-image`, `feat/parallel-grounder`, `fix-20-remote-literals`, `issue-20-rdf-datatypes`, `issue-22-join-pushdown`, `issue-23-bench`, `issue-23-whitepaper`, `issue-24-aggregate-extras`, `review-20-tests`. All are merged.
-- Keep until the issues are fixed: `review-24-tests` (failing test for #25), `review-24b-tests` (failing test for #26, already cherry-picked into the #26 branch).
-- Pending: `issue-26-aggregate-globals`, and `review-26-tests` if it exists.
+- Keep until the issues are fixed: `review-24-tests` (failing test for #25), `review-24b-tests` (already cherry-picked into the #26 branch), `review-26-tests` (failing tests for #27, #28 and the hang).
+- Pending: `issue-26-aggregate-globals`.
 
 ## Release 0.4.0 checklist
 
