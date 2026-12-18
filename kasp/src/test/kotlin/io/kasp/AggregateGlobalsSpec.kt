@@ -126,6 +126,13 @@ internal class AggregateGlobalsSpec : FunSpec({
         val subsets = within20s("{r(Y)} :- #max{A : e(A,Y), not r(A)} = Y, #sum{A : r(A)} = Y. {r(1..8)}. e(1..3,1..3).")
         subsets?.size shouldBe 256
         subsets.orEmpty().all { set -> set.split(' ').none { it.startsWith("r(") && it.removePrefix("r(").removeSuffix(")").toInt() > 8 } } shouldBe true
+        // A comparison that is not recursive drops them too: kasp kept #count{ X : r(B) } >= X-1 as
+        // possibly true for every X (decide keeps an aggregate unless its elements are all certain),
+        // so the #count assigning X grew without end. Main does not stop on it either.
+        within20s(
+            "{ q(X) } :- #count{ 3 : q(B), B < X } = X, #min{ B+1 : r(B); A+1 : r(A); 2 : q(A) } = X-1. " +
+                "{ q(X) } :- #count{ X : r(B) } >= X-1, X = #count{ A : r(A); 3 : q(A); A : q(A) }. { r(1..2) }.",
+        ) shouldBe setOf("", "r(1)", "r(1) r(2)", "r(2)")
         // Comparisons that are not recursive, and negated ones, are as before.
         sortedAnswers("q(X) :- X = #sum{ A : r(A) }, #max{ A : q(A); 0 } < 3. {r(1..3)}.") shouldBe
             setOf("q(0)", "q(1) r(1)", "q(2) r(2)")

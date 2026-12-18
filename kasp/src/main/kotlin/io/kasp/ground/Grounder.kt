@@ -227,9 +227,11 @@ internal class Grounder private constructor(
      * While [possibleOnly] instantiates a rule that is instantiated in full whenever an atom it
      * mentions is added (one whose recursive aggregate assigns a variable): its other recursive
      * aggregates are then not left out, but drop the instances in which no value they can take
-     * with the elements found so far satisfies their comparison (see [mayHold]). Without that, a
-     * value assigned to the variable could make a head atom possible that adds an element, which
-     * adds a value, and so on without end (`{ r(X) } :- X = #count{ A : r(A) }, #min{ 0 : r(0); 5 } = X.`).
+     * with the elements found so far satisfies their comparison (see [mayHold]), and so do its
+     * aggregates that are not recursive, which [decide] keeps unless all their elements are
+     * certain. Without that, a value assigned to the variable could make a head atom possible that
+     * adds an element, which adds a value, and so on without end
+     * (`{ r(X) } :- X = #count{ A : r(A) }, #min{ 0 : r(0); 5 } = X.`).
      */
     private var prunesDeferred = false
 
@@ -1992,6 +1994,11 @@ internal class Grounder private constructor(
                         val guards = guardsOf(agg, b) ?: return null
                         decide(agg.function, elements, guards)
                     }
+                    // Its elements are complete: one that cannot hold never will (see [prunesDeferred]).
+                    if (prunesDeferred && assigned == null && !l.negated && result is AggResult.Keep) {
+                        val g = result.aggregate
+                        if (!mayHold(g.function, g.elements, g.guards)) return null
+                    }
                     when (result) {
                         AggResult.True -> if (l.negated) return null
                         AggResult.False -> if (!l.negated) return null
@@ -2102,8 +2109,8 @@ internal class Grounder private constructor(
      * Whether some value that the aggregate may take, given which of its [elements] are certain,
      * satisfies each of the [guards]: false only if none can, so that no instance whose aggregate
      * may hold is dropped. A #count or #sum is between the value of its certain tuples and that of
-     * all its tuples with the negative weights or the positive ones; a #min or #max is one of its
-     * [candidateValues].
+     * these with all the uncertain negative weights or all the positive ones (each guard is checked
+     * against that range on its own); a #min or #max is one of its [extremeValues].
      */
     private fun mayHold(fn: AggFunction, elements: List<GAggElement>, guards: List<GGuard>): Boolean {
         val byTuple = elements.groupBy { it.tuple }
