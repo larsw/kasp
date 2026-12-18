@@ -171,6 +171,22 @@ internal class ParallelGroundingSpec : FunSpec({
         for (program in programs) check(program).second shouldBeGreaterThan 0
     }
 
+    test("choice elements with conditions, grounded as rules of their own (issue #25)") {
+        val programs = listOf(
+            // Recursion through the conditions; an unconditional element stays in the choice rule.
+            "d(1..30). s(1). { q(X) : s(X); r(X,Y) : d(Y), Y < X, s(Y); w(X) } :- d(X). s(X+1) :- q(X), d(X+1).",
+            // A negative literal in a condition, and elements in different components.
+            "d(1..30). t(1). { p(X,Y) : t(X), d(Y), not u(Y); v(X) : d(X) } :- d(X). t(Y) :- p(X,Y), X < Y. u(Y) :- p(X,Y), v(Y), X > Y + 20.",
+            // Bounds, and a recursive aggregate: the condition is derived backwards, one atom in each round.
+            "d(1..30). s(30). 1 { q(X) : s(X); r(X) : d(X), not s(X) } 2 :- d(X), #count{ Y : q(Y) } >= 0. s(X-1) :- q(X), d(X), X > 1.",
+            // Recursive assignments in the body (issue #26's pruning), conditions derived through them.
+            "d(0..30). s(0). { r(X) : s(X); q(X) : r(X) } :- X = #max{ A : q(A); 0 }, X <= 25, #count{ B : r(B) } >= X. s(X+1) :- q(X), d(X+1).",
+            // An aggregate compared with a global variable that occurs in its elements, and a body solved for X.
+            "d(1..30). q(1). { p(X) : q(X); r(X) : t(X) } :- d(X), #count{ a : q(X); Y : q(Y), Y < X, Y > X - 4 } >= 1. t(X) :- p(X). q(X+1) :- r(X), d(X+1). { u(X) : q(X), t(X-1) } :- d(X-1).",
+        )
+        for (program in programs) check(program).second shouldBeGreaterThan 0
+    }
+
     test("the first error in program order is reported") {
         val facts = "n(1..40). w(X,X) :- n(X), X != 25. w(25,a). v(X,X) :- n(X), X != 24. v(24,b)."
         check("$facts :~ n(X), n(Y), w(X,W), X < Y. [W@1,X,Y]").first shouldBe
