@@ -166,6 +166,17 @@ internal class AggregateGlobalsSpec : FunSpec({
         sortedAnswers("q(X) :- X = #max{ A : r(A) }, X < #min{ 7; A : q(A) }.") shouldBe emptySet()
     }
 
+    test("a variable assigned by one guard and used in the other guard of the same aggregate (found reviewing #26; also on main)") {
+        // X = #agg{...} < t(X): gringo assigns X from the = guard and then checks the other guard
+        // with that value. kasp takes the = guard as an assignment but evaluates the other guard
+        // wrongly: it derives p(1) for `< X` (1 < 1 is false) and nothing for `< X+1` (1 < 2 holds).
+        // X does not occur in the elements, so the #26 fix leaves this path unchanged. Expected: clingo 5.6.2's.
+        sortedAnswers("p(X) :- X = #count{ a } < X+1.") shouldBe setOf("p(1)")
+        sortedAnswers("p(X) :- d(X), X = #max{ 1 } < X. d(0..2).") shouldBe setOf("d(0) d(1) d(2)")
+        sortedAnswers("p(X) :- d(X), X = #max{ 1 } < X+1. d(0..2).") shouldBe setOf("d(0) d(1) d(2) p(1)")
+        sortedAnswers("p(X) :- d(X), X = #max{ 1 : q } < X+1. d(0..2). {q}.") shouldBe setOf("d(0) d(1) d(2)", "d(0) d(1) d(2) p(1) q")
+    }
+
     test("a variable of an aggregate's comparison that occurs in its elements and nothing else binds is unsafe, as with gringo") {
         for (text in listOf(
             "p(X) :- X = #count{a : q(X); b : q(X)}. q(1).",
