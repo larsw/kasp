@@ -155,6 +155,17 @@ internal class AggregateGlobalsSpec : FunSpec({
         }
     }
 
+    test("#min and #max take non-integer weights such as #inf, #sup and constants into account (found reviewing #26; also on main)") {
+        // gringo orders all terms (#inf < integers < constants < ... < #sup) and #min/#max range over
+        // them; kasp drops non-integer weights. Reached in practice by X = #max{...} over an empty
+        // set (X = #inf) feeding another aggregate's elements. Expected: clingo 5.6.2's.
+        sortedAnswers("q(#inf). p :- #min{ 7; A : q(A) } < 0.") shouldBe setOf("p q(#inf)")
+        sortedAnswers("q(#inf). p(M) :- M = #min{ 7; A : q(A) }.") shouldBe setOf("p(#inf) q(#inf)")
+        sortedAnswers("q(a). p(M) :- M = #max{ 7; A : q(A) }.") shouldBe setOf("p(a) q(a)")
+        // Recursive, from the random comparison: no answer set (q(#inf) would make the #min #inf).
+        sortedAnswers("q(X) :- X = #max{ A : r(A) }, X < #min{ 7; A : q(A) }.") shouldBe emptySet()
+    }
+
     test("a variable of an aggregate's comparison that occurs in its elements and nothing else binds is unsafe, as with gringo") {
         for (text in listOf(
             "p(X) :- X = #count{a : q(X); b : q(X)}. q(1).",
