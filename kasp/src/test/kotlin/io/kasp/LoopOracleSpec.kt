@@ -5,7 +5,6 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
-import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.checkAll
 import kotlin.random.Random
@@ -22,14 +21,14 @@ import kotlin.random.Random
 internal class LoopOracleSpec : FunSpec({
 
     test("loop-heavy programs agree with the least-model oracle") {
-        checkAll(PropTestConfig(iterations = 300, seed = 4242), loopPrograms()) { p ->
+        checkAll(fuzz(300, 4242), loopPrograms()) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
         }
     }
 
     test("loop-heavy programs agree with the oracle under eager restarts and clause deletion") {
         for (tuning in listOf(AGGRESSIVE, NO_GLUE_GLUCOSE)) {
-            checkAll(PropTestConfig(iterations = 150, seed = 4343), loopPrograms()) { p ->
+            checkAll(fuzz(150, 4343), loopPrograms()) { p ->
                 withClue("${tuning.restartPolicy}\n${p.text}") { tunedAnswers(p.text, tuning) shouldBe p.oracle() }
             }
         }
@@ -37,13 +36,13 @@ internal class LoopOracleSpec : FunSpec({
 
     test("loop-heavy programs agree with the oracle with seeded, randomised search") {
         val tuning = SatTuning(seed = 17, randomDecisions = 0.2, restartBase = 2, initialMaxLearnts = 5.0)
-        checkAll(PropTestConfig(iterations = 150, seed = 4444), loopPrograms()) { p ->
+        checkAll(fuzz(150, 4444), loopPrograms()) { p ->
             withClue(p.text) { tunedAnswers(p.text, tuning) shouldBe p.oracle() }
         }
     }
 
     test("loop-heavy programs: four threads enumerate the same answer sets") {
-        checkAll(PropTestConfig(iterations = 60, seed = 4545), loopPrograms()) { p ->
+        checkAll(fuzz(60, 4545), loopPrograms()) { p ->
             withClue(p.text) { answerList(p.text, SolveOptions(models = 0, threads = 4)).toSet() shouldBe p.oracle() }
         }
     }

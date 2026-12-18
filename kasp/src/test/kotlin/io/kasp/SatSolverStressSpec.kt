@@ -14,7 +14,6 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
-import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.arbitrary
@@ -192,7 +191,7 @@ internal class SatSolverStressSpec : FunSpec({
 
     test("binary-heavy formulas: a model exactly when brute force finds one") {
         for ((name, tuning) in tunings) {
-            checkAll(PropTestConfig(iterations = 500, seed = 71), binaryHeavy(2..12)) { f ->
+            checkAll(fuzz(500, 71), binaryHeavy(2..12)) { f ->
                 val solver = SatSolver(tuning)
                 val sat = solver.load(f) && solver.solve()
                 withClue("$name: $f") {
@@ -205,7 +204,7 @@ internal class SatSolverStressSpec : FunSpec({
 
     test("binary-heavy formulas: enumeration yields every model exactly once") {
         for ((name, tuning) in tunings) {
-            checkAll(PropTestConfig(iterations = 200, seed = 72), binaryHeavy(2..9)) { f ->
+            checkAll(fuzz(200, 72), binaryHeavy(2..9)) { f ->
                 val solver = SatSolver(tuning)
                 val found = ArrayList<Int>()
                 if (solver.load(f)) {
@@ -225,7 +224,7 @@ internal class SatSolverStressSpec : FunSpec({
     test("binary-heavy formulas under assumptions: a model satisfies them, or the failed ones admit no model") {
         val assumptions = Arb.list(Arb.list(literal(10), 0..5), 1..4)
         for ((name, tuning) in tunings) {
-            checkAll(PropTestConfig(iterations = 300, seed = 73), binaryHeavy(4..10), assumptions) { f, calls ->
+            checkAll(fuzz(300, 73), binaryHeavy(4..10), assumptions) { f, calls ->
                 val solver = SatSolver(tuning)
                 solver.load(f)
                 val models = f.models()
@@ -252,7 +251,7 @@ internal class SatSolverStressSpec : FunSpec({
     test("deleting every learnt clause that is not binary or locked keeps the solver correct, also when enumerating") {
         val exercised = Exercised()
         for ((name, tuning) in tunings.drop(1)) {
-            checkAll(PropTestConfig(iterations = 150, seed = 74), random3Sat(10..13)) { f ->
+            checkAll(fuzz(150, 74), random3Sat(10..13)) { f ->
                 val solver = SatSolver(tuning)
                 val found = ArrayList<Int>()
                 if (solver.load(f)) {
@@ -274,7 +273,7 @@ internal class SatSolverStressSpec : FunSpec({
     test("larger random 3-SAT near the threshold agrees with a DPLL reference") {
         val exercised = Exercised()
         for ((name, tuning) in tunings) {
-            checkAll(PropTestConfig(iterations = 40, seed = 75), random3Sat(40..60)) { f ->
+            checkAll(fuzz(40, 75), random3Sat(40..60)) { f ->
                 val solver = SatSolver(tuning)
                 val sat = solver.load(f) && solver.solve()
                 if (tuning != SatTuning.DEFAULT) exercised.add(solver)
@@ -293,7 +292,7 @@ internal class SatSolverStressSpec : FunSpec({
         // Too large for the DPLL reference: unsatisfiability is checked against the solver with the default settings.
         var restarts = 0L
         for (tuning in listOf(SatTuning(restartPolicy = RestartPolicy.GLUCOSE), EAGER_GLUCOSE)) {
-            checkAll(PropTestConfig(iterations = 10, seed = 76), random3Sat(150..170)) { f ->
+            checkAll(fuzz(10, 76), random3Sat(150..170)) { f ->
                 val counters = SolverCounters()
                 val solver = SatSolver(tuning, counters)
                 val sat = solver.load(f) && solver.solve()
@@ -309,7 +308,7 @@ internal class SatSolverStressSpec : FunSpec({
     test("clauses added by a theory during search, then deleted and added again, keep the solver correct") {
         val exercised = Exercised()
         for ((name, tuning) in tunings) {
-            checkAll(PropTestConfig(iterations = 150, seed = 77), random3Sat(9..12), Arb.int(0..100)) { f, share ->
+            checkAll(fuzz(150, 77), random3Sat(9..12), Arb.int(0..100)) { f, share ->
                 // Some of the clauses are known to the solver from the start, the others only to the theory.
                 val split = f.clauses.size * share / 100
                 val solver = SatSolver(tuning)

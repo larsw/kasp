@@ -32,7 +32,6 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
-import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.flatMap
@@ -132,7 +131,7 @@ internal class ParallelSpec : FunSpec({
     // ------------------------------------------------------------------------------------------
 
     test("a solver whose cancellation is requested gives up, and searches again without it") {
-        checkAll(PropTestConfig(iterations = 100, seed = 61), sat3s(8..12)) { f ->
+        checkAll(fuzz(100, 61), sat3s(8..12)) { f ->
             val solver = SatSolver(AGGRESSIVE)
             if (f.load(solver)) {
                 solver.cancellation = Cancellation().also { it.request() }
@@ -184,7 +183,7 @@ internal class ParallelSpec : FunSpec({
     test("the models of disjoint cubes that cover everything are all models, each once, on one solver") {
         // Decision-list cubes over the first variables, as the parallel enumeration makes them:
         // v1, ¬v1 ∧ v2, ..., ¬v1 ∧ ... ∧ ¬vn, combined over two groups.
-        checkAll(PropTestConfig(iterations = 200, seed = 62), sat3s(6..9, clausesPerVar = 2..3), Arb.int(1..3), Arb.int(0..2)) { f, first, second ->
+        checkAll(fuzz(200, 62), sat3s(6..9, clausesPerVar = 2..3), Arb.int(1..3), Arb.int(0..2)) { f, first, second ->
             fun alternatives(group: List<Int>) = List(group.size + 1) { j -> List(minOf(j + 1, group.size)) { k -> if (k < j) negLit(group[k]) else posLit(group[k]) } }
             val groups = listOf((1..first).toList(), (first + 1..first + second).toList()).filter { it.isNotEmpty() }
             val cubes = groups.fold(listOf(emptyList<Int>())) { acc, g -> acc.flatMap { prefix -> alternatives(g).map { prefix + it } } }
@@ -216,7 +215,7 @@ internal class ParallelSpec : FunSpec({
         val tunings = portfolio(SatTuning.DEFAULT, 8) + portfolio(AGGRESSIVE, 8) +
             AGGRESSIVE.copy(seed = 5, initialPhase = InitialPhase.TRUE, randomDecisions = 0.5) +
             AGGRESSIVE.copy(initialPhase = InitialPhase.FALSE, randomDecisions = 1.0)
-        checkAll(PropTestConfig(iterations = 150, seed = 63), sat3s(8..12)) { f ->
+        checkAll(fuzz(150, 63), sat3s(8..12)) { f ->
             val expected = f.models()
             for (tuning in tunings) {
                 val solver = SatSolver(tuning)
@@ -248,7 +247,7 @@ internal class ParallelSpec : FunSpec({
     test("exported clauses hold in every model, and a solver that imports them stays correct") {
         var exportedClauses = 0
         var importedClauses = 0L
-        checkAll(PropTestConfig(iterations = 300, seed = 64), sat3s(8..12)) { f ->
+        checkAll(fuzz(300, 64), sat3s(8..12)) { f ->
             val models = f.models()
             val exported = ArrayList<IntArray>()
             val exporter = SatSolver(AGGRESSIVE)

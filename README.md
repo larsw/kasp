@@ -32,6 +32,7 @@ Requirements: JDK 21+ (built and tested with JDK 25), Maven 3.9.
 
 ```sh
 mvn verify                       # build, run all tests, write <module>/target/site/jacoco/index.html
+mvn verify -Dkasp.fuzz.seedOffset=7919 -Dkasp.fuzz.factor=3   # re-seed the property tests, 3x the cases
 java -jar kasp/target/kasp-*-cli.jar program.lp -n 0
 scripts/fuseki-demo.sh           # map coloring over RDF in an embedded Fuseki (--serve keeps it running)
 scripts/benchmark.py             # time kasp, clingo and DLV2 on docs/whitepaper/bench (see --help)

@@ -9,7 +9,6 @@ import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
-import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.flatMap
@@ -108,7 +107,7 @@ internal class SatSolverPropertySpec : FunSpec({
         }
     }
     test("restarts at every conflict, eager clause deletion and activity rescaling keep the solver correct") {
-        checkAll(PropTestConfig(iterations = 300, seed = 41), hard3Sat(10..14)) { cnf ->
+        checkAll(fuzz(300, 41), hard3Sat(10..14)) { cnf ->
             val solver = SatSolver(AGGRESSIVE)
             val sat = solver.load(cnf) && solver.solve()
             withClue(cnf) {
@@ -119,7 +118,7 @@ internal class SatSolverPropertySpec : FunSpec({
     }
 
     test("enumeration stays complete and duplicate-free with the aggressive settings") {
-        checkAll(PropTestConfig(iterations = 150, seed = 42), hard3Sat(6..9)) { cnf ->
+        checkAll(fuzz(150, 42), hard3Sat(6..9)) { cnf ->
             val solver = SatSolver(AGGRESSIVE)
             val found = ArrayList<Set<Int>>()
             if (solver.load(cnf)) {
@@ -137,7 +136,7 @@ internal class SatSolverPropertySpec : FunSpec({
 
     test("solving under assumptions: a model satisfies them, or the failed ones admit no model") {
         // Several calls on one solver: learnt clauses must stay valid under different assumptions.
-        checkAll(PropTestConfig(iterations = 1000, seed = 43), cnfs(maxVars = 8), Arb.list(assumptionLists(8), 1..4)) { cnf, calls ->
+        checkAll(fuzz(1000, 43), cnfs(maxVars = 8), Arb.list(assumptionLists(8), 1..4)) { cnf, calls ->
             val solver = SatSolver()
             val loaded = solver.load(cnf)
             withClue(cnf) {
@@ -148,7 +147,7 @@ internal class SatSolverPropertySpec : FunSpec({
     }
 
     test("solving under assumptions stays correct with the aggressive settings") {
-        checkAll(PropTestConfig(iterations = 300, seed = 44), hard3Sat(8..12), Arb.list(assumptionLists(12), 1..4)) { cnf, calls ->
+        checkAll(fuzz(300, 44), hard3Sat(8..12), Arb.list(assumptionLists(12), 1..4)) { cnf, calls ->
             val solver = SatSolver(AGGRESSIVE)
             solver.load(cnf)
             withClue(cnf) { for (assumptions in calls) solver.checkAssumptions(cnf, assumptions) }
@@ -156,7 +155,7 @@ internal class SatSolverPropertySpec : FunSpec({
     }
 
     test("enumeration under assumptions yields every model that satisfies them exactly once") {
-        checkAll(PropTestConfig(iterations = 300, seed = 45), cnfs(maxVars = 7), assumptionLists(7)) { cnf, assumptions ->
+        checkAll(fuzz(300, 45), cnfs(maxVars = 7), assumptionLists(7)) { cnf, assumptions ->
             val valid = assumptions.filter { Math.abs(it) <= cnf.vars }
             val solver = SatSolver()
             val found = ArrayList<Set<Int>>()

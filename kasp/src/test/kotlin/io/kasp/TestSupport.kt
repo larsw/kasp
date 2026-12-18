@@ -3,6 +3,8 @@ package io.kasp
 import io.kasp.solve.RestartPolicy
 import io.kasp.solve.SatTuning
 import io.kasp.syntax.parseProgram
+import io.kotest.common.ExperimentalKotest
+import io.kotest.property.PropTestConfig
 
 /** All answer sets of [program], each rendered as a sorted, space-separated string. */
 internal fun answers(program: String, options: SolveOptions = SolveOptions()): Set<String> =
@@ -62,3 +64,15 @@ internal fun costedAnswerList(program: String, options: SolveOptions, tuning: Sa
     solvePipeline(parseProgram(program, options.constants), emptyList(), options, ObjectContext.EMPTY, tuning)
         .use { answers -> answers.map { a -> a.toString() to a.cost.filter { it.value != 0L }.associate { it.level to it.value } }.toList() }
 }
+
+/**
+ * The configuration of a seeded property test: [iterations] cases from [seed]. Two system
+ * properties re-seed and lengthen every such test without editing it: `kasp.fuzz.seedOffset` is
+ * added to the seed and `kasp.fuzz.factor` multiplies the iterations, e.g.
+ * `mvn verify -Dkasp.fuzz.seedOffset=7919 -Dkasp.fuzz.factor=3`.
+ */
+@OptIn(ExperimentalKotest::class)
+internal fun fuzz(iterations: Int, seed: Long): PropTestConfig = PropTestConfig(
+    iterations = iterations * (System.getProperty("kasp.fuzz.factor")?.toIntOrNull() ?: 1),
+    seed = seed + (System.getProperty("kasp.fuzz.seedOffset")?.toLongOrNull() ?: 0L),
+)

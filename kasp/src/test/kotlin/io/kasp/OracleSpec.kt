@@ -9,7 +9,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
-import io.kotest.property.PropTestConfig
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.boolean
@@ -29,19 +28,19 @@ import kotlin.random.Random
 internal class OracleSpec : FunSpec({
 
     test("random normal programs agree with the oracle") {
-        checkAll(PropTestConfig(iterations = 400, seed = 1234), programs(disjunction = false, choice = false, aggregates = false)) { p ->
+        checkAll(fuzz(400, 1234), programs(disjunction = false, choice = false, aggregates = false)) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
         }
     }
 
     test("random disjunctive programs agree with the oracle") {
-        checkAll(PropTestConfig(iterations = 400, seed = 99), programs(disjunction = true, choice = false, aggregates = false)) { p ->
+        checkAll(fuzz(400, 99), programs(disjunction = true, choice = false, aggregates = false)) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
         }
     }
 
     test("random programs with choices, constraints and #count agree with the oracle") {
-        checkAll(PropTestConfig(iterations = 400, seed = 7), programs(disjunction = true, choice = true, aggregates = true)) { p ->
+        checkAll(fuzz(400, 7), programs(disjunction = true, choice = true, aggregates = true)) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
         }
     }
@@ -55,7 +54,7 @@ internal class OracleSpec : FunSpec({
             23L to programs(disjunction = true, choice = true, aggregates = true),
         )
         for ((seed, kind) in kinds) {
-            checkAll(PropTestConfig(iterations = 300, seed = seed), kind) { p ->
+            checkAll(fuzz(300, seed), kind) { p ->
                 withClue(p.text) { tunedAnswers(p.text, AGGRESSIVE) shouldBe p.oracle() }
             }
         }
@@ -69,7 +68,7 @@ internal class OracleSpec : FunSpec({
         )
         for ((seed, kind) in kinds) {
             for (tuning in listOf(NO_GLUE, NO_GLUE_GLUCOSE)) {
-                checkAll(PropTestConfig(iterations = 200, seed = seed), kind) { p ->
+                checkAll(fuzz(200, seed), kind) { p ->
                     withClue("${tuning.restartPolicy}\n${p.text}") { tunedAnswers(p.text, tuning) shouldBe p.oracle() }
                 }
             }
@@ -77,7 +76,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("both optimization strategies agree with the oracle when no learnt clause is a glue clause") {
-        checkAll(PropTestConfig(iterations = 200, seed = 56), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
+        checkAll(fuzz(200, 56), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
             val weak = ws.map { it.over(p.atoms) }
             val text = p.text + "\n" + weak.joinToString("\n")
             val expected = p.optimal(weak)
@@ -97,7 +96,7 @@ internal class OracleSpec : FunSpec({
             53L to programs(disjunction = true, choice = true, aggregates = true),
         )
         for ((seed, kind) in kinds) {
-            checkAll(PropTestConfig(iterations = 300, seed = seed), kind, weakConstraints(6)) { p, ws ->
+            checkAll(fuzz(300, seed), kind, weakConstraints(6)) { p, ws ->
                 val weak = ws.map { it.over(p.atoms) }
                 val text = p.text + "\n" + weak.joinToString("\n")
                 val expected = p.optimal(weak)
@@ -118,7 +117,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("core-guided optimization agrees with the oracle when the solver restarts constantly and deletes learnt clauses eagerly") {
-        checkAll(PropTestConfig(iterations = 300, seed = 54), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
+        checkAll(fuzz(300, 54), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
             val weak = ws.map { it.over(p.atoms) }
             val text = p.text + "\n" + weak.joinToString("\n")
             withClue(text) {
@@ -129,7 +128,7 @@ internal class OracleSpec : FunSpec({
 
     test("random weighted covering problems: both optimization strategies find the oracle's optimal answer sets and costs") {
         // Overlapping cores that need "at least 3 of the core" and more, and weights that split cores.
-        checkAll(PropTestConfig(iterations = 300, seed = 55), coveringPrograms(3..8), atomCosts(), weakConstraints(3)) { p, costs, ws ->
+        checkAll(fuzz(300, 55), coveringPrograms(3..8), atomCosts(), weakConstraints(3)) { p, costs, ws ->
             val weak = costs.take(p.atoms) + ws.map { it.over(p.atoms) }
             val text = p.text + "\n" + weak.joinToString("\n")
             val expected = p.optimal(weak)
@@ -143,21 +142,22 @@ internal class OracleSpec : FunSpec({
 
     test("random programs with recursive convex aggregates agree with the oracle (Ferraris' semantics)") {
         for ((seed, disjunction) in listOf(61L to false, 62L to true)) {
-            checkAll(PropTestConfig(iterations = 400, seed = seed), aggregatePrograms(disjunction, convex = true)) { p ->
+            checkAll(fuzz(400, seed), aggregatePrograms(disjunction, convex = true)) { p ->
                 withClue(p.text) { answers(p.text) shouldBe p.oracle() }
             }
         }
     }
 
     test("recursive aggregates agree with the oracle when the solver restarts constantly and deletes learnt clauses eagerly") {
-        checkAll(PropTestConfig(iterations = 200, seed = 63), aggregatePrograms(disjunction = true, convex = true)) { p ->
+        checkAll(fuzz(200, 63), aggregatePrograms(disjunction = true, convex = true)) { p ->
             withClue(p.text) { tunedAnswers(p.text, NO_GLUE) shouldBe p.oracle() }
         }
     }
 
     test("non-convex aggregates agree with the oracle unless they are recursive, which is an error") {
         var rejected = 0
-        checkAll(PropTestConfig(iterations = 400, seed = 64), aggregatePrograms(disjunction = true, convex = false)) { p ->
+        val config = fuzz(400, 64)
+        checkAll(config, aggregatePrograms(disjunction = true, convex = false)) { p ->
             withClue(p.text) {
                 either { Kasp.solve(p.text).map { it.toString() }.toSet() }.fold(
                     { e ->
@@ -169,7 +169,7 @@ internal class OracleSpec : FunSpec({
             }
         }
         // Most programs are accepted: the error is for positive recursion through a non-convex aggregate.
-        (rejected in 1..300) shouldBe true
+        (rejected in 1..config.iterations!! * 3 / 4) shouldBe true
     }
 
     test("with one predicate for all atoms, aggregates are recursive only in the ground rules whose head they depend on") {
@@ -178,7 +178,8 @@ internal class OracleSpec : FunSpec({
         // if they are not convex) from ordinary ones (any comparison and weights).
         fun unary(text: String) = text.replace(Regex("\\ba(\\d)"), "a($1)")
         var rejected = 0
-        checkAll(PropTestConfig(iterations = 500, seed = 65), aggregatePrograms(disjunction = true, convex = false)) { p ->
+        val config = fuzz(500, 65)
+        checkAll(config, aggregatePrograms(disjunction = true, convex = false)) { p ->
             val text = unary(p.text)
             withClue(text) {
                 either { Kasp.solve(text).map { it.toString() }.toSet() }.fold(
@@ -190,7 +191,7 @@ internal class OracleSpec : FunSpec({
                 )
             }
         }
-        (rejected in 1..400) shouldBe true
+        (rejected in 1..config.iterations!! * 4 / 5) shouldBe true
     }
 
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
@@ -198,7 +199,7 @@ internal class OracleSpec : FunSpec({
 
     test("the optimal answer sets do not depend on the solver's restart and deletion settings") {
         val weak = Arb.list(Arb.bind(Arb.int(0..11), Arb.int(1..3), Arb.int(1..2)) { k, w, l -> Triple(k, w, l) }, 1..4)
-        checkAll(PropTestConfig(iterations = 150, seed = 31), larger, weak) { p, ws ->
+        checkAll(fuzz(150, 31), larger, weak) { p, ws ->
             val text = p.text + ws.joinToString("") { (k, w, l) -> "\n:~ a${k % p.atoms}. [$w@$l, $k]" }
             for (strategy in OptimizationStrategy.entries) {
                 val all = SolveOptions(models = 0, optimizationStrategy = strategy)
@@ -208,7 +209,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("core-guided optimization and branch and bound find the same optimal answer sets on larger programs") {
-        checkAll(PropTestConfig(iterations = 150, seed = 32), larger, weakConstraints(10)) { p, ws ->
+        checkAll(fuzz(150, 32), larger, weakConstraints(10)) { p, ws ->
             val text = p.text + "\n" + ws.joinToString("\n") { it.over(p.atoms).toString() }
             withClue(text) {
                 val bb = optimalAnswers(text, OptimizationStrategy.BRANCH_AND_BOUND, models = 0)
@@ -220,7 +221,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("core-guided optimization and branch and bound find the same optimal answer sets on larger covering problems") {
-        checkAll(PropTestConfig(iterations = 100, seed = 33), coveringPrograms(9..14), atomCosts(), weakConstraints(4)) { p, costs, ws ->
+        checkAll(fuzz(100, 33), coveringPrograms(9..14), atomCosts(), weakConstraints(4)) { p, costs, ws ->
             val text = p.text + "\n" + (costs.take(p.atoms) + ws.map { it.over(p.atoms) }).joinToString("\n")
             withClue(text) {
                 optimalAnswers(text, OptimizationStrategy.CORE_GUIDED, models = 0).toMap() shouldBe
@@ -265,7 +266,7 @@ internal class OracleSpec : FunSpec({
         )
         val all = SolveOptions(models = 0, threads = 4)
         for ((seed, kind) in kinds) {
-            checkAll(PropTestConfig(iterations = 200, seed = seed), kind) { p ->
+            checkAll(fuzz(200, seed), kind) { p ->
                 withClue(p.text) {
                     val found = answerList(p.text, all)
                     found.size shouldBe found.toSet().size
@@ -279,7 +280,7 @@ internal class OracleSpec : FunSpec({
     test("four threads enumerate the oracle's answer sets when the solvers restart and delete clauses constantly") {
         val all = SolveOptions(models = 0, threads = 4)
         for (tuning in listOf(AGGRESSIVE, NO_GLUE_GLUCOSE)) {
-            checkAll(PropTestConfig(iterations = 150, seed = 44), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 10)) { p ->
+            checkAll(fuzz(150, 44), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 10)) { p ->
                 withClue("${tuning.restartPolicy}\n${p.text}") {
                     val found = answerList(p.text, all, tuning)
                     found.size shouldBe found.toSet().size
@@ -292,7 +293,7 @@ internal class OracleSpec : FunSpec({
     test("a portfolio of four engines finds one of the oracle's answer sets, or none if there is none") {
         val one = SolveOptions(models = 1, threads = 4)
         for (tuning in listOf(SatTuning.DEFAULT, AGGRESSIVE)) {
-            checkAll(PropTestConfig(iterations = 200, seed = 45), programs(disjunction = true, choice = true, aggregates = true, atomCount = 3..8, maxRules = 12)) { p ->
+            checkAll(fuzz(200, 45), programs(disjunction = true, choice = true, aggregates = true, atomCount = 3..8, maxRules = 12)) { p ->
                 withClue(p.text) {
                     val expected = p.oracle()
                     val found = answerList(p.text, one, tuning)
@@ -304,7 +305,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("a limit on the number of answer sets holds with four threads") {
-        checkAll(PropTestConfig(iterations = 150, seed = 46), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 6), Arb.int(2..5)) { p, n ->
+        checkAll(fuzz(150, 46), programs(disjunction = true, choice = true, aggregates = true, atomCount = 4..8, maxRules = 6), Arb.int(2..5)) { p, n ->
             withClue(p.text) {
                 val expected = p.oracle()
                 val found = answerList(p.text, SolveOptions(models = n, threads = 4))
@@ -316,7 +317,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("four threads find the oracle's optimal answer sets and costs with both strategies") {
-        checkAll(PropTestConfig(iterations = 150, seed = 47), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
+        checkAll(fuzz(150, 47), programs(disjunction = true, choice = true, aggregates = true), weakConstraints(6)) { p, ws ->
             val weak = ws.map { it.over(p.atoms) }
             val text = p.text + "\n" + weak.joinToString("\n")
             val expected = p.optimal(weak)
@@ -337,7 +338,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("four threads find the oracle's optimal answer sets of weighted covering problems") {
-        checkAll(PropTestConfig(iterations = 150, seed = 48), coveringPrograms(3..8), atomCosts(), weakConstraints(3)) { p, costs, ws ->
+        checkAll(fuzz(150, 48), coveringPrograms(3..8), atomCosts(), weakConstraints(3)) { p, costs, ws ->
             val weak = costs.take(p.atoms) + ws.map { it.over(p.atoms) }
             val text = p.text + "\n" + weak.joinToString("\n")
             val expected = p.optimal(weak)
@@ -352,7 +353,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("one thread and four threads agree on larger programs: answer sets, optimal answer sets and costs") {
-        checkAll(PropTestConfig(iterations = 100, seed = 49), larger, weakConstraints(8)) { p, ws ->
+        checkAll(fuzz(100, 49), larger, weakConstraints(8)) { p, ws ->
             val weak = "\n" + ws.joinToString("\n") { it.over(p.atoms).toString() }
             withClue(p.text + weak) {
                 val plain = answerList(p.text, SolveOptions(models = 0, threads = 4))
@@ -375,7 +376,7 @@ internal class OracleSpec : FunSpec({
     }
 
     test("one thread and four threads find the same optimal cost of larger covering problems") {
-        checkAll(PropTestConfig(iterations = 60, seed = 50), coveringPrograms(9..14), atomCosts(), weakConstraints(4)) { p, costs, ws ->
+        checkAll(fuzz(60, 50), coveringPrograms(9..14), atomCosts(), weakConstraints(4)) { p, costs, ws ->
             val text = p.text + "\n" + (costs.take(p.atoms) + ws.map { it.over(p.atoms) }).joinToString("\n")
             withClue(text) {
                 val expected = optimalAnswers(text, OptimizationStrategy.CORE_GUIDED, models = 0).toMap()
