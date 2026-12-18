@@ -29,10 +29,8 @@ import org.apache.jena.rdf.model.ModelFactory
 import org.apache.jena.rdf.model.RDFNode
 import org.apache.jena.rdfconnection.RDFConnection
 import org.apache.jena.rdfconnection.RDFConnectionRemote
+import org.apache.jena.riot.out.NodeFmtLib
 import org.apache.jena.shared.JenaException
-import org.apache.jena.sparql.modify.request.QuadDataAcc
-import org.apache.jena.sparql.modify.request.UpdateDataInsert
-import org.apache.jena.update.UpdateRequest
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.net.URI
@@ -266,12 +264,21 @@ public fun AnswerSet.toGraph(store: RdfStore, predicate: String, property: Strin
         ensure(arity == 1 || arity == 2) { KaspError.ArityMismatch(predicate, 2, arity, "toGraph($predicate, property = <$property>)") }
     }
     val triples = atoms.map { tripleOf(it.args, propertyNode) }
-    val quads = QuadDataAcc().apply {
-        graph?.let { setGraph(NodeFactory.createURI(it)) }
-        triples.forEach(::addTriple)
-    }
-    jena { store.connect().use { it.update(UpdateRequest().add(UpdateDataInsert(quads))) } }
+    jena { store.connect().use { it.update(insertData(triples, graph)) } }
     return triples.size
+}
+
+/**
+ * The text of a SPARQL `INSERT DATA` for [triples], with every term in its explicit N-Triples
+ * form: `"lex"^^<datatype>`, `"text"@tag`, `"text"@tag--dir`, escaped strings. A remote endpoint
+ * is sent the update as text, and Jena's SPARQL formatter shortens some literals to bare
+ * numbers (`"1.5E300"^^xsd:decimal` as `1.5E300`, a double; `"1."^^xsd:decimal` as `1.`, a
+ * syntax error), so the text is written here, the same for local datasets and remote endpoints.
+ */
+private fun insertData(triples: List<Triple>, graph: String?): String {
+    val body = triples.joinToString("") { "  " + NodeFmtLib.strNT(it) }
+    return graph?.let { "INSERT DATA { GRAPH ${NodeFmtLib.strNT(NodeFactory.createURI(it))} {\n$body} }" }
+        ?: "INSERT DATA {\n$body}"
 }
 
 /**

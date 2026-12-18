@@ -379,8 +379,14 @@ kasp {
 
   `lang` and `typed` constants that rules require are pushed down as `sameTerm` filters.
   Before 0.4.0, `toGraph` wrote a term such as `lang("chat", "fr")` as the string literal
-  `"lang(\"chat\",\"fr\")"`; it now writes `"chat"@fr`. Terms named `lang` or `typed` that do
-  not have these shapes are still written as strings.
+  `"lang(\"chat\",\"fr\")"`; it now writes `"chat"@fr`. A `lang(...)` or `typed(...)` term
+  with an invalid shape raises a `ConversionError`: an empty or malformed language tag, a base
+  direction other than `"ltr"` or `"rtl"`, or `typed` with `rdf:langString` or
+  `rdf:dirLangString`. Other terms of those names, such as `lang(1, "fr")` or
+  `typed("x")`, are written as strings.
+  `toGraph` writes every literal in its explicit form (`"lex"^^<datatype>`, `"text"@tag`),
+  so a remote endpoint stores the same literal a local dataset does, including ill-formed
+  lexical forms such as `"1."^^xsd:decimal`.
 - When the relation is hidden from answer sets, `fromSparql` and `fromGraph` read only the
   solutions the rules can use, as database sources do: `triple(S, iri("...knows"), O)` under
   `#show reaches/2.` adds `FILTER(sameTerm(?p, <...knows>))` to the query.
