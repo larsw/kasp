@@ -892,7 +892,7 @@ A relation is read whole when dropping one of its facts could change an answer s
 shown (also when the program has no \code{\#show}), read through the object mapping, derived by
 a rule, used under \code{not}, in an aggregate, or with classical negation, or used once without
 any condition. The answer sets, their order, and their costs are then the same with and without
-push-down, because facts have no variable of their own in the solver
+push-down. Facts have no variable of their own in the solver
 (Section~\ref{sec:translation}), so the facts that are not read do not change the search. One
 effect remains visible, and it is why push-down is opt-in: a relation that is neither shown nor
 declared as an \code{output} is read back by \code{answer[relation]} and \code{objects} as only
@@ -1162,12 +1162,12 @@ the output is the same by construction. Errors are raised where one thread would
 calling thread grounds a failed part again itself.
 
 A pass is split only when it visits more than about 200,000 candidates, in parts of about
-50,000. A part holds at most 512~KB of results, and all parts computed ahead of the calling
-thread at most 16~MB, whatever the number of threads; a part that would exceed either bound ends
+50,000. A part holds at most 512~KiB of results, and all parts computed ahead of the calling
+thread at most 16~MiB, whatever the number of threads. A part that would exceed either bound ends
 early, and the calling thread grounds the rest of it. A rule whose join yields an instance for
-nearly every candidate is not split, or the split backs off after a few parts, because the
-calling thread has to turn every instance into a rule, and copying the instances between threads
-would only add work. Numbering atoms, filling relations and indexes, removing duplicate rules,
+nearly every candidate is not split, or the split backs off after a few parts. The calling
+thread has to turn every instance into a rule, so copying the instances between threads would
+only add work. Numbering atoms, filling relations and indexes, removing duplicate rules,
 the passes of a recursion, and the elements of aggregates in rules with a head stay sequential.
 
 The split pays off where a large join yields few instances. In a warm JVM on the machine of
@@ -1379,9 +1379,9 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 874 tests in 41 Kotest~\cite{kotest} specifications, listed in
-Tables~\ref{tab:tests} to~\ref{tab:tests-rdf}: 799 in 33 specifications for the core library
-and 75 in 8 for kasp-rdf. Of these, 368 are the
+The build runs 874 tests in 41 Kotest~\cite{kotest} specifications: 799 in 33 specifications
+for the core library (Tables~\ref{tab:tests} and~\ref{tab:tests-api}) and 75 in 8 for kasp-rdf
+(Table~\ref{tab:tests-rdf}). Of these, 368 are the
 programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. One
 test is skipped: it shows the open defect of Section~\ref{sec:risks} with conditional choice
 elements. The tests pass with OpenJDK 25 on the development machine. The JDBC tests use an
@@ -1632,7 +1632,8 @@ Every feature of 0.4.0 was reviewed before it was merged, and the reviews genera
 programs than the test suite runs. The unfounded-set propagation with source pointers was checked
 against the brute-force oracle on 60,000 random programs and against the previous version on 392
 programs. The language features were checked against the Ferraris oracle and against clingo on
-several thousand generated programs; the few differences from clingo that remain are documented.
+several thousand generated programs; the README lists the rare programs with \code{\#external}
+on which kasp and clingo still differ.
 Parallel grounding gave the same ground program on 6,000 random programs with five thread
 counts each, and in 46,680 runs with injected faults, such as parts that end early, fail, or
 overflow the stack. Push-down gave the same answer sets, in the same order and with the same
@@ -1831,7 +1832,7 @@ the seeds 1 to 20, on a quieter machine (load average 1.5 to 4) and in a new pro
 time. On one thread, it took between 0.30 and 18.6~s, with a median of 2.0~s; the default seed,
 at 6.3~s in the same series, was slower than 14 of the 20. In the measurements for the work on
 the search, clingo 5.6.2 had a median of 3.8~s over 20 seeds, and two of its seeds took more
-than 100~s. The default seed lost its luck with the change that gives facts no variable of
+than 100~s. The default seed became slow with the change that gives facts no variable of
 their own (Section~\ref{sec:translation}). The SAT problem of the $20 \times 20$ grid shrank from
 6,241 to 4,320 variables, and the variable heap breaks ties in activity by its layout. With the
 commit before that change, the default seed needed 224 conflicts and 0.24~s; with the change, it
@@ -1995,7 +1996,7 @@ The following limitations apply to the current version.
 \item \emph{Memory.} The ground program, the rows of database tables, the solutions of SPARQL
   queries, and the blocking clauses of an enumeration are held in memory. With several solver
   threads, every engine keeps its own copy of the SAT problem. The buffers of parallel grounding
-  are limited to 16~MB whatever the size of the heap, so a very small heap can run out of
+  are limited to 16~MiB whatever the size of the heap, so a very small heap can run out of
   memory with several grounding threads.
 \item \emph{Validation at run time.} Rules are checked when a module is solved, not when the
   application is compiled.

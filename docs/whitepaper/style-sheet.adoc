@@ -1,7 +1,8 @@
 = Style sheet: kasp whitepaper
 :toc!:
 // Living document for docs/whitepaper/whitepaper.tex. The copyeditor and reviewer check against it.
-// Decided during the copyedit and review of 2026-12-11; extended 2026-12-15 (0.3.0-SNAPSHOT update).
+// Decided during the copyedit and review of 2026-12-11; extended 2026-12-15 (0.3.0-SNAPSHOT update)
+// and 2026-12-18 (0.4.0 update).
 
 == Governing rules
 
@@ -29,6 +30,12 @@
 | store | triple store, RDF database | a kasp-rdf `RdfStore`: local dataset or SPARQL endpoint
 | triple term | quoted triple | RDF 1.2
 | DLV2 | DLV 2, DLV-2 | the system measured in Section 6.4 (`sec:perf`, version 2.1.2); plain DLV is the older system JASP used
+| push-down (noun and modifier) | pushdown, push down (noun) | reading only the rows the rules can use (`sec:pushdown`)
+| selection, semi-join | semijoin | the two kinds of push-down
+| source pointer | | smodels/clasp unfounded-set technique (`sec:unfounded`)
+| parallel grounding | multi-threaded grounding | `sec:parallel-grounding`
+| grounding threads, solver threads | ground threads | `--ground-threads` is the option name only
+| portfolio (of engines) | | `-t N` solver threads
 |===
 
 == Spelling, hyphenation, capitalization
@@ -92,6 +99,7 @@
 * Decimal marker: point. Thousands: comma in prose and tables (1,200; 14,200; 100,000).
 * Parameter values in math have no separator: `$n = 1000$`.
 * Number and unit separated by a tie: `0.11~s`. Percent without a space: `91.6\%`.
+* Memory in binary units: KiB, MiB, GiB (not KB, MB, GB).
 * Times in the comparison table (`tab:perf`) in milliseconds without decimals, with a thousands comma.
   In prose in seconds, one decimal where rounded (12.8~s), and in milliseconds below 0.1~s (2~ms).
 
