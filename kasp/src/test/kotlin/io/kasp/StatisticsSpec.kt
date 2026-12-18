@@ -36,7 +36,8 @@ internal class StatisticsSpec : FunSpec({
         val s = monitor.stats()
         s.groundAtoms shouldBeGreaterThanOrEqual 4
         s.groundRules shouldBeGreaterThan 0
-        s.satVariables shouldBeGreaterThanOrEqual s.groundAtoms
+        // The facts a and b share the variable of true; c and d have their own.
+        s.satVariables shouldBeGreaterThanOrEqual 3
         s.satClauses shouldBeGreaterThan 0
         (s.groundingTime >= Duration.ZERO) shouldBe true
         (s.solvingTime > Duration.ZERO) shouldBe true
