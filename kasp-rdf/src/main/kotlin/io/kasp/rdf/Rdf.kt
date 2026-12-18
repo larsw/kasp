@@ -14,9 +14,11 @@ import io.kasp.syntax.Atom
 import io.kasp.syntax.Term
 import org.apache.jena.atlas.AtlasException
 import org.apache.jena.atlas.web.HttpException
+import org.apache.jena.datatypes.TypeMapper
 import org.apache.jena.datatypes.xsd.XSDDatatype
 import org.apache.jena.graph.Node
 import org.apache.jena.graph.NodeFactory
+import org.apache.jena.graph.TextDirection
 import org.apache.jena.graph.Triple
 import org.apache.jena.query.Dataset
 import org.apache.jena.query.Query
@@ -52,9 +54,18 @@ import java.time.OffsetDateTime
  *    becomes its lexical form as a string;
  *  - a variable that a solution leaves unbound (OPTIONAL) becomes null.
  *
+ * With LiteralMapping.Exact, literals keep their datatype and language tag instead, so that a
+ * literal read and written back is the same RDF term (see LiteralMapping):
+ *  - a language-tagged string becomes lang("chat", "fr"), or lang("chat", "ar", "rtl") with a
+ *    base direction;
+ *  - xsd:string becomes a symbol when it is a valid symbolic constant (other than true, false
+ *    and null) and a quoted string otherwise; a canonical xsd:integer that fits in a Long
+ *    becomes a number; the canonical booleans "true" and "false" become true and false;
+ *  - every other literal becomes typed("lexical form", iri("datatype IRI")).
+ *
  * Writing back reverses this: iri, bnode, and triple terms become IRIs, blank nodes, and triple
- * terms; numbers become xsd:integer, true and false xsd:boolean, and every other term a string
- * literal.
+ * terms; lang and typed terms the literals they stand for; numbers become xsd:integer, true and
+ * false xsd:boolean, and every other term a string literal.
  */
 
 /** Function term for a blank node: `bnode("label")`. Labels are only meaningful within one read. */
@@ -63,12 +74,65 @@ public const val BNODE: String = "bnode"
 /** Function term for an RDF 1.2 triple term: `triple(S,P,O)`. */
 public const val TRIPLE_TERM: String = "triple"
 
+/**
+ * Function term for a language-tagged string: `lang("chat", "fr")`, or `lang("chat", "ar", "rtl")`
+ * for an RDF 1.2 string with a base direction (`ltr` or `rtl`). [LiteralMapping.Exact] reads
+ * language-tagged strings in this form; writing back always understands it.
+ */
+public const val LANG_STRING: String = "lang"
+
+/**
+ * Function term for a literal with its datatype: `typed("2024-02-29", iri("http://www.w3.org/2001/XMLSchema#date"))`.
+ * The first argument is the lexical form (writing back also takes a number), the second the
+ * datatype IRI. [LiteralMapping.Exact] reads literals in this form; writing back always
+ * understands it.
+ */
+public const val TYPED_LITERAL: String = "typed"
+
+/**
+ * How [fromSparql], [fromGraph] and [toTerm] turn RDF literals into ASP terms. Writing back
+ * ([toNode], [toGraph]) understands both forms.
+ */
+public enum class LiteralMapping {
+    /**
+     * The JDBC conventions (the default): integers, whole decimals and booleans become numbers
+     * and `true`/`false`, strings a symbol or a quoted string as in the object mapping, with any
+     * language tag dropped, and every other literal its lexical form as a string. Rules see
+     * values; datatypes and language tags are lost.
+     */
+    Plain,
+
+    /**
+     * Literals keep their datatype and language tag: `"chat"@fr` becomes `lang("chat", "fr")`,
+     * `"2.5"^^xsd:decimal` becomes `typed("2.5", iri("http://www.w3.org/2001/XMLSchema#decimal"))`.
+     * Plain strings (`xsd:string`) become a symbol when they are a valid symbolic constant
+     * (other than `true`, `false` and `null`) and a quoted string otherwise; canonical
+     * `xsd:integer` values that fit in a `Long` become numbers; `"true"` and `"false"` of
+     * `xsd:boolean` become `true` and `false`. Every other literal, including `"007"^^xsd:integer`
+     * and `"1"^^xsd:boolean`, keeps its lexical form in a `typed` term. Two literals give the
+     * same term exactly when they are the same RDF term, so a read followed by a write gives
+     * back the same triples.
+     */
+    Exact,
+}
+
 private val INTEGER_TYPES: Set<String> = listOf(
     XSDDatatype.XSDinteger, XSDDatatype.XSDint, XSDDatatype.XSDlong, XSDDatatype.XSDshort, XSDDatatype.XSDbyte,
     XSDDatatype.XSDnonNegativeInteger, XSDDatatype.XSDpositiveInteger,
     XSDDatatype.XSDnonPositiveInteger, XSDDatatype.XSDnegativeInteger,
     XSDDatatype.XSDunsignedLong, XSDDatatype.XSDunsignedInt, XSDDatatype.XSDunsignedShort, XSDDatatype.XSDunsignedByte,
 ).map { it.uri }.toSet()
+
+private const val RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+
+/** Datatypes that only language-tagged strings have; `typed` cannot stand for them. */
+private val LANG_DATATYPES: Set<String> = setOf("${RDF_NS}langString", "${RDF_NS}dirLangString")
+
+/** Symbols that toNode does not write as a string literal. */
+private val NON_STRING_SYMBOLS: Set<String> = setOf("true", "false", "null")
+
+private val CANONICAL_INTEGER = Regex("0|-?[1-9][0-9]*")
+private val LANGUAGE_TAG = Regex("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*")
 
 private val TRUE_NODE: Node = NodeFactory.createLiteralDT("true", XSDDatatype.XSDboolean)
 private val FALSE_NODE: Node = NodeFactory.createLiteralDT("false", XSDDatatype.XSDboolean)
@@ -109,6 +173,9 @@ public fun RdfStore(endpoint: String, updateEndpoint: String = endpoint): RdfSto
  * opts this source out. The answer sets are the same, but a relation that is not shown is read
  * back as only the solutions that were read, and the answer-set order can differ; use
  * `output()` for relations read back.
+ *
+ * [literals] chooses how literals become terms: [LiteralMapping.Plain] (the default) follows
+ * the JDBC conventions and drops datatypes and language tags, [LiteralMapping.Exact] keeps them.
  */
 public fun AspModule.fromSparql(
     store: RdfStore,
@@ -116,6 +183,7 @@ public fun AspModule.fromSparql(
     predicate: String,
     parameters: Map<String, Any> = emptyMap(),
     pushDown: Boolean = true,
+    literals: LiteralMapping = LiteralMapping.Plain,
 ): AspModule = selectiveSource(
     predicate,
     { parseSelect(query).resultVars },
@@ -123,15 +191,15 @@ public fun AspModule.fromSparql(
         val parsed = parseSelect(query)
         val narrowed = if (pushDown) narrowed(parsed, selection(parsed.resultVars.size)) else None
         narrowed.fold(
-            { select(store, parsed, predicate, parameters) },
+            { select(store, parsed, predicate, parameters, literals) },
             { q ->
-                selectNarrowed(store, q, predicate, parameters).getOrElse { rejection ->
+                selectNarrowed(store, q, predicate, parameters, literals).getOrElse { rejection ->
                     LOG.log(
                         System.Logger.Level.WARNING,
                         "push-down: the SPARQL query for '$predicate' failed in its narrowed form " +
                             "(${rejection.message}); reading the whole relation instead. Query: ${q.serialize().trim()}",
                     )
-                    select(store, parsed, predicate, parameters)
+                    select(store, parsed, predicate, parameters, literals)
                 }
             },
         )
@@ -145,30 +213,33 @@ public fun AspModule.fromSparql(
     query: String,
     predicate: String,
     parameters: Map<String, Any> = emptyMap(),
-): AspModule = fromSparql(store, query, predicate, parameters, true)
+): AspModule = fromSparql(store, query, predicate, parameters, true, LiteralMapping.Plain)
 
 /**
  * Maps every triple of the default graph, or of the named [graph], to a fact
  * `predicate(S, P, O)` with the columns `s`, `p`, and `o`. When [AspModule.pushDown] is on,
  * constants that the rules require (`triple(S, iri("..."), O)`) narrow the triple pattern, as
- * for [fromSparql]; [pushDown] = `false` opts this source out.
+ * for [fromSparql]; [pushDown] = `false` opts this source out. [literals] is as for
+ * [fromSparql]: with [LiteralMapping.Exact], a graph read and written back with [toGraph] is
+ * the same graph.
  */
 public fun AspModule.fromGraph(
     store: RdfStore,
     predicate: String = "triple",
     graph: String? = null,
     pushDown: Boolean = true,
+    literals: LiteralMapping = LiteralMapping.Plain,
 ): AspModule =
     if (graph == null) {
-        fromSparql(store, GRAPH_QUERY, predicate, pushDown = pushDown)
+        fromSparql(store, GRAPH_QUERY, predicate, pushDown = pushDown, literals = literals)
     } else {
-        fromSparql(store, NAMED_GRAPH_QUERY, predicate, mapOf("graph" to URI(graph)), pushDown)
+        fromSparql(store, NAMED_GRAPH_QUERY, predicate, mapOf("graph" to URI(graph)), pushDown, literals)
     }
 
 /** The signature of 0.3.0, kept for binary compatibility; use the overload with `pushDown`. */
 @Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
 public fun AspModule.fromGraph(store: RdfStore, predicate: String = "triple", graph: String? = null): AspModule =
-    fromGraph(store, predicate, graph, true)
+    fromGraph(store, predicate, graph, true, LiteralMapping.Plain)
 
 /**
  * Writes the atoms of [predicate] in this answer set as triples of the default graph or of the
@@ -176,7 +247,9 @@ public fun AspModule.fromGraph(store: RdfStore, predicate: String = "triple", gr
  *
  * Without a [property], the atoms must have arity 3 and are read as (subject, property,
  * object). With a [property] IRI, an atom `p(S, O)` becomes the triple `S property O`, and an
- * atom `p(S)` the triple `S property true`. Returns the number of triples written.
+ * atom `p(S)` the triple `S property true`. `lang(...)` and `typed(...)` terms become the
+ * literals they stand for, with their language tag or datatype. Returns the number of triples
+ * written.
  */
 context(_: Raise<KaspError>)
 public fun AnswerSet.toGraph(store: RdfStore, predicate: String, property: String? = null, graph: String? = null): Int {
@@ -201,17 +274,33 @@ public fun AnswerSet.toGraph(store: RdfStore, predicate: String, property: Strin
     return triples.size
 }
 
-/** The ASP term for an RDF node; `null` (an unbound variable) becomes the symbol `null`. */
-public fun Node?.toTerm(): Term = when {
+/**
+ * The ASP term for an RDF node; `null` (an unbound variable) becomes the symbol `null`.
+ * [literals] chooses how literals become terms (see [LiteralMapping]).
+ */
+public fun Node?.toTerm(literals: LiteralMapping = LiteralMapping.Plain): Term = when {
     this == null -> NULL_TERM
     isURI -> Term.iri(uri)
     isBlank -> Term.Fn(BNODE, listOf(Term.Str(blankNodeLabel)))
-    isTripleTerm -> triple.let { Term.Fn(TRIPLE_TERM, listOf(it.subject.toTerm(), it.predicate.toTerm(), it.`object`.toTerm())) }
-    isLiteral -> literalTerm(this)
+    isTripleTerm -> triple.let {
+        Term.Fn(TRIPLE_TERM, listOf(it.subject.toTerm(literals), it.predicate.toTerm(literals), it.`object`.toTerm(literals)))
+    }
+    isLiteral -> when (literals) {
+        LiteralMapping.Plain -> literalTerm(this)
+        LiteralMapping.Exact -> exactLiteralTerm(this)
+    }
     else -> Term.Str(toString())
 }
 
-/** The RDF node for a ground ASP term; `null` has no RDF form and raises a [KaspError.ConversionError]. */
+/** The signature of 0.3.0, kept for binary compatibility; use the overload with `literals`. */
+@Deprecated("Binary compatibility with 0.3.0 only", level = DeprecationLevel.HIDDEN)
+public fun Node?.toTerm(): Term = toTerm(LiteralMapping.Plain)
+
+/**
+ * The RDF node for a ground ASP term; `null` has no RDF form and raises a [KaspError.ConversionError].
+ * `lang(...)` and `typed(...)` terms become the literals they stand for; a malformed language tag
+ * or direction, or `typed` with `rdf:langString`, raises a [KaspError.ConversionError].
+ */
 context(_: Raise<KaspError>)
 public fun Term.toNode(): Node = when (this) {
     NULL_TERM -> raise(KaspError.ConversionError("null", "an RDF term", "null stands for an unbound value"))
@@ -235,8 +324,40 @@ private fun functionNode(fn: Term.Fn): Node = Term.iriOf(fn).map(NodeFactory::cr
         fn.name == TRIPLE_TERM && fn.args.size == 3 -> fn.args.let { (s, p, o) ->
             NodeFactory.createTripleTerm(resource(s, "subject"), iriNode(p, "property"), o.toNode())
         }
+        fn.name == LANG_STRING && fn.args.size in 2..3 && fn.args.all { it is Term.Str } -> langNode(fn)
+        fn.name == TYPED_LITERAL && fn.args.size == 2 && (fn.args[0] is Term.Str || fn.args[0] is Term.Num) ->
+            Term.iriOf(fn.args[1]).map { datatype -> typedNode(fn, lexical(fn.args[0]), datatype) }
+                .getOrElse { NodeFactory.createLiteralString(fn.toString()) }
         else -> NodeFactory.createLiteralString(fn.toString())
     }
+}
+
+private fun lexical(term: Term): String = when (term) {
+    is Term.Str -> term.value
+    else -> term.toString()
+}
+
+context(_: Raise<KaspError>)
+private fun langNode(fn: Term.Fn): Node {
+    val (text, tag) = fn.args.take(2).map { (it as Term.Str).value }
+    ensure(LANGUAGE_TAG.matches(tag)) { KaspError.ConversionError(fn.toString(), "an RDF literal", "\"$tag\" is not a language tag") }
+    return when (val direction = (fn.args.getOrNull(2) as? Term.Str)?.value) {
+        null -> NodeFactory.createLiteralLang(text, tag)
+        else -> {
+            ensure(TextDirection.isValid(direction)) {
+                KaspError.ConversionError(fn.toString(), "an RDF literal", "the base direction must be \"ltr\" or \"rtl\"")
+            }
+            NodeFactory.createLiteralDirLang(text, tag, direction)
+        }
+    }
+}
+
+context(_: Raise<KaspError>)
+private fun typedNode(fn: Term.Fn, lexical: String, datatype: String): Node {
+    ensure(datatype !in LANG_DATATYPES) {
+        KaspError.ConversionError(fn.toString(), "an RDF literal", "a language-tagged string is lang(\"text\", \"tag\")")
+    }
+    return NodeFactory.createLiteralDT(lexical, TypeMapper.getInstance().getSafeTypeByName(datatype))
 }
 
 context(_: Raise<KaspError>)
@@ -279,6 +400,28 @@ private fun literalTerm(node: Node): Term {
     }
 }
 
+/** The term for a literal under [LiteralMapping.Exact]: one term per RDF term. */
+private fun exactLiteralTerm(node: Node): Term {
+    val lexical = node.literalLexicalForm
+    val datatype = node.literalDatatypeURI
+    return when {
+        node.literalLanguage.isNotEmpty() -> Term.Fn(
+            LANG_STRING,
+            listOfNotNull(Term.Str(lexical), Term.Str(node.literalLanguage), node.literalBaseDirection?.let { Term.Str(it.direction()) }),
+        )
+        datatype == XSDDatatype.XSDstring.uri ->
+            if (Term.isSymbol(lexical) && lexical !in NON_STRING_SYMBOLS) Term.Sym(lexical) else Term.Str(lexical)
+        datatype == XSDDatatype.XSDinteger.uri && CANONICAL_INTEGER.matches(lexical) ->
+            lexical.toLongOrNull()?.let(Term::Num) ?: typedTerm(lexical, datatype)
+        datatype == XSDDatatype.XSDboolean.uri && lexical == "true" -> Term.TRUE
+        datatype == XSDDatatype.XSDboolean.uri && lexical == "false" -> Term.FALSE
+        else -> typedTerm(lexical, datatype)
+    }
+}
+
+private fun typedTerm(lexical: String, datatype: String): Term =
+    Term.Fn(TYPED_LITERAL, listOf(Term.Str(lexical), Term.iri(datatype)))
+
 private fun exactLong(value: BigInteger): Long? = runCatching { value.longValueExact() }.getOrNull()
 
 private fun exactLong(value: BigDecimal): Long? = runCatching { value.longValueExact() }.getOrNull()
@@ -298,19 +441,19 @@ private fun substitution(parameters: Map<String, Any>): QuerySolutionMap = Query
     parameters.forEach { [name, value] -> add(name, model.asRDFNode(parameterNode(name, value))) }
 }
 
-private fun execute(connection: RDFConnection, query: Query, substitution: QuerySolutionMap, predicate: String): List<Atom> {
+private fun execute(connection: RDFConnection, query: Query, substitution: QuerySolutionMap, predicate: String, literals: LiteralMapping): List<Atom> {
     val variables = query.resultVars
     return connection.newQuery().query(query).substitution(substitution).build().use { execution ->
         execution.execSelect().asSequence()
-            .map { row -> Atom(predicate, variables.map { row.get(it)?.asNode().toTerm() }) }
+            .map { row -> Atom(predicate, variables.map { row.get(it)?.asNode().toTerm(literals) }) }
             .toList()
     }
 }
 
 context(_: Raise<KaspError>)
-private fun select(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>): List<Atom> {
+private fun select(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>, literals: LiteralMapping): List<Atom> {
     val substitution = substitution(parameters)
-    return jena { store.connect().use { execute(it, query, substitution, predicate) } }
+    return jena { store.connect().use { execute(it, query, substitution, predicate, literals) } }
 }
 
 /**
@@ -318,12 +461,18 @@ private fun select(store: RdfStore, query: Query, predicate: String, parameters:
  * parameter or a failure to connect is raised as it is.
  */
 context(_: Raise<KaspError>)
-private fun selectNarrowed(store: RdfStore, query: Query, predicate: String, parameters: Map<String, Any>): Either<RuntimeException, List<Atom>> {
+private fun selectNarrowed(
+    store: RdfStore,
+    query: Query,
+    predicate: String,
+    parameters: Map<String, Any>,
+    literals: LiteralMapping,
+): Either<RuntimeException, List<Atom>> {
     val substitution = substitution(parameters)
     return jena {
         store.connect().use { connection ->
             try {
-                Either.Right(execute(connection, query, substitution, predicate))
+                Either.Right(execute(connection, query, substitution, predicate, literals))
             } catch (e: JenaException) {
                 Either.Left(e)
             } catch (e: HttpException) {
