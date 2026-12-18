@@ -87,7 +87,25 @@ private val bodies: Arb<Pair<List<String>, Set<String>>> = arbitrary {
     (positives + extras) to bound
 }
 
-private val statements: Arb<String> = arbitrary {
+/** Joins between columns of different types and with the in-memory relations: where SQL and ASP equality differ. */
+private val joins: Arb<String> = Arb.of(
+    "h(X) :- a(X, Y, _), b(Y, _, _).",
+    "h(X) :- a(X, _, _), c(X, _).",
+    "h(Y) :- b(Y, W, _), c(W, _), W != 0.",
+    "h(Z) :- a(_, Y, Z), d(Y).",
+    "h(Y) :- a(Y, _, _), b(Y, _, _).",
+    "h(X) :- a(X, Y, _), b(_, Y, _).",
+    "h(Z) :- a(_, _, Z), d(Z).",
+    "h(Z) :- a(_, _, Z), b(Z, _, _).",
+    "h(F) :- b(_, _, F), d(F).",
+    "h(X) :- c(X, W), e(W).",
+    "h(X, Y) :- a(X, Y, _), b(Y, X, _).",
+    "h(W) :- c(W, X), a(X, sales, _).",
+)
+
+private val statements: Arb<String> = arbitrary { if (Arb.int(0..2).bind() == 0) joins.bind() else randomStatements.bind() }
+
+private val randomStatements: Arb<String> = arbitrary {
     val (body, bound) = bodies.bind()
     val head = bound.shuffled(kotlin.random.Random(Arb.int(0..1000).bind())).take(Arb.int(0..2).bind())
     when (Arb.int(0..19).bind()) {
