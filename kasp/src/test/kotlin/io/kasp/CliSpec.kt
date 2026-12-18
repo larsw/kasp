@@ -91,6 +91,21 @@ internal class CliSpec : FunSpec({
             setOf("p(1).", "p(2).", "q(1).", "q(2).")
     }
 
+    test("--ground-threads grounds on other threads than -t; output and answer sets stay the same") {
+        val program = "node(1..300). edge(X,Y) :- node(X), node(Y), X < Y, (X*7919 + Y*104729) \\ 300 < 2.\n" +
+            "{ in(X) } :- node(X). :- edge(X,Y), in(X), in(Y). #show in/1."
+        parseArguments(emptyList()).shouldBeRight().groundingThreads shouldBe 0
+        parseArguments(listOf("--ground-threads", "4")).shouldBeRight().groundingThreads shouldBe 4
+        parseArguments(listOf("--ground-threads=2", "-t", "3")).shouldBeRight().let { it.groundingThreads to it.threads } shouldBe (2 to 3)
+        parseArguments(listOf("--ground-threads", "0")).shouldBeLeft() shouldBe "--ground-threads expects a positive number"
+        kasp("--ground", "--ground-threads", "4", stdin = program).out shouldBe kasp("--ground", stdin = program).out
+        kasp("-n", "20", "--ground-threads", "4", stdin = program).let { r ->
+            r.out shouldBe kasp("-n", "20", stdin = program).out
+            r.out shouldContain "Models: 20"
+        }
+        kasp("--help").out shouldContain "--ground-threads"
+    }
+
     test("errors, unreadable files and usage") {
         kasp(stdin = "p(X) :-").let {
             it.status shouldBe 1

@@ -5,6 +5,7 @@ import arrow.core.raise.Raise
 import arrow.core.raise.either
 import arrow.core.raise.ensureNotNull
 import io.kasp.ground.CoreRewriter
+import io.kasp.ground.GroundParallelism
 import io.kasp.ground.GroundProgram
 import io.kasp.ground.Grounder.Companion.ground
 import io.kasp.mapping.EntityKey
@@ -82,14 +83,50 @@ public data class SolveOptions(
      *
      * Every engine has its own copy of the SAT problem and its own learnt clauses, so memory
      * grows with the number of threads, and the speed-up is at most the number of threads
-     * (a portfolio can be luckier than that, or gain nothing). Grounding always runs on the calling
-     * thread, and so does [Optimization.IMPROVING]. See [AnswerSets] for when the threads end.
+     * (a portfolio can be luckier than that, or gain nothing). [Optimization.IMPROVING] always
+     * searches on the calling thread. See [AnswerSets] for when the threads end.
+     *
+     * Grounding uses as many threads, unless [groundingThreads] says otherwise.
      */
     val threads: Int = 1,
+    /**
+     * Grounding threads; 0 (the default) means as many as [threads]. With more than one, rules
+     * with large joins that yield few instances are grounded in parallel. The ground program is
+     * the same for every number of grounding threads, byte for byte, so with `threads = 1` the
+     * answer sets come in the same order as with one grounding thread. Grounding happens during
+     * the call to `solve`, and its threads have ended when `solve` returns or raises an error.
+     */
+    val groundingThreads: Int = 0,
 ) {
     init {
         require(threads >= 1) { "threads must be at least 1, but is $threads" }
+        require(groundingThreads >= 0) { "groundingThreads must not be negative, but is $groundingThreads" }
     }
+
+    /** The 0.3.0 constructor, for code compiled against it. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        models: Int = 0,
+        optimization: Optimization = Optimization.OPTIMAL,
+        constants: Map<String, Term> = emptyMap(),
+        monitor: SolveMonitor? = null,
+        optimizationStrategy: OptimizationStrategy = OptimizationStrategy.CORE_GUIDED,
+        threads: Int = 1,
+    ) : this(models, optimization, constants, monitor, optimizationStrategy, threads, 0)
+
+    /** The 0.3.0 `copy`, for code compiled against it; keeps [groundingThreads]. */
+    @Deprecated("Kept for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        models: Int = this.models,
+        optimization: Optimization = this.optimization,
+        constants: Map<String, Term> = this.constants,
+        monitor: SolveMonitor? = this.monitor,
+        optimizationStrategy: OptimizationStrategy = this.optimizationStrategy,
+        threads: Int = this.threads,
+    ): SolveOptions = SolveOptions(models, optimization, constants, monitor, optimizationStrategy, threads, groundingThreads)
+
+    /** The threads that grounding uses. */
+    internal val groundingThreadCount: Int get() = if (groundingThreads == 0) threads else groundingThreads
 }
 
 /**
@@ -249,8 +286,13 @@ public object Kasp {
 
     /** The ground program of a parsed program (after simplification), rendered in ASP syntax. */
     context(_: Raise<KaspError>)
-    public fun ground(program: Program): String = ground(CoreRewriter.rewrite(program), emptyList()).toString()
+    public fun ground(program: Program): String = groundText(program, GroundParallelism())
 }
+
+/** The ground program as text; the same for every [parallelism]. */
+context(_: Raise<KaspError>)
+internal fun groundText(program: Program, parallelism: GroundParallelism): String =
+    ground(CoreRewriter.rewrite(program), emptyList(), parallelism).toString()
 
 context(_: Raise<KaspError>)
 internal fun solvePipeline(
@@ -259,11 +301,12 @@ internal fun solvePipeline(
     options: SolveOptions,
     context: ObjectContext,
     tuning: SatTuning = SatTuning.DEFAULT,
+    parallelism: GroundParallelism = GroundParallelism(options.groundingThreadCount),
 ): AnswerSets {
     val counters = SolverCounters()
     options.monitor?.attach(counters)
     val groundStart = System.nanoTime()
-    val gp = ground(CoreRewriter.rewrite(program), facts)
+    val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
     counters.groundNanos = System.nanoTime() - groundStart
     counters.groundAtoms = gp.size.toLong()
     counters.groundRules = gp.rules.size.toLong()

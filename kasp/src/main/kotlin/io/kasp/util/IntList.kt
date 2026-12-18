@@ -28,6 +28,9 @@ internal class IntList(capacity: Int = 4) {
 
     fun isEmpty(): Boolean = size == 0
 
+    /** The backing array: the elements are the first [size]. Elements added later may go to another array. */
+    fun array(): IntArray = data
+
     fun toIntArray(): IntArray = data.copyOf(size)
 
     fun toList(): List<Int> = List(size) { data[it] }

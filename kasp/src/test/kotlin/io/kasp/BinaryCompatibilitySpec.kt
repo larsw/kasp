@@ -32,6 +32,23 @@ internal class BinaryCompatibilitySpec : FunSpec({
         has(parser, "parseProgram\$default", *text, Int::class.java, Any::class.java) shouldBe true
     }
 
+    test("SolveOptions keeps its 0.3.0 constructors and copy, which ground on as many threads as they solve on") {
+        val options = SolveOptions::class.java
+        val fields = arrayOf(Int::class.java, Optimization::class.java, Map::class.java, SolveMonitor::class.java, OptimizationStrategy::class.java, Int::class.java)
+        val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
+        val constructed = options.getConstructor(*fields)
+            .newInstance(0, Optimization.OPTIMAL, emptyMap<String, Any>(), null, OptimizationStrategy.CORE_GUIDED, 4)
+        constructed shouldBe SolveOptions(threads = 4)
+        // Only threads given: the mask has every other bit set.
+        options.getConstructor(*fields, Int::class.java, marker)
+            .newInstance(0, null, null, null, null, 4, 0b011111, null) shouldBe SolveOptions(threads = 4)
+        val copied = options.getMethod("copy", *fields)
+            .invoke(SolveOptions(groundingThreads = 2), 1, Optimization.IGNORE, emptyMap<String, Any>(), null, OptimizationStrategy.BRANCH_AND_BOUND, 3)
+        copied shouldBe SolveOptions(1, Optimization.IGNORE, emptyMap(), null, OptimizationStrategy.BRANCH_AND_BOUND, 3, groundingThreads = 2)
+        options.getMethod("copy\$default", options, *fields, Int::class.java, Any::class.java)
+            .invoke(null, SolveOptions(models = 5), 0, null, null, null, null, 2, 0b011111, null) shouldBe SolveOptions(models = 5, threads = 2)
+    }
+
     test("the 0.3.0 signatures still parse") {
         val text = "p(n). #const n = 1."
         val viaKasp = kasp { Kasp::class.java.getMethod("parse", Raise::class.java, String::class.java, Map::class.java).invoke(Kasp, this, text, emptyMap<String, Any>()) }

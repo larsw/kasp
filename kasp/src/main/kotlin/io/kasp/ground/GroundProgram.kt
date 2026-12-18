@@ -27,7 +27,30 @@ internal data class GBody(val pos: List<Int>, val neg: List<Int>, val aggs: List
  * Ground rule. For [HeadKind.DISJUNCTIVE] the head is a disjunction (a single atom for normal
  * rules), for [HeadKind.CHOICE] it is a single freely-choosable atom, for constraints it is empty.
  */
-internal data class GRule(val kind: HeadKind, val head: List<Int>, val body: GBody)
+internal data class GRule(val kind: HeadKind, val head: List<Int>, val body: GBody) {
+    /**
+     * Computed once, where the rule is made, which may be another thread than the one that puts it in
+     * a set. The bits are mixed (murmur3 fmix32): the hash of a list of a few small ids takes few
+     * values, and large programs have many rules with such bodies.
+     */
+    private val hash: Int = run {
+        var h = kind.ordinal
+        for (id in head) h = mix(h * 31 + id)
+        for (id in body.pos) h = mix(h * 31 + id)
+        h = mix(h + 1)
+        for (id in body.neg) h = mix(h * 31 + id)
+        if (body.aggs.isEmpty()) h else mix(h * 31 + body.aggs.hashCode())
+    }
+
+    override fun hashCode(): Int = hash
+
+    private fun mix(value: Int): Int {
+        var h = value
+        h = (h xor (h ushr 16)) * -0x7a143595
+        h = (h xor (h ushr 13)) * -0x3d4d51cb
+        return h xor (h ushr 16)
+    }
+}
 
 internal data class GAggLit(val aggregate: GAggregate, val negated: Boolean)
 
