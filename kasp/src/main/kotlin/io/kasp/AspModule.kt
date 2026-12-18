@@ -241,10 +241,12 @@ public class AspModule(
     }
 
     /**
-     * The most values of a joined column that a semi-join passes to a source; with more, the
-     * source reads without that join.
+     * The most values of a joined column that a semi-join passes to a source (as an SQL `IN`
+     * list or a SPARQL filter); with more, the source reads without that join. Lower it for a
+     * database that limits the length of `IN` lists.
      */
-    internal var joinValuesLimit: Int = 1000
+    @KaspInternalApi
+    public var joinValuesLimit: Int = 1000
 
     /**
      * Objects of [relation] in the first answer set, or [arrow.core.None] if the module has no
