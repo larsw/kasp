@@ -6,6 +6,7 @@ import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
@@ -256,32 +257,37 @@ internal class OracleSpec : FunSpec({
     }
 
     test("random programs with conditional choice elements and recursive aggregates agree with the oracle (review of #24)") {
-        // Missing answer sets that come back when each condition is moved into a body of its own
-        // ({p : c} :- B. as {p} :- B, c.) are issue #25 (an element whose condition is derived after
-        // the rule was instantiated is lost), not fixed yet: such programs are counted, not failed.
-        // Extra answer sets always fail.
+        // Issue #25, not fixed yet: a choice rule grounded as a plain rule loses an element whose
+        // condition is derived after the rule was instantiated. Answer sets go missing, or come in
+        // extra when a head atom of another component makes the rule be instantiated again later,
+        // with the lost element's atom taken for false. A program whose answer sets are the oracle's
+        // once the conditions of such rules are moved into bodies of their own ({p : c} :- B. as
+        // {p} :- B, c.) is counted, not failed. The conditions of deferred choice rules (the case
+        // of this test) are kept, so they are not moved.
         fun unary(text: String) = text.replace(Regex("\\ba(\\d)"), "a($1)")
         var issue25 = 0
+        var issue25Extra = 0
         var programs = 0
         for ((seed, oneAtom) in listOf(66L to false, 67L to true)) {
             checkAll(fuzz(400, seed), aggregatePrograms(disjunction = true, convex = true, conditionalChoices = true)) { p ->
-                val text = if (oneAtom) unary(p.text) else p.text
-                fun expected(oracle: Set<String>) = if (oneAtom) oracle.mapTo(HashSet(), ::unary) else oracle
-                val oracle = expected(p.oracle())
+                fun text(p: AggProgram) = if (oneAtom) unary(p.text) else p.text
+                val oracle = p.oracle().let { o -> if (oneAtom) o.mapTo(HashSet(), ::unary) else o }
                 programs++
-                val found = answers(text)
-                withClue(text) {
-                    if (found != oracle && oracle.containsAll(found)) {
-                        val rewritten = p.withoutConditions().text
-                        withClue(rewritten) { answers(if (oneAtom) unary(rewritten) else rewritten) shouldBe oracle }
+                val found = answers(text(p))
+                withClue(text(p)) {
+                    if (found != oracle) {
+                        val rewritten = text(p.withoutPlainConditions(oneAtom))
+                        withClue(rewritten) {
+                            rewritten shouldNotBe text(p)
+                            answers(rewritten) shouldBe oracle
+                        }
                         issue25++
-                    } else {
-                        found shouldBe oracle
+                        if (!oracle.containsAll(found)) issue25Extra++
                     }
                 }
             }
         }
-        println("conditional choice elements: $programs programs, $issue25 with answer sets missing as in issue #25")
+        println("conditional choice elements: $programs programs, $issue25 with other answer sets as in issue #25 ($issue25Extra with extra ones)")
     }
 
     // Issue #25, not fixed yet.
@@ -816,8 +822,29 @@ private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
 
     override fun toString(): String = text
 
-    /** The program with every choice element's condition moved into the body of a rule of its own. */
-    fun withoutConditions(): AggProgram = AggProgram(atoms, rules.flatMap { it.withoutConditions() })
+    /**
+     * The program with the conditions of the choice elements that kasp grounds as plain rules moved
+     * into the body of a rule of their own: those of a choice rule that has no aggregate over the
+     * component of one of its head atoms ([oneAtom]: all atoms are of one predicate, so in one
+     * component). Issue #25 loses an element of such a rule whose condition is derived after the
+     * rule was instantiated; a choice rule with such an aggregate is deferred and keeps them.
+     */
+    fun withoutPlainConditions(oneAtom: Boolean): AggProgram {
+        // Atom a depends on atom b if a rule with a in its head has b anywhere in its body or conditions, as for predicates.
+        val reach = Array(atoms) { BooleanArray(atoms) }
+        for (r in rules) {
+            val used = r.body.map { it.atom } + r.aggregate?.elements.orEmpty().flatMap { e -> e.condition.map { it.atom } } +
+                r.conditions.flatten().map { it.atom }
+            for (h in r.head) for (b in used) reach[h][b] = true
+        }
+        for (k in 0 until atoms) for (i in 0 until atoms) for (j in 0 until atoms) if (reach[i][k] && reach[k][j]) reach[i][j] = true
+        fun sameComponent(a: Int, b: Int) = oneAtom || a == b || reach[a][b] && reach[b][a]
+        fun deferredForEveryHead(r: AggRule): Boolean {
+            val aggregateAtoms = r.aggregate?.elements.orEmpty().flatMap { e -> e.condition.map { it.atom } }
+            return r.head.all { h -> aggregateAtoms.any { sameComponent(h, it) } }
+        }
+        return AggProgram(atoms, rules.flatMap { if (deferredForEveryHead(it)) listOf(it) else it.withoutConditions() })
+    }
 
     fun oracle(): Set<String> {
         val program = PropFormula.And(rules.map { it.formula() })
