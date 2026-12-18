@@ -1,0 +1,440 @@
+package io.kasp
+
+import arrow.core.raise.either
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.property.Arb
+import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.checkAll
+import kotlin.random.Random
+
+/**
+ * Aggregates compared with a global variable (issue #26). A variable of the guard that also occurs
+ * in the elements is global there: each of its values has the elements of its own, and it is
+ * bound by another literal (gringo calls the rule unsafe otherwise). kasp took `X = #count{...}`
+ * for an assignment of X whatever the elements, grounded them with X free and so gave each value
+ * of X the elements of all of them.
+ */
+internal class AggregateGlobalsSpec : FunSpec({
+
+    /** The answer sets with their atoms sorted by name, as [GlobalsProgram.oracle] gives them. */
+    fun sortedAnswers(text: String): Set<String> = answers(text).mapTo(HashSet(), ::sortAtoms)
+
+    test("an aggregate compared with a global variable has the elements of that variable's value only (issue #26)") {
+        // Expected answer sets: clingo 5.6.2's (answer sets separated by |).
+        val programs = mapOf(
+            // As reported: = with the guard on either side, and the recursive #sum.
+            "p(X) :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            "p(X) :- dom(X), #count{a : q(X); b : q(X)} = X. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            "q(X) :- dom(X), r, #sum{Y:q(Y); 1,k:q(X)} = X. dom(1..2). q(1). {r}." to "dom(1) dom(2) q(1)|dom(1) dom(2) q(1) r",
+            // Negated, and other comparisons.
+            "p(X) :- dom(X), not X = #count{a : q(X); b : q(X)}. q(1). dom(1..2)." to "dom(1) dom(2) p(1) p(2) q(1)",
+            "p(X) :- dom(X), not #count{a : q(X); b : q(X)} = X. q(1). dom(1..2)." to "dom(1) dom(2) p(1) p(2) q(1)",
+            "s(X) :- dom(X), not #count{a : q(X); b : q(X)} != X. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            "p(X) :- dom(X), X != #count{a : q(X); b : q(X)}. q(1). dom(1..3)." to "dom(1) dom(2) dom(3) p(1) p(2) p(3) q(1)",
+            "p(X) :- dom(X), X < #count{a : q(X); b : q(X); c : q(Y), Y < X}. q(1). dom(1..3)." to "dom(1) dom(2) dom(3) p(1) q(1)",
+            "p(X) :- dom(X), #count{a : q(X); b : q(X); c : q(Y), Y < X} >= X. q(1). q(2). dom(1..3)." to
+                "dom(1) dom(2) dom(3) p(1) p(2) q(1) q(2)",
+            // The variable in the lower or the upper bound of a range, or in both.
+            "p(X) :- dom(X), X-1 <= #count{a : q(X); b : q(X); Y : q(Y), Y < X} <= X. q(1). q(2). dom(1..3)." to
+                "dom(1) dom(2) dom(3) p(3) q(1) q(2)",
+            "p(X) :- dom(X), 0 <= #count{a : q(X); b : q(X); Y : q(Y), Y < X} <= X-1. q(1). q(2). dom(1..3)." to
+                "dom(1) dom(2) dom(3) p(3) q(1) q(2)",
+            "p(X) :- dom(X), X = #count{a : q(X); b : q(X)} = X. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            "p(X) :- dom(X), 1 = #count{a : q(X); b : q(X)} = X. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            // #sum, #min and #max, the variable in a tuple too.
+            "p(X) :- dom(X), X = #sum{X : q(X); 1,a : q(X)}. q(1). q(2). dom(1..3)." to "dom(1) dom(2) dom(3) q(1) q(2)",
+            "p(X) :- dom(X), X = #sum{X : q(X); -1,a : q(X); 2,b : q(X)}. q(1). q(2). dom(1..3)." to "dom(1) dom(2) dom(3) q(1) q(2)",
+            "p(X) :- dom(X), X = #min{Y : q(Y), Y >= X; 9 : q(X)}. q(1). q(3). dom(1..3)." to "dom(1) dom(2) dom(3) p(1) p(3) q(1) q(3)",
+            "p(X) :- dom(X), X = #max{Y : q(Y), Y <= X; 0 : q(X)}. q(1). q(3). dom(1..3)." to "dom(1) dom(2) dom(3) p(1) p(3) q(1) q(3)",
+            "p(X) :- dom(X), #max{Y : q(Y), Y < X} = X - 1. q(1). q(2). dom(1..3)." to "dom(1) dom(2) dom(3) p(2) p(3) q(1) q(2)",
+            // Choice rules, constraints, a disjunctive head.
+            "{p(X)} :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). q(2). dom(1..2)." to "dom(1) dom(2) p(2) q(1) q(2)|dom(1) dom(2) q(1) q(2)",
+            "{p(X) : dom(X)} :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). q(2). dom(1..2)." to
+                "dom(1) dom(2) p(2) q(1) q(2)|dom(1) dom(2) q(1) q(2)",
+            ":- dom(X), X = #count{a : q(X); b : q(X)}. {q(1)}. {q(2)}. dom(1..2)." to "dom(1) dom(2)|dom(1) dom(2) q(1)",
+            ":- dom(X), #count{a : q(X); b : q(X)} != X, X < 2. {q(1)}. {q(2)}. dom(1..2)." to "",
+            "p | t :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). dom(1..2)." to "dom(1) dom(2) q(1)",
+            "{q(X)} :- dom(X). p(X) :- dom(X), X = #count{a : q(X); b : q(X); c: q(Y), Y > X}. dom(1..3)." to
+                "dom(1) dom(2) dom(3)|dom(1) dom(2) dom(3) p(1) p(2) q(2)|dom(1) dom(2) dom(3) p(1) q(2) q(3)|" +
+                "dom(1) dom(2) dom(3) p(1) q(3)|dom(1) dom(2) dom(3) p(2) q(1) q(2)|dom(1) dom(2) dom(3) q(1)|" +
+                "dom(1) dom(2) dom(3) q(1) q(2) q(3)|dom(1) dom(2) dom(3) q(1) q(3)",
+            // Bound by an atom that is not a fact, by negative conditions, two aggregates, and an assignment beside.
+            "p(X) :- q(X), X = #count{a : q(X); b : r(X)}. q(1). q(2). {r(1)}. {r(2)}." to
+                "p(1) p(2) q(1) q(2) r(2)|p(1) q(1) q(2)|p(2) q(1) q(2) r(1) r(2)|q(1) q(2) r(1)",
+            "p(X) :- dom(X), X = #count{a : not q(X); b : not q(X)}. q(1). dom(0..2)." to "dom(0) dom(1) dom(2) p(2) q(1)",
+            "p(X) :- dom(X), X = #count{a : q(X); b : r(X)}, X = #count{c : r(X); d : q(X)}. q(1). r(1). dom(1..2)." to
+                "dom(1) dom(2) q(1) r(1)",
+            "p(X,N) :- dom(X), N = #count{a : q(X); b : q(X)}. q(1). dom(1..2)." to "dom(1) dom(2) p(1,2) p(2,0) q(1)",
+            // Recursive: the aggregate is over the rule's own head.
+            "q(X) :- dom(X), X = #count{a : q(X); b : q(Y), Y < X}. dom(1..3). q(1)." to "dom(1) dom(2) dom(3) q(1)",
+            "q(X) :- dom(X), #count{a : q(X); b : q(Y), Y < X} >= 1. dom(1..3). q(1)." to "dom(1) dom(2) dom(3) q(1) q(2) q(3)",
+            "q(X) :- dom(X), X = #count{Y : q(Y), Y < X; b : q(X)}. dom(1..4). q(1)." to "dom(1) dom(2) dom(3) dom(4) q(1)",
+            "q(X) :- dom(X), #sum{1,Y : q(Y), Y < X} = X - 1. dom(1..4). q(1)." to "dom(1) dom(2) dom(3) dom(4) q(1) q(2) q(3) q(4)",
+            "q(X) :- dom(X), r, #sum{Y:q(Y); 1,k:q(X)} >= X. dom(1..2). q(1). {r}." to "dom(1) dom(2) q(1)|dom(1) dom(2) q(1) r",
+            "q(X) :- dom(X), r, #sum{Y:q(Y); 1,k:q(X)} <= X. dom(1..2). q(1). {r}." to "dom(1) dom(2) q(1)",
+            "q(X) :- dom(X), r, X <= #sum{Y:q(Y); 1,k:q(X)} <= X+1. dom(1..2). q(1). {r}." to "dom(1) dom(2) q(1)|dom(1) dom(2) q(1) r",
+            "q(X) :- q(Y), X = Y+1, X < 4, #count{a : q(X); b: q(Y)} = 1. q(1)." to "",
+            "a(X) :- dom(X), #count{a : b(X); b : b(X)} = X. b(X) :- dom(X), not a(X). dom(1..2)." to "",
+        )
+        for ((text, expected) in programs) withClue(text) {
+            val sets = if (expected.isEmpty()) emptySet() else expected.split('|').toSet()
+            sortedAnswers(text) shouldBe sets
+        }
+    }
+
+    test("a variable of an aggregate's comparison that occurs in its elements and nothing else binds is unsafe, as with gringo") {
+        for (text in listOf(
+            "p(X) :- X = #count{a : q(X); b : q(X)}. q(1).",
+            "p(X) :- #count{X : q(X)} = X. q(1).",
+            "p(X) :- X = #sum{1,Y : q(Y), Y < X}. q(1).",
+        )) withClue(text) {
+            ("X" in either { Kasp.solve(text).toList() }.leftOrNull().shouldBeInstanceOf<KaspError.UnsafeRule>().variables) shouldBe true
+        }
+        // Not in the elements: the aggregate assigns it.
+        sortedAnswers("p(X) :- X = #count{a : q(Y); b : q(Y)}. q(1).") shouldBe setOf("p(2) q(1)")
+    }
+
+    test("random programs with aggregates compared with a global variable agree with the oracle (issue #26)") {
+        var programs = 0
+        var rejected = 0
+        var issue25 = 0
+        for (seed in listOf(261L, 262L, 263L)) {
+            checkAll(fuzz(400, seed), globalsPrograms()) { p ->
+                programs++
+                val oracle = p.oracle()
+                withClue(p.text) {
+                    either { Kasp.solve(p.text).map { sortAtoms(it.toString()) }.toSet() }.fold(
+                        { e ->
+                            // Recursion through a non-convex aggregate (a negative #sum weight, or !=).
+                            rejected++
+                            e.shouldBeInstanceOf<KaspError.GroundingError>().detail shouldContain "is not supported (it is not"
+                        },
+                        { found ->
+                            if (found != oracle) {
+                                // Issue #25, not fixed yet: a choice element whose condition is derived
+                                // after its rule was instantiated is lost. Counted, not failed, if the
+                                // program without element conditions has the oracle's answer sets.
+                                val rewritten = p.withoutConditions().text
+                                withClue(rewritten) {
+                                    rewritten shouldNotBe p.text
+                                    sortedAnswers(rewritten) shouldBe oracle
+                                }
+                                issue25++
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        println("aggregates compared with a global variable: $programs programs, $rejected rejected (not convex), $issue25 as in issue #25")
+        rejected shouldBeGreaterThan 0
+        (rejected < programs / 4) shouldBe true
+    }
+})
+
+/** The atoms of an answer set sorted by name. */
+private fun sortAtoms(answerSet: String): String = answerSet.split(' ').filter { it.isNotEmpty() }.sorted().joinToString(" ")
+
+// ---------------------------------------------------------------------------------------------
+// Programs with one global variable X, over dom(1..k), whose aggregates are compared with X (or
+// X+1, X-1, a number) and mention X in their elements, with a local variable Y in some. The oracle
+// grounds them by hand, X and Y over the domain, and applies Ferraris' semantics as OracleSpec's.
+// ---------------------------------------------------------------------------------------------
+
+private sealed interface GTerm {
+    /** The value for X = [x] and Y = [y]: an Int or a String. */
+    fun value(x: Int, y: Int): Any
+
+    data object X : GTerm {
+        override fun value(x: Int, y: Int): Any = x
+        override fun toString(): String = "X"
+    }
+
+    data object Y : GTerm {
+        override fun value(x: Int, y: Int): Any = y
+        override fun toString(): String = "Y"
+    }
+
+    /** `X+offset`. */
+    data class Shifted(val offset: Int) : GTerm {
+        override fun value(x: Int, y: Int): Any = x + offset
+        override fun toString(): String = if (offset < 0) "X$offset" else "X+$offset"
+    }
+
+    data class Num(val n: Int) : GTerm {
+        override fun value(x: Int, y: Int): Any = n
+        override fun toString(): String = "$n"
+    }
+
+    data class Sym(val name: String) : GTerm {
+        override fun value(x: Int, y: Int): Any = name
+        override fun toString(): String = name
+    }
+}
+
+/** `pred(arg)`, or the propositional atom `pred` if [arg] is null. `dom` holds for the whole domain. */
+private data class GAtom(val pred: String, val arg: GTerm?) {
+    fun name(x: Int, y: Int): String = if (arg == null) pred else "$pred(${arg.value(x, y)})"
+    override fun toString(): String = if (arg == null) pred else "$pred($arg)"
+}
+
+private data class GLit(val atom: GAtom, val positive: Boolean) {
+    override fun toString(): String = if (positive) "$atom" else "not $atom"
+}
+
+private data class GCmp(val left: GTerm, val op: String, val right: GTerm) {
+    fun holds(x: Int, y: Int): Boolean = compare(left.value(x, y) as Int, op, right.value(x, y) as Int)
+    override fun toString(): String = "$left $op $right"
+}
+
+private data class GElem(val terms: List<GTerm>, val condition: List<GLit>, val comparisons: List<GCmp>) {
+    val usesY: Boolean = terms.any { it == GTerm.Y } || condition.any { it.atom.arg == GTerm.Y }
+    override fun toString(): String =
+        terms.joinToString(",") + if (condition.isEmpty() && comparisons.isEmpty()) "" else " : " + (condition + comparisons).joinToString(", ")
+}
+
+/** A guard `term op` before the aggregate ([lower]) or `op term` after it. */
+private data class GGuard(val op: String, val term: GTerm)
+
+private data class GAgg(val function: String, val elements: List<GElem>, val lower: GGuard?, val upper: GGuard?, val negated: Boolean) {
+    override fun toString(): String =
+        (if (negated) "not " else "") + (lower?.let { "${it.term} ${it.op} " } ?: "") + "$function{ " + elements.joinToString("; ") + " }" +
+            (upper?.let { " ${it.op} ${it.term}" } ?: "")
+}
+
+private data class GRule(
+    val kind: Kind,
+    val head: List<GAtom>,
+    val body: List<GLit>,
+    val aggregates: List<GAgg>,
+    /** The condition of each choice element (parallel to [head]), possibly empty. */
+    val conditions: List<List<GLit>> = emptyList(),
+) {
+    private fun condition(i: Int) = conditions.getOrElse(i) { emptyList() }
+
+    /** `{p : c} :- B.` as `{p} :- B, c.`, one rule per element. */
+    fun withoutConditions(): List<GRule> =
+        if (kind != Kind.CHOICE || conditions.all { it.isEmpty() }) listOf(this)
+        else head.mapIndexed { i, h -> GRule(kind, listOf(h), body + condition(i), aggregates) }
+
+    override fun toString(): String {
+        val b = (body.map { it.toString() } + aggregates.map { it.toString() }).joinToString(", ")
+        val h = when (kind) {
+            Kind.RULE -> head.joinToString(" | ")
+            Kind.CHOICE -> head.indices.joinToString("; ", "{", "}") { i ->
+                "${head[i]}" + if (condition(i).isEmpty()) "" else " : " + condition(i).joinToString(", ")
+            }
+            Kind.CONSTRAINT -> ""
+        }
+        return when {
+            b.isEmpty() -> "$h."
+            h.isEmpty() -> ":- $b."
+            else -> "$h :- $b."
+        }
+    }
+
+    /** Whether X occurs in the rule (then it is ground once per value of X). */
+    val usesX: Boolean = toString().contains('X')
+}
+
+private fun compare(a: Int, op: String, b: Int): Boolean = when (op) {
+    "<" -> a < b
+    "<=" -> a <= b
+    "=" -> a == b
+    "!=" -> a != b
+    ">=" -> a >= b
+    else -> a > b
+}
+
+private fun flip(op: String): String = when (op) {
+    "<" -> ">"
+    "<=" -> ">="
+    ">=" -> "<="
+    ">" -> "<"
+    else -> op
+}
+
+private class GlobalsProgram(val domain: Int, val atoms: List<String>, val rules: List<GRule>) {
+    val text: String = "dom(1..$domain).\n" + rules.joinToString("\n")
+
+    override fun toString(): String = text
+
+    fun withoutConditions(): GlobalsProgram = GlobalsProgram(domain, atoms, rules.flatMap { it.withoutConditions() })
+
+    private val index: Map<String, Int> = atoms.withIndex().associate { it.value to it.index }
+    private val values = 1..domain
+
+    private fun formula(l: GLit, x: Int, y: Int): PropFormula {
+        val atom = if (l.atom.pred == "dom") PropFormula.TRUE else PropFormula.Var(index.getValue(l.atom.name(x, y)))
+        return if (l.positive) atom else PropFormula.not(atom)
+    }
+
+    private fun conjunction(ls: List<GLit>, x: Int, y: Int) = PropFormula.And(ls.map { formula(it, x, y) })
+
+    /** Ferraris' formula of the aggregate for X = [x]: see AggLiteral.formula in OracleSpec. */
+    private fun formula(a: GAgg, x: Int): PropFormula {
+        val ground = a.elements.flatMap { e ->
+            (if (e.usesY) values.toList() else listOf(0)).filter { y -> e.comparisons.all { it.holds(x, y) } }
+                .map { y -> e.terms.map { it.value(x, y) } to conjunction(e.condition, x, y) }
+        }
+        val guards = listOfNotNull(
+            a.lower?.let { flip(it.op) to it.term.value(x, 0) as Int },
+            a.upper?.let { it.op to it.term.value(x, 0) as Int },
+        )
+        fun holds(tuples: Set<List<Any>>): Boolean {
+            val weights by lazy { tuples.map { it.first() as Int } }
+            // #min of nothing is #sup, #max #inf: above and below every number.
+            fun cmp(op: String, bound: Int): Boolean = when (a.function) {
+                "#count" -> compare(tuples.size, op, bound)
+                "#sum" -> compare(weights.sum(), op, bound)
+                "#min" -> if (weights.isEmpty()) op in setOf(">", ">=", "!=") else compare(weights.min(), op, bound)
+                else -> if (weights.isEmpty()) op in setOf("<", "<=", "!=") else compare(weights.max(), op, bound)
+            }
+            return guards.all { (op, bound) -> cmp(op, bound) }
+        }
+        val n = ground.size
+        val parts = (0 until (1 shl n)).mapNotNull { mask ->
+            val inside = (0 until n).filter { mask and (1 shl it) != 0 }
+            if (holds(inside.mapTo(HashSet()) { ground[it].first })) return@mapNotNull null
+            PropFormula.Implies(PropFormula.And(inside.map { ground[it].second }), PropFormula.Or((0 until n).filter { it !in inside }.map { ground[it].second }))
+        }
+        val f = PropFormula.And(parts)
+        return if (a.negated) PropFormula.not(f) else f
+    }
+
+    private fun formula(r: GRule): PropFormula = PropFormula.And(
+        (if (r.usesX) values.toList() else listOf(0)).map { x ->
+            val body = PropFormula.And(r.body.map { formula(it, x, 0) } + r.aggregates.map { formula(it, x) })
+            fun atom(a: GAtom) = PropFormula.Var(index.getValue(a.name(x, 0)))
+            val head = when (r.kind) {
+                Kind.RULE -> PropFormula.Or(r.head.map(::atom))
+                Kind.CHOICE -> PropFormula.And(
+                    r.head.mapIndexed { i, h ->
+                        PropFormula.Implies(
+                            conjunction(r.conditions.getOrElse(i) { emptyList() }, x, 0),
+                            PropFormula.Or(listOf(atom(h), PropFormula.not(atom(h)))),
+                        )
+                    },
+                )
+                Kind.CONSTRAINT -> PropFormula.FALSE
+            }
+            PropFormula.Implies(body, head)
+        },
+    )
+
+    /** The answer sets, each with its atoms (and those of dom) sorted by name. */
+    fun oracle(): Set<String> {
+        val program = PropFormula.And(rules.map(::formula))
+        val dom = values.map { "dom($it)" }
+        val result = HashSet<String>()
+        for (mask in 0 until (1 shl atoms.size)) {
+            val m = atoms.indices.filter { mask and (1 shl it) != 0 }.toSet()
+            if (!program.holds(m)) continue
+            val reduct = program.reduct(m)
+            val elements = m.toList()
+            val minimal = (0 until (1 shl elements.size) - 1).none { subMask ->
+                reduct.holds(elements.filterIndexed { i, _ -> subMask and (1 shl i) != 0 }.toSet())
+            }
+            if (minimal) result += (dom + m.map { atoms[it] }).sorted().joinToString(" ")
+        }
+        return result
+    }
+}
+
+/**
+ * Programs of two to five rules with aggregates (`#count`, `#sum`, `#min`, `#max`, sometimes two
+ * in a body, sometimes negated) compared with X, X+1, X-1 or a number, with `=` most often, on
+ * either side or both; their elements mention X (as a tuple term or in the condition) about half
+ * of the time, and a local Y bound by its condition in some. X is bound by dom(X) or by an atom
+ * that rules derive, so aggregates are often recursive. Some facts and choices make atoms possible.
+ */
+private fun globalsPrograms(): Arb<GlobalsProgram> = arbitrary { rs ->
+    val r: Random = rs.random
+    val domain = if (r.nextInt(100) < 70) 2 else 3
+    val preds = if (domain == 2) listOf("p", "q", "s") else listOf("p", "q")
+    val atoms = preds.flatMap { p -> (1..domain).map { "$p($it)" } } + "r"
+    fun pred() = preds.random(r)
+    fun num() = GTerm.Num(r.nextInt(1, domain + 1))
+    fun groundAtom() = if (r.nextInt(100) < 25) GAtom("r", null) else GAtom(pred(), num())
+    fun atom(hasX: Boolean) = if (hasX && r.nextInt(100) < 60) GAtom(pred(), GTerm.X) else groundAtom()
+    fun lit(hasX: Boolean) = GLit(atom(hasX), r.nextInt(100) < 75)
+    fun op() = listOf("=", "=", "=", "!=", "<", "<=", ">", ">=").random(r)
+
+    fun element(function: String, hasX: Boolean, allowY: Boolean): GElem {
+        val y = allowY && r.nextInt(100) < 40
+        val weight = if (function == "#sum" && r.nextInt(100) < 10) GTerm.Num(-1) else GTerm.Num(r.nextInt(0, 4))
+        val roll = r.nextInt(100)
+        val first = when {
+            hasX && roll < 30 -> GTerm.X
+            y && roll < 55 -> GTerm.Y
+            function == "#count" && roll < 70 -> GTerm.Sym("a")
+            else -> weight
+        }
+        val terms = listOf(first) + if (r.nextInt(100) < 60) listOf(GTerm.Sym("e${r.nextInt(3)}")) else emptyList()
+        val binder = if (y) listOf(GLit(GAtom(if (r.nextInt(100) < 30) "dom" else pred(), GTerm.Y), true)) else emptyList()
+        val others = List(if (binder.isEmpty() || r.nextBoolean()) r.nextInt(1, 3) else 0) {
+            if (y && r.nextInt(100) < 25) GLit(GAtom(pred(), GTerm.Y), r.nextBoolean()) else lit(hasX)
+        }
+        val comparisons = if (y && r.nextInt(100) < 40) {
+            listOf(GCmp(GTerm.Y, listOf("<", "<=", "!=", "=", ">").random(r), if (hasX && r.nextInt(100) < 80) GTerm.X else num()))
+        } else {
+            emptyList()
+        }
+        return GElem(terms, (binder + others).distinct(), comparisons)
+    }
+
+    fun guardTerm(hasX: Boolean): GTerm {
+        val roll = r.nextInt(100)
+        return when {
+            !hasX || roll < 15 -> GTerm.Num(r.nextInt(0, 4))
+            roll < 75 -> GTerm.X
+            else -> GTerm.Shifted(if (r.nextBoolean()) 1 else -1)
+        }
+    }
+
+    fun aggregate(hasX: Boolean): GAgg {
+        val function = listOf("#count", "#count", "#sum", "#sum", "#min", "#max").random(r)
+        var yUsed = false
+        val elements = List(r.nextInt(1, 4)) {
+            element(function, hasX, allowY = !yUsed).also { if (it.usesY) yUsed = true }
+        }
+        val roll = r.nextInt(100)
+        val (lower, upper) = when {
+            roll < 15 -> GGuard(listOf("<", "<=").random(r), guardTerm(hasX)) to GGuard(listOf("<", "<=").random(r), guardTerm(hasX))
+            roll < 55 -> GGuard(op(), guardTerm(hasX)) to null
+            else -> null to GGuard(op(), guardTerm(hasX))
+        }
+        return GAgg(function, elements, lower, upper, negated = r.nextInt(100) < 15)
+    }
+
+    fun rule(): GRule {
+        val hasX = r.nextInt(100) < 90
+        val kind = r.nextInt(100).let { if (it < 60) Kind.RULE else if (it < 80) Kind.CHOICE else Kind.CONSTRAINT }
+        val binder = if (hasX) listOf(GLit(GAtom(if (r.nextInt(100) < 70) "dom" else pred(), GTerm.X), true)) else emptyList()
+        val body = (binder + List(r.nextInt(0, 3)) { lit(hasX) }).distinct()
+        val aggregates = List(if (r.nextInt(100) < 20) 2 else 1) { aggregate(hasX) }
+        val head = when (kind) {
+            Kind.RULE -> List(if (r.nextInt(100) < 15) 2 else 1) { atom(hasX) }.distinct()
+            Kind.CHOICE -> List(r.nextInt(1, 3)) { atom(hasX) }.distinct()
+            Kind.CONSTRAINT -> emptyList()
+        }
+        val conditions = if (kind == Kind.CHOICE) head.map { if (r.nextInt(100) < 30) listOf(lit(hasX)) else emptyList() } else emptyList()
+        return GRule(kind, head, body, aggregates, conditions)
+    }
+
+    /** A fact, a choice of a ground atom, or a choice of p(X) for all X. */
+    fun simple(): GRule = when (r.nextInt(3)) {
+        0 -> GRule(Kind.RULE, listOf(groundAtom()), emptyList(), emptyList())
+        1 -> GRule(Kind.CHOICE, listOf(groundAtom()), emptyList(), emptyList())
+        else -> GRule(Kind.CHOICE, listOf(GAtom(pred(), GTerm.X)), listOf(GLit(GAtom("dom", GTerm.X), true)), emptyList())
+    }
+
+    val rules = List(r.nextInt(1, 4)) { rule() } + List(r.nextInt(0, 4)) { simple() }
+    GlobalsProgram(domain, atoms, rules.shuffled(r))
+}

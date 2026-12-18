@@ -505,7 +505,7 @@ internal class OracleSpec : FunSpec({
     }
 })
 
-private enum class Kind { RULE, CHOICE, CONSTRAINT }
+internal enum class Kind { RULE, CHOICE, CONSTRAINT }
 
 private data class Count(val atoms: List<Int>, val op: String, val bound: Int) {
     fun holds(m: Set<Int>): Boolean {
@@ -695,7 +695,7 @@ private fun programs(
 // formula with no proper subset that satisfies its reduct w.r.t. X.
 // ---------------------------------------------------------------------------------------------
 
-private sealed interface PropFormula {
+internal sealed interface PropFormula {
     data class Var(val atom: Int) : PropFormula
     data class And(val parts: List<PropFormula>) : PropFormula
     data class Or(val parts: List<PropFormula>) : PropFormula
