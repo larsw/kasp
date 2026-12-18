@@ -24,7 +24,7 @@ a(2) :- #count{1:q(1)}=2.
 a(3) :- #count{1:q(1);2:q(2)}=3.
 
 ### edge-aggregate-assigned-variable-in-element-unsafe
-kasp: unsafe variable(s) N in rule: c(N) :- N=#count{N:n(N)}.
+kasp: unsafe variable(s) N in rule: c(N) :- N=#count{N:n(N)}. (a variable is bound by a positive literal, by an equality X = t whose other side is bound (X+c and X-c are solved for X), or by X = #agg{...} if X does not occur in its elements)
 
 ### edge-aggregates
 n(1).
