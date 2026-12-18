@@ -352,6 +352,9 @@ internal class Grounder private constructor(
             for (r in plain) for (i in recursiveDeltas(r)) instantiate(r, i)
             for (r in seminaive) {
                 // A new atom in the condition of a choice element may add an element to any instance.
+                // In full: a chain of n rounds through a condition costs n full instantiations
+                // (quadratic). Instantiating each element as {p} :- B, c semi-naively, which would
+                // also fix issue #25 for the other rules, is left to that issue.
                 if (r.choiceConditionSignatures.any { delta[it]?.isEmpty() == false }) {
                     instantiatePossible(r, -1)
                 } else {
