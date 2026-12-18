@@ -148,6 +148,19 @@ internal class ParallelSpec : FunSpec({
         }
     }
 
+    test("a requested cancellation wins even when propagation alone finds the model (issue #24, seed 7980)") {
+        // Unit clauses and implications assign every variable without a decision.
+        val f = Sat3(3, listOf(listOf(1, 1, 1), listOf(-1, 2, 2), listOf(-2, -3, -3)))
+        val solver = SatSolver(AGGRESSIVE)
+        f.load(solver) shouldBe true
+        solver.cancellation = Cancellation().also { it.request() }
+        solver.solve() shouldBe false
+        solver.cancelled shouldBe true
+        solver.cancellation = null
+        solver.solve() shouldBe true
+        solver.trueVariables(3) shouldBe setOf(1, 2)
+    }
+
     test("a cancellation with a parent is requested when either is") {
         val parent = Cancellation()
         val child = Cancellation(parent)

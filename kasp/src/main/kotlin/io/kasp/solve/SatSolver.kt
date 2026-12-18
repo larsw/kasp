@@ -1023,10 +1023,12 @@ internal class SatSolver(
                 }
             }
             if (next < 0) {
+                // Before the model too: a requested cancellation wins even if propagation alone
+                // assigned every variable, as it does with a theory (checked above).
+                if (cancel != null && cancel.requested) return Status.CANCELLED
                 if (total) return Status.SAT
                 if (local >= maxConflicts || (glucose && glucoseRestart())) return Status.RESTART
                 if (learnts.size - trail.size >= maxLearnts) reduceLearnts()
-                if (cancel != null && cancel.requested) return Status.CANCELLED
                 val v = pickBranchVar()
                 counters.decisions++
                 next = if (preferNegative[v]) negLit(v) else posLit(v)
