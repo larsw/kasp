@@ -341,13 +341,46 @@ kasp {
 - An IRI becomes `iri("http://...")`, so it never collides with a string; `java.net.URI`
   properties of mapped classes use the same form, so RDF data joins with objects. A blank
   node becomes `bnode("label")` and an RDF 1.2 triple term `triple(S, P, O)`.
-- Literals follow the JDBC conventions: integers become numbers (whole `xsd:decimal` values
-  too), booleans `true`/`false`, strings a symbol or a quoted string as in the object mapping
-  (language tags are dropped), and every other literal its lexical form. An unbound
+- By default, literals follow the JDBC conventions: integers become numbers (whole
+  `xsd:decimal` values too), booleans `true`/`false`, strings a symbol or a quoted string as in
+  the object mapping (language tags are dropped), and every other literal its lexical form. An unbound
   `OPTIONAL` variable becomes `null`.
 - `toGraph` writes atoms of arity 3 as triples, or `p(S, O)` and `p(S)` with a given
   `property` as `S property O` and `S property true`. Numbers become `xsd:integer`,
-  `true`/`false` `xsd:boolean`, other values string literals.
+  `true`/`false` `xsd:boolean`, `lang(...)` and `typed(...)` terms (below) the literals they
+  stand for, and other values string literals.
+- `literals = LiteralMapping.Exact` on `fromSparql` or `fromGraph` keeps datatypes and
+  language tags, so that a graph read and written back with `toGraph` is the same graph, and
+  rules can use the language or the datatype. The default, `LiteralMapping.Plain`, is the
+  mapping above.
+
+  | RDF literal                                   | ASP term with `LiteralMapping.Exact`                         |
+  |-----------------------------------------------|--------------------------------------------------------------|
+  | `"chat"@fr`, `"قط"@ar--rtl`                   | `lang("chat", "fr")`, `lang("قط", "ar", "rtl")`              |
+  | `"chat"`, `"le chat"`, `"42"` (`xsd:string`)  | `chat`, `"le chat"`, `"42"` (a symbol only if it is one, and never `true`, `false` or `null`) |
+  | `42` (canonical `xsd:integer` in a `Long`)    | `42`                                                         |
+  | `true`, `false` (`xsd:boolean`)               | `true`, `false`                                              |
+  | anything else, e.g. `"2.5"^^xsd:decimal`, `"007"^^xsd:integer`, `"5"^^xsd:int` | `typed("2.5", iri("http://www.w3.org/2001/XMLSchema#decimal"))`, ... |
+
+  Two literals give the same term exactly when they are the same RDF term. `toGraph` writes
+  `lang` and `typed` terms whichever mapping read them, and `typed` also takes a number,
+  so rules can build literals:
+
+  ```kotlin
+  val module = aspModule {
+      fromGraph(store, literals = LiteralMapping.Exact)
+      +"""
+          french(S, T) :- triple(S, iri("http://www.w3.org/2000/01/rdf-schema#label"), lang(T, "fr")).
+          born(S, D)   :- triple(S, iri("http://example.org/born"), typed(D, iri("http://www.w3.org/2001/XMLSchema#date"))).
+          legs(S, typed(N, iri("http://www.w3.org/2001/XMLSchema#int"))) :- animal(S, N).
+      """
+  }
+  ```
+
+  `lang` and `typed` constants that rules require are pushed down as `sameTerm` filters.
+  Before 0.4.0, `toGraph` wrote a term such as `lang("chat", "fr")` as the string literal
+  `"lang(\"chat\",\"fr\")"`; it now writes `"chat"@fr`. Terms named `lang` or `typed` that do
+  not have these shapes are still written as strings.
 - When the relation is hidden from answer sets, `fromSparql` and `fromGraph` read only the
   solutions the rules can use, as database sources do: `triple(S, iri("...knows"), O)` under
   `#show reaches/2.` adds `FILTER(sameTerm(?p, <...knows>))` to the query.
