@@ -232,6 +232,15 @@ internal class Grounder private constructor(
      * certain. Without that, a value assigned to the variable could make a head atom possible that
      * adds an element, which adds a value, and so on without end
      * (`{ r(X) } :- X = #count{ A : r(A) }, #min{ 0 : r(0); 5 } = X.`).
+     *
+     * Such a rule is also probed and emitted with this set, once the component is complete: its
+     * instances must not make an atom possible that the instances above did not, or the ground
+     * dependency graph misses the edges of the rules that mention it, and an aggregate that is
+     * recursive through it is not encoded. (Emitted without pruning,
+     * `r(X) :- X = #sum{ A : r(A) }, #min{ 3 : not r(0) } <= X.` gave `r(0) :- #min{3:not r(0)}<=0.`,
+     * whose aggregate cannot hold, after the probes, and with it an unfounded r(0) in another rule.)
+     * The elements at the end are those found last, with at least as many of them certain, so an
+     * instance dropped above is dropped here too.
      */
     private var prunesDeferred = false
 
@@ -402,25 +411,51 @@ internal class Grounder private constructor(
             previous = now
         }
         delta = emptyMap()
+        fun emitAll(rs: List<RuleInfo>) {
+            for (r in rs) pruning(r in assigning) { instantiate(r, -1) }
+        }
         if (!probes) {
-            for (r in deferred) instantiate(r, -1)
+            emitAll(deferred)
+            assertNothingNew(component, previous)
             return
         }
         val (probed, unprobed) = deferred.partition { it.positiveRecursiveAggregates.isNotEmpty() }
-        for (r in unprobed) instantiate(r, -1)
+        emitAll(unprobed)
         val edges = HashMap<Int, IntList>()
         for (r in componentRules.orEmpty()) addDependencies(edges, r.head, r.body)
         componentRules = null
         dependencies = edges
         probing = true
         try {
-            for (r in probed) instantiate(r, -1)
+            emitAll(probed)
         } finally {
             probing = false
         }
         groundComponents += stronglyConnected(edges)
         dependencies = null
-        for (r in probed) instantiate(r, -1)
+        emitAll(probed)
+        assertNothingNew(component, previous)
+    }
+
+    /** Runs [block] with [prunesDeferred] set to [on]. */
+    private inline fun pruning(on: Boolean, block: () -> Unit) {
+        prunesDeferred = on
+        try {
+            block()
+        } finally {
+            prunesDeferred = false
+        }
+    }
+
+    /**
+     * Checks (with assertions on, as in the tests) that the rules emitted once the component was
+     * complete made no atom of it possible that it did not have at the end of [groundComponent]'s
+     * fixpoint, whose [sizes] they were: the ground dependency graph has the edges of those atoms only.
+     */
+    private fun assertNothingNew(component: Set<Signature>, sizes: Map<Signature, Int>) {
+        assert(component.all { (relations[it]?.size ?: 0) == (sizes[it] ?: 0) }) {
+            "rules emitted after the fixpoint of ${component.joinToString()} made new atoms possible"
+        }
     }
 
     /** Whether a recursive aggregate of the rule may assign a variable (`X = #count{...}`), depending on the plan. */
@@ -434,12 +469,10 @@ internal class Grounder private constructor(
      */
     private fun instantiatePossible(info: RuleInfo, deltaIndex: Int, inFull: Boolean = false) {
         possibleOnly = true
-        prunesDeferred = inFull
         try {
-            instantiate(info, deltaIndex)
+            pruning(inFull) { instantiate(info, deltaIndex) }
         } finally {
             possibleOnly = false
-            prunesDeferred = false
         }
     }
 
@@ -1994,7 +2027,8 @@ internal class Grounder private constructor(
                         val guards = guardsOf(agg, b) ?: return null
                         decide(agg.function, elements, guards)
                     }
-                    // Its elements are complete: one that cannot hold never will (see [prunesDeferred]).
+                    // Its elements are complete (it is not recursive, or the component is): one that
+                    // cannot hold never will (see [prunesDeferred]).
                     if (prunesDeferred && assigned == null && !l.negated && result is AggResult.Keep) {
                         val g = result.aggregate
                         if (!mayHold(g.function, g.elements, g.guards)) return null
