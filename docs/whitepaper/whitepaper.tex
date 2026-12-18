@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.3.0\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.4.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -141,18 +141,25 @@ Java Persistence API (JPA). Named notation and navigation along associations are
 plain ASP and checked against the mapped classes. Tables and queries of any data source with a
 Java Database Connectivity (JDBC) driver can be read as facts. An optional module does the same
 for data in the Resource Description Framework (RDF): it reads the results of SPARQL queries as
-facts and writes answer sets back as triples. Grounding and solving run in the
+facts and writes answer sets back as triples. On request, kasp passes the selections and joins
+that the rules imply to the SQL or SPARQL query, so that only the rows the rules can use are
+read. Grounding and solving run in the
 application's Java virtual machine (JVM). A bottom-up grounder instantiates the program component
-by component with semi-naive evaluation. A conflict-driven solver for the Boolean satisfiability
+by component with semi-naive evaluation; it can split large joins across threads and still
+produces the same ground program. A conflict-driven solver for the Boolean satisfiability
 problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
-unfounded sets, checks disjunctive programs for minimality, and finds optimal answer sets with a
-core-guided algorithm. Every operation that can fail
+unfounded sets with source pointers, checks disjunctive programs for minimality, and finds
+optimal answer sets with a core-guided algorithm. Aggregates may be recursive if they are
+convex. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 656 tests cover 97.9\% of the
-lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 12,
-mostly small instances on which starting the JVM (about 0.12~s) took most of kasp's time. It was faster than both on four instances, among them the largest queens and coloring
-instances. On the largest Hamiltonian cycle, it took 4 times as long as clingo and 37 times as
-long as DLV2.
+implementation of the semantics on 1,200 random programs, and 874 tests cover 97.7\% of the
+lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 10,
+mostly small instances on which starting the JVM (about 0.2~s on the loaded test machine) took
+most of kasp's time. It was faster than both on six instances, among them the largest queens,
+coloring, and closure instances. On the largest Hamiltonian cycle, kasp's time on one thread
+depends on the random seed of the search: over 20 seeds, the median was 2.0~s, and single runs
+took between 0.3 and 18.6~s. With the default seed, it took 6.4~s, about as long as clingo and
+8 times as long as DLV2.
 \end{abstract}
 \clearpage
 
@@ -192,21 +199,23 @@ obstacles for Kotlin. For an organization, this has the following effects.
   Connectivity (JDBC) driver become facts,
   with column names usable in the rules, and results can be written back in one transaction. An
   optional module reads data in the Resource Description Framework (RDF) with SPARQL queries,
-  from a local dataset or a SPARQL endpoint, and writes results back as triples.
+  from a local dataset or a SPARQL endpoint, and writes results back as triples. On request,
+  only the rows the rules can use are read.
 \item[Results checked against the definition.] Besides example-based tests, the solver is
   checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
   programs, and against further properties on larger random programs. The tests also check
-  example programs for twenty classic problems, such as knapsack and Sudoku.
+  example programs for twenty classic problems, such as knapsack and Sudoku. Reviews checked
+  each new feature on up to 110,000 further generated programs before it was merged.
 \end{description}
 
-This report describes kasp 0.3.0, the third release after 0.2.0; its API may still change.
-It covers the core of the ASP-Core-2 standard, with stratified aggregates only. The mature ASP systems clingo and DLV2
-were both faster than kasp on 12 of 22 benchmark instances, mostly small ones on which
+This report describes kasp 0.4.0, the fourth release; its API may still change. It covers
+ASP-Core-2 except theory atoms. Two known defects give wrong answer sets for some programs
+with choice conditions or aggregates (Section~\ref{sec:risks}). The mature ASP systems clingo and DLV2
+were both faster than kasp on 10 of 22 benchmark instances, mostly small ones on which
 starting the JVM took most of kasp's time; an application that embeds kasp pays that cost once.
-kasp was faster than both on four instances. Optimization, its weakest point in version 0.2.0,
-now takes about 0.14~s per benchmark instance, nearly all of it for starting the JVM. On the
-largest Hamiltonian cycle, clingo and DLV2 were 4 and 37 times as fast.
-Database tables and query results are read into memory. Section~\ref{sec:discussion} discusses these limits.
+kasp was faster than both on six instances. On the largest Hamiltonian cycle, kasp's time
+depends on the random seed of the search; its median over 20 seeds was 2.0~s. clingo and DLV2,
+with their default settings, took 6.7~s and 0.8~s.
 \clearpage
 
 \setcounter{tocdepth}{1}
@@ -314,10 +323,10 @@ typed objects from them. Results can be written back as rows or triples.}
 \label{fig:architecture}
 \end{figure}
 
-kasp is written in Kotlin~2.5 (about 7,900 source lines, including documentation comments). It
+kasp is written in Kotlin~2.5 (about 11,000 source lines, including documentation comments). It
 runs on a Java virtual machine (JVM) for Java~21 or later. The only libraries it needs at run time are the Kotlin standard library,
 \code{kotlin-reflect}, and Arrow. The Maven coordinates are \code{io.kasp:kasp}, and the
-packages are under \code{io.kasp}. The optional module \code{io.kasp:kasp-rdf} (about 300
+packages are under \code{io.kasp}. The optional module \code{io.kasp:kasp-rdf} (about 700
 source lines) adds access to RDF data and depends on Apache Jena~\cite{jena}
 (Section~\ref{sec:rdf}). A command-line front end reads ASP programs from files and
 prints answer sets in the familiar format of ASP systems.
@@ -518,7 +527,8 @@ mirrors JASP's \code{for\_each\_answerset} and \code{if\_no\_answerset}. Constan
 module with \code{constant("limit", 3)}, which overrides \code{\#const limit = 3.} They can
 also be set per call in the \code{SolveOptions}, which also select the number of answer sets,
 the treatment of weak constraints, the optimization strategy (Section~\ref{sec:optimization}),
-and the number of solver threads (Section~\ref{sec:parallel}). Table~\ref{tab:jasp} lists the JASP constructs and their counterparts.
+and the numbers of grounding and solver threads (Sections~\ref{sec:parallel-grounding}
+and~\ref{sec:parallel}). Table~\ref{tab:jasp} lists the JASP constructs and their counterparts.
 
 \begin{table}[htbp]
 \centering
@@ -693,7 +703,8 @@ whole. Dates and times are read as \code{java.time} values directly, because a d
 optionally into named columns, in a single transaction: all rows are written or none. Table and
 column names are checked against an identifier pattern before any SQL is built. JASP evaluates
 database modules inside the database with DLV-DB. kasp reads the rows into memory instead. It
-therefore works with any JDBC driver, but not with tables that do not fit into memory.
+therefore works with any JDBC driver, but not with tables that do not fit into memory. With
+push-down (Section~\ref{sec:pushdown}), it reads only the rows that the rules can use.
 
 \subsection{RDF Data via SPARQL}
 \label{sec:rdf}
@@ -743,18 +754,23 @@ triples. With a property, an atom \code{paint(S,O)} becomes the triple \emph{S p
 an atom \code{p(S)} the triple \emph{S property} \code{true}. Without a property, the atoms must
 have three arguments. kasp converts all atoms first and then sends the triples in one update
 request. SPARQL~1.1 Update~\cite{sparql11update} asks servers to apply each request atomically,
-as Fuseki does, so all triples are written or none.
+as Fuseki does, so all triples are written or none. Every literal is sent in its explicit form,
+with its datatype or language tag (\code{"2.5"\^{}\^{}<\ldots\#decimal>}, \code{"chat"@fr}), so
+a SPARQL endpoint stores the same literal as a local dataset, even an ill-formed one such as
+\code{"1."\^{}\^{}xsd:decimal}.
 
 Table~\ref{tab:rdf} lists how RDF terms become ASP terms. IRIs become function terms
 \code{iri("\ldots")}, not strings. Rules can therefore tell an IRI from a string with the same
 text, and \code{toGraph} knows which terms to write as IRIs. The core library maps
 \code{java.net.URI} values to the same form, so rules can join objects with \code{URI} properties
-to RDF data without conversion. Literals follow the conventions of the database access
+to RDF data without conversion. Literals are converted in one of two ways, chosen per source.
+The default, \code{LiteralMapping.Plain}, follows the conventions of the database access
 (Section~\ref{sec:databases}).
 
 \begin{table}[htbp]
 \centering
-\caption{RDF terms, the ASP terms they become, and what \code{toGraph} writes for those terms.}
+\caption{RDF terms, the ASP terms they become with the default literal mapping, and what
+\code{toGraph} writes for those terms.}
 \label{tab:rdf}
 \footnotesize
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{30mm}@{}}
@@ -773,14 +789,50 @@ string, with or without a language tag & a symbol or a quoted string, as in the 
 the tag is dropped & a string \\
 any other literal & a string with the literal's lexical form & a string \\
 unbound variable (\code{OPTIONAL}) & \code{null} & an error \\
+--- & \code{lang} and \code{typed} terms (Table~\ref{tab:rdf-exact}) & the literals they stand
+for \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The conversion loses information in two places. Language tags are dropped, and literals that are
+The default mapping loses information in two places. Language tags are dropped, and literals that are
 not integers, whole decimals, or booleans lose their datatype. A date is therefore written back
 as a plain string. A string that reads as an integer, such as \code{"42"}, becomes the number 42 and is written back
-as an \code{xsd:integer}. Blank-node labels are meaningful only within one read. Errors from
+as an \code{xsd:integer}.
+
+With \code{LiteralMapping.Exact}, passed to \code{fromSparql} or \code{fromGraph}, two literals
+give the same term exactly when they are the same RDF term (Table~\ref{tab:rdf-exact}). Language
+tags and datatypes are kept in the function terms \code{lang} and \code{typed}, so a graph that
+is read and written back with \code{toGraph} is the same graph, and rules can match on the
+language or the datatype. \code{toGraph} writes these terms as the literals they stand for,
+whichever mapping read them, and \code{typed} also takes a number, so that rules can build
+literals such as \code{typed(N, iri("\ldots\#int"))}. A \code{lang} or \code{typed} term of an
+invalid shape, such as an empty language tag, raises a \code{ConversionError}. Before 0.4.0,
+\code{toGraph} wrote such a term as a string literal with the term's text.
+
+\begin{table}[htbp]
+\centering
+\caption{Literals and the ASP terms they become with \code{LiteralMapping.Exact}. \code{toGraph}
+writes each term back as the same literal.}
+\label{tab:rdf-exact}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{52mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+RDF literal & ASP term \\
+\midrule
+\code{"chat"@fr}, \code{"text"@tag--dir} (with a base direction) & \code{lang("chat", "fr")},
+\code{lang("text", "tag", "dir")} \\
+\code{xsd:string}: \code{"chat"}, \code{"le chat"}, \code{"42"} & \code{chat}, \code{"le chat"},
+\code{"42"}: a symbol only if the text is one, and never \code{true}, \code{false}, or \code{null} \\
+canonical \code{xsd:integer} that fits into 64 bits & an integer \\
+\code{xsd:boolean} & \code{true} or \code{false} \\
+any other literal, such as \code{"2.5"\^{}\^{}xsd:decimal}, \code{"007"\^{}\^{}xsd:integer}, or
+\code{"5"\^{}\^{}xsd:int} & \code{typed("2.5", iri("\ldots\#decimal"))}, and so on \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Blank-node labels are meaningful only within one read. Errors from
 Jena, such as a malformed query, an HTTP error of the endpoint, or a rejected update, are
 reported as a \code{DatabaseError} that keeps Jena's exception.
 
@@ -790,6 +842,71 @@ land borders. Three colors do not suffice, because Argentina, Bolivia, Brazil, a
 border each other. At least one country must therefore be yellow, and the optimal coloring paints
 exactly one. The demo writes it to the named graph and prints it. With \code{--serve}, the server keeps running on the loopback interface, so the
 stored coloring can be queried with any SPARQL client.
+
+\subsection{Reading Only What the Rules Use}
+\label{sec:pushdown}
+
+By default, a source reads its whole table, query result, or graph. With
+\code{module.pushDown = true}, kasp passes the conditions that the rules impose on a relation to
+its source, so that the source reads only the rows that some rule can use. A source can opt out
+with \code{pushDown = false}. The analysis runs on the rules after named notation and constants
+have been resolved, and it gives each source a \emph{selection}, a disjunction with one
+alternative per use of the relation.
+
+\emph{Selections} come from the constants in an atom's argument positions and from comparisons
+of an argument's variable with a constant in the same body. For
+\code{rich(X) :- emp(X, sales, S), S > 900.}, a \code{fromTable} source of \code{emp} reads
+\code{SELECT * FROM Emp WHERE ("DEPT" = ? AND ("SALARY" > ? OR "SALARY" IS NULL))}. The
+\code{IS NULL} is needed because ASP orders the symbol \code{null} after every number, so the
+comparison holds for an SQL \code{NULL}. \emph{Semi-joins} come from the positive atoms of the
+same body that share a variable with the atom, when no rule derives their relation. kasp reads
+such a partner first and passes the values it has in the shared column to the other source
+(Example~\ref{lst:pushdown}). The partner can be another table or query, of any database, a
+SPARQL source, facts, or an object input. Negated atoms, aggregates, choice conditions, derived
+relations, and the relation itself never restrict an atom, because the rule can fire without
+such a partner. A partner with more than 1,000 values is not passed on, which keeps the
+statements short.
+
+\Needspace{9\baselineskip}
+\begin{lstlisting}[language=Kotlin, caption={A semi-join pushed into SQL, and the statements it produces.}, label={lst:pushdown}]
+module.pushDown = true
+module.fromTable(dataSource, "Emp", "emp")
+module.fromTable(dataSource, "Dept", "dept")
+module += "#show member/1. member(X) :- emp(X, D, _), dept(D, sales)."
+// SELECT * FROM Dept WHERE ("NAME" = ?)        -- read first: it has a constant
+// SELECT * FROM Emp WHERE ("DEPT" IN (1, 3))   -- the ids of the sales departments
+\end{lstlisting}
+
+The conditions are those of ASP, not of SQL or SPARQL. Values are compared as terms: a
+\code{VARCHAR} \code{'1'} joins an \code{INTEGER} \code{1}, because both become the term
+\code{1}, but \code{'01'} does not, and an SQL \code{NULL} joins \code{NULL} and the text
+\code{'null'}. A source therefore pushes only what it can express exactly. SQL receives bind
+parameters for equalities on integer, decimal, text, and boolean columns, orderings on integer
+columns, and \code{IN} lists for semi-joins. SPARQL receives \code{FILTER} expressions with
+\code{sameTerm} and \code{IN}, never \code{VALUES}, which would bind a variable that an
+\code{OPTIONAL} leaves unbound. Every other condition is left to the rules, which apply all of
+their conditions anyway. If the database or the endpoint rejects the narrowed query, the plain
+query runs, and kasp logs a warning.
+
+A relation is read whole when dropping one of its facts could change an answer set: when it is
+shown (also when the program has no \code{\#show}), read through the object mapping, derived by
+a rule, used under \code{not}, in an aggregate, or with classical negation, or used once without
+any condition. The answer sets, their order, and their costs are then the same with and without
+push-down, because facts have no variable of their own in the solver
+(Section~\ref{sec:translation}), so the facts that are not read do not change the search. One
+effect remains visible, and it is why push-down is opt-in: a relation that is neither shown nor
+declared as an \code{output} is read back by \code{answer[relation]} and \code{objects} as only
+the rows that were read.
+
+On a table of 100,000 rows in an in-memory H2 database~\cite{h2}, the selection above read 990
+rows and the module was solved in about 5~ms instead of 50~ms. The semi-join of
+Example~\ref{lst:pushdown} read 1,010 instead of 101,000 rows (17~ms instead of 108~ms), and a
+join with 50 values of an object input read 5,000 instead of 100,000 rows (21~ms instead of
+124~ms). A semi-join pays off on SPARQL when the solutions travel over the network: behind Fuseki
+on the same machine, a star join read 1,020 instead of 102,000 solutions, in 113~ms instead of
+807~ms. On a local Jena dataset, the same join read as few solutions but took about as long, and
+a join with 50 values took twice as long (183~ms instead of 90~ms), because Jena evaluates the
+filter for every triple. Such a source is better left out of the push-down.
 
 \subsection{Errors as Values}
 \label{sec:errors}
@@ -836,7 +953,7 @@ Error & Raised when \\
 \code{UnknownSchema} & named notation is used on a predicate without a schema \\
 \code{MappingError} & a class cannot be mapped, or no fresh identifier is left \\
 \code{ConversionError} & a term does not fit the requested type \\
-\code{GroundingError} & the program uses an unsupported construct, such as recursion through an aggregate \\
+\code{GroundingError} & the program uses an unsupported construct, such as recursion through a non-convex aggregate \\
 \code{DatabaseError} & a JDBC or SPARQL operation fails; keeps the driver's or Jena's exception \\
 \code{Many} & several independent errors occurred \\
 \bottomrule
@@ -850,9 +967,11 @@ The command-line front end, \code{java -jar kasp/target/kasp-<version>-cli.jar [
 solves programs from files or standard input. \code{-n} sets the number of answer sets (0 for all), \code{-c}
 defines constants, \code{--opt-mode} selects optimal, improving, or no optimization,
 \code{--opt-strategy} selects core-guided optimization or branch and bound
-(Section~\ref{sec:optimization}), \code{-t} sets the number of solver threads
-(Section~\ref{sec:parallel}), and
-\code{--ground} prints the simplified ground program instead of solving. \code{--stats} writes
+(Section~\ref{sec:optimization}), \code{-t} sets the number of threads
+(Section~\ref{sec:parallel}), \code{--ground-threads} sets the number of grounding threads
+separately (Section~\ref{sec:parallel-grounding}), and
+\code{--ground} prints the simplified ground program instead of solving. Files named by
+\code{\#include} are read relative to the including file. \code{--stats} writes
 statistics to standard error: grounding and solving time, the sizes of the ground program and
 of the SAT problem, conflicts, decisions, restarts, learnt clauses, and loop nogoods. The output uses the
 format of common ASP systems (\code{Answer: 1}, \code{SATISFIABLE}, \code{Optimization:},
@@ -872,11 +991,14 @@ file; the others take their size from a constant, such as $n$ for $n$ queens. Th
 concatenates its input files, so \code{examples/knapsack.lp examples/knapsack.instance.lp} as arguments solves the
 knapsack instance. Section~\ref{sec:oracle} describes how the tests check the answers.
 
-Every run of the command line starts a JVM, which takes about 0.1~s
+Every run of the command line starts a JVM, which takes 0.1 to 0.2~s
 (Section~\ref{sec:perf}). On the Java Development Kit (JDK)~25, \file{scripts/build-aot-cache.sh} trains an
 ahead-of-time (AOT) cache of loaded classes and method profiles with one run of a benchmark
 program, and \file{scripts/kasp} starts the command line with this cache. The cache is optional,
 because kasp targets Java~21, and it works only with the JDK build and the jar it was made with.
+\file{scripts/build-native-image.sh} compiles the command line into a native executable with
+GraalVM, which needs no JVM to run. Its start-up time and its speed on long runs have not yet
+been measured reliably.
 
 % ====================================================================================
 \section{Grounding}
@@ -893,7 +1015,15 @@ stratified programs are solved entirely during grounding.
 A hand-written lexer and recursive-descent parser read ASP-Core-2 syntax, with DLV's \code{v} as
 an alternative disjunction symbol. They produce an immutable syntax tree of Kotlin data classes.
 Both carry a \code{Raise<KaspError>} and report the first syntax error with its line and column.
-Appendix~\ref{app:language} lists the supported language.
+The parser expands pools such as \code{p(1;2)} as gringo, clingo's grounder, does: a rule
+stands for one rule per combination of the alternatives in its head atoms and body literals,
+and an element of a choice or an aggregate for one element per combination. It reads the files
+named by \code{\#include} through an include resolver, each file once; the library rejects
+\code{\#include} unless the caller supplies a resolver. \code{\#program base.} is accepted, and
+other program parts are an error. kasp has no interface for assigning external atoms, so an
+atom declared with \code{\#external} keeps the value written in the declaration (false by
+default, true, or free), as with clingo's command line. Appendix~\ref{app:language} lists the
+supported language.
 
 \subsection{Core Rewriting}
 \label{sec:core}
@@ -957,9 +1087,26 @@ conditions. If the certain elements already decide the comparison, the aggregate
 by true or false. Otherwise it is kept as a ground aggregate for the solver. Assignment
 aggregates such as \code{N = \#sum\{\ldots\}} over non-deterministic atoms produce one rule
 instance per value that \code{N} can take. These values are computed from the certain and the
-uncertain tuples, up to a limit of 100,000 values. Aggregates must not take part in recursion;
-the program must be \emph{aggregate-stratified}. The grounder reports a \code{GroundingError} if
-a component's rules contain an aggregate over an atom of the same component.
+uncertain tuples, up to a limit of 100,000 values.
+
+An aggregate may take part in recursion if it is \emph{convex}: a \code{\#count}, a \code{\#sum}
+with non-negative weights, a \code{\#min}, or a \code{\#max}, compared with \code{<}, \code{<=},
+\code{=}, \code{>=}, or \code{>}. kasp then follows clingo, which uses Ferraris'
+semantics~\cite{ferraris}; for convex aggregates, the common semantics agree. Recursion is
+decided per ground rule. An aggregate is recursive in a ground rule when a positive atom of its
+elements depends positively on the rule's head, through the ground rules. A comparison with
+\code{!=} is accepted in recursion when its value lies at an end of the aggregate's range or
+cannot be reached, because it is then convex: \code{\#count\{\ldots\} != 0} without certain
+elements means \code{\#count\{\ldots\} > 0}. Recursion through any other aggregate, such as a
+\code{\#sum} with a negative weight, is reported as a \code{GroundingError}.
+
+Rules with recursive aggregates are grounded once their component is complete; until then, their
+instances only make their heads possible. The monotone part of a recursive aggregate, such as a
+lower bound on a \code{\#count}, needs support, as a positive literal does. The grounder encodes
+it with auxiliary atoms defined by positive rules, a sequential counter, so that the
+unfounded-set check of the solver (Section~\ref{sec:unfounded}) sees the loops through the
+aggregate. The antimonotone part, such as an upper bound, only has to hold in the answer set, as
+a negative literal does.
 
 \subsection{The Ground Program}
 \label{sec:output}
@@ -989,6 +1136,44 @@ q(3).
 s :- r(2), not r(3).
 :- r(3), s.
 \end{lstlisting}
+
+\subsection{Parallel Grounding}
+\label{sec:parallel-grounding}
+
+With \code{SolveOptions(groundingThreads = N)}, or \code{--ground-threads N} on the command
+line, the grounder uses $N$ threads; by default, it uses as many as the solver. The ground
+program must be the same, byte for byte, as on one thread, because the solver's search and the
+order of the answer sets depend on it. The ground program depends on the order of the rule
+instances. An instance may number atoms that occur for the first time, make atoms possible
+that later matches of the same pass already see, and make atoms certain, which removes them
+from later rule bodies. The instances must therefore take effect in the sequential order, but
+they need not be found in that order.
+
+The grounder therefore splits the candidates of one match in a rule's plan into consecutive
+parts. Other threads run the plan from that match on, one part each, and the calling thread
+consumes the parts in order. For a rule with a head, the other threads only run the join, up to
+the first later match on a predicate of the rule's own head or the first aggregate, and return
+the bindings they found. The calling thread continues the plan for each binding and emits the
+instance, exactly as if it had run the join itself. Constraints and weak constraints are
+grounded last and derive no atoms, so other threads ground them completely, and the calling
+thread adds their rules to the output in order. The final simplification of the rules is also
+split into parts. Every shared table is thus changed by one thread, in the sequential order, and
+the output is the same by construction. Errors are raised where one thread would raise them: the
+calling thread grounds a failed part again itself.
+
+A pass is split only when it visits more than about 200,000 candidates, in parts of about
+50,000. A part holds at most 512~KB of results, and all parts computed ahead of the calling
+thread at most 16~MB, whatever the number of threads; a part that would exceed either bound ends
+early, and the calling thread grounds the rest of it. A rule whose join yields an instance for
+nearly every candidate is not split, or the split backs off after a few parts, because the
+calling thread has to turn every instance into a rule, and copying the instances between threads
+would only add work. Numbering atoms, filling relations and indexes, removing duplicate rules,
+the passes of a recursion, and the elements of aggregates in rules with a head stay sequential.
+
+The split pays off where a large join yields few instances. In a warm JVM on the machine of
+Section~\ref{sec:perf}, grounding the coloring with 20,000 nodes took 5.7~s on one thread and
+1.2~s on eight, and 80 queens 1.6~s and 0.6~s. A transitive closure gains nothing, because its
+time goes to numbering atoms. Section~\ref{sec:perf} reports the effect on whole runs.
 
 % ====================================================================================
 \section{Solving}
@@ -1040,12 +1225,15 @@ literal of the clause, and while the blocker is true, the clause is not visited.
 have watch lists of their own, which hold the other literal.
 Conflicts are analyzed to the first unique implication point~\cite{uip}, and learnt clauses are
 minimized~\cite{minimize}. Decisions follow VSIDS activities with phase
-saving~\cite{phasesaving}, and restarts follow the Luby sequence~\cite{luby} with a unit of 100
+saving~\cite{phasesaving}. The activities decay by a factor of 0.99 at every conflict, more
+slowly than MiniSat's 0.95. Restarts follow the Luby sequence~\cite{luby} with a unit of 100
 conflicts. Each learnt clause gets its literal block distance (LBD), the number of distinct
 decision levels among its literals~\cite{glucose}. When the learnt clauses exceed a limit, up to
 half of them are deleted, those with the highest LBD first and, among clauses with the same LBD,
 those with the lowest activity. Binary clauses, clauses with an LBD of at most 2, and clauses that are the reason
-for a current assignment are kept.
+for a current assignment are kept. The limit starts at 4,000 clauses and grows by 300 after each
+deletion round, as in Glucose. Until version 0.3.0, it grew by 10\% per round, so that the
+clauses of a long search grew to hundreds of thousands and slowed propagation down.
 
 Two extension points connect the core to ASP. A \code{Propagator} is woken when one of its
 variables is assigned. It implies literals with explanations, which the core uses as reasons in
@@ -1059,9 +1247,14 @@ Core-guided optimization builds on this (Section~\ref{sec:optimization}).
 \subsection{Translation to Clauses and Weight Constraints}
 \label{sec:translation}
 
-Each atom of the ground program gets a variable, and certain atoms are fixed to true. Each rule body
+Each atom of the ground program that is not certain gets a variable. Certain atoms, the facts
+and the atoms that grounding proves true, share the solver's constant true variable. Their number
+therefore does not change the SAT problem, which keeps the search independent of facts that no
+rule mentions (Section~\ref{sec:pushdown}). Constraints are translated first, so that the atoms
+they force are true at decision level 0 when the rule bodies are translated. Each rule body
 becomes a literal that is equivalent to the conjunction of its literals, through a cached
-Tseitin definition. A constraint forbids its body. A disjunctive rule becomes the clause
+Tseitin definition; literals true at level 0 are left out, and a body with a single remaining
+literal becomes that literal. A constraint forbids its body. A disjunctive rule becomes the clause
 $\mathit{body} \rightarrow h_1 \lor \ldots \lor h_k$ and gives each head atom $h_i$ the
 \emph{shifted support} $\mathit{body} \land \bigwedge_{j \neq i} \lnot h_j$. A choice rule gives
 its atom the support $\mathit{body}$ without forcing it. Finally, the completion~\cite{clark}
@@ -1082,15 +1275,31 @@ the literals that justify the implication.
 
 The completion admits models with unsupported positive loops (Section~\ref{sec:sat}). The solver
 computes the strongly connected components of the positive atom dependency graph of the ground
-program. For each head-cycle-free component, the theory computes the greatest unfounded set at
-a propagation fixpoint. It starts from the atoms that are not false and marks as founded every
-atom that has a support whose body is not false and whose positive premises inside the
-component are already founded. The remaining atoms are unfounded. For each unfounded atom $a$,
-the theory returns the loop nogood $\lnot a \lor e_1 \lor \ldots \lor e_m$, where the $e_j$ are
-the external supports of the set. At a partial assignment, the check runs only for components
-that have changed since they were last found to be founded. At a total assignment, it runs for
-all of them. The nogoods enter propagation like learnt clauses. Hamiltonian cycle problems, in
-which reachability along the chosen edges forms a positive loop, exercise this check.
+program. Each head-cycle-free component keeps \emph{source pointers}, as smodels~\cite{smodels}
+and clasp~\cite{clasp} do. Every atom that is not false has at most one source, a rule whose
+body is not false and whose positive premises inside the component have sources themselves,
+without a cycle. An atom with a source is founded under the current assignment. When the body
+of a source becomes false, a propagator takes the source away from its atom and from the atoms
+whose sources rely on it, and puts them on a to-do list. Backtracking keeps the sources, since it
+only makes values undefined.
+
+At a propagation fixpoint, the theory looks only at the atoms on the to-do list. It gives a
+source back to each atom that has another support, and the atoms left form an unfounded set.
+From these, it grows a smaller unfounded set $U$ from the lowest atom, as clasp does, so that the
+set has fewer external supports $e_1, \ldots, e_m$. If an atom $a$ of $U$ is true, the theory
+returns the conflicting loop nogood $\lnot a \lor e_1 \lor \ldots \lor e_m$, which enters the
+search like a learnt clause. Otherwise, it makes the atoms of $U$ false, with the external
+supports as their common reason, and stores no clause. Hamiltonian cycle problems, in which
+reachability along the chosen edges forms a positive loop, exercise this check.
+
+Until version 0.3.0, the theory recomputed the greatest unfounded set of a component after every
+change to it and returned one loop nogood per unfounded atom. On the Hamiltonian cycle on a
+$20 \times 20$ grid, it returned 5.9 million loop nogoods for 226,000 conflicts, most of them
+identical, because the atoms were true at level 0. With source pointers, the same search
+needed 24,000 unfounded sets for 83,000 conflicts, and the conflicts per second rose from
+about 8,000 to about 29,000. The schedule of learnt-clause deletion and the slower decay of the
+activities (Section~\ref{sec:satcore}) then each roughly halved the median number of conflicts
+over 40 seeds. Section~\ref{sec:perf} reports the times.
 
 \subsection{Minimality for Disjunctive Programs}
 \label{sec:minimality}
@@ -1150,9 +1359,12 @@ answer set found. For several answer sets, the search space is split into disjoi
 by assumptions on a few atoms that an aggregate counts together, and each thread enumerates one
 cube after another. The sequence stays lazy, and no answer set is lost or found twice.
 
-Grounding and mode \code{IMPROVING} always run on one thread. With more than one thread, the
+Mode \code{IMPROVING} always runs on one thread. Grounding uses as many threads as the
+solver unless told otherwise (Section~\ref{sec:parallel-grounding}); its output does not depend
+on them. With more than one solver thread, the
 order of the answer sets, and which answer set a portfolio returns, can change from run to run,
-and every engine keeps its own copy of the SAT problem. The solver threads are daemon threads.
+and every engine keeps its own copy of the SAT problem. A program solved on one solver thread
+gives the same answer sets in the same order, however many grounding threads it uses. The solver threads are daemon threads.
 \code{solve} returns an \code{AnswerSets} sequence that can be closed, so that a consumer that
 stops reading early also stops the threads.
 
@@ -1167,14 +1379,19 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 656 tests in 25 Kotest~\cite{kotest} specifications, listed in
-Tables~\ref{tab:tests} and~\ref{tab:tests-api}: 638 for the core library and 18 for kasp-rdf. Of these, 356 are the
-programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. The
-tests pass with OpenJDK 25 on the development machine. The JDBC tests use an in-memory H2~\cite{h2} database. The RDF tests
+The build runs 874 tests in 41 Kotest~\cite{kotest} specifications, listed in
+Tables~\ref{tab:tests} to~\ref{tab:tests-rdf}: 799 in 33 specifications for the core library
+and 75 in 8 for kasp-rdf. Of these, 368 are the
+programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. One
+test is skipped: it shows the open defect of Section~\ref{sec:risks} with conditional choice
+elements. The tests pass with OpenJDK 25 on the development machine. The JDBC tests use an
+in-memory H2~\cite{h2} database. The RDF tests
 use local Jena datasets and a Fuseki server that each test run starts on a free port of the
 loopback interface. The examples of the JASP paper (Figures~1, 4, and~6) are
 reproduced in \code{ModuleSpec}. \code{ExamplesSpec} solves the example programs in
-\file{examples} (Section~\ref{sec:cli}).
+\file{examples} (Section~\ref{sec:cli}). The property tests run with fixed seeds; two system
+properties, \code{kasp.fuzz.seedOffset} and \code{kasp.fuzz.factor}, give them other seeds and
+more cases.
 
 \begin{table}[htbp]
 \centering
@@ -1185,29 +1402,35 @@ reproduced in \code{ModuleSpec}. \code{ExamplesSpec} solves the example programs
 \toprule
 Specification & Tests & Coverage \\
 \midrule
-\code{GroundingGoldenSpec} & 360 & \code{--ground} gives the recorded ground program for each of
-356 programs: the benchmarks, the programs of the other specifications, corner cases, and 240
-random programs. The output was recorded before the grounder compiled its plans. \\
+\code{GroundingGoldenSpec} & 373 & \code{--ground} gives the recorded ground program for each of
+368 programs: the benchmarks, the programs of the other specifications, corner cases, 240
+random programs, and 12 with the language features of 0.4.0. \\
+\code{LanguageSpec} & 44 & Pools in every position; absolute values; \code{\#include}, also
+with cycles and errors in included files; \code{\#program} and \code{\#external} as in clingo;
+recursive aggregates, and the error for a non-convex one. \\
 \code{SolverSpec} & 39 & Normal programs (even and odd negative loops, positive loops,
 stratified negation), disjunctive programs including a non-HCF case, choice rules and
 cardinality ($n$ queens for $n = 4, 5, 6, 8$), aggregates (negative weights, distinct tuples,
 assignments over guesses), optimization (levels, tuples counted once, \code{\#maximize},
 improving mode), and language features. \\
-\code{OracleSpec} & 23 & Agreement with a brute-force oracle, also on optimal answer sets, under
-extreme solver settings, and with four threads; metamorphic properties
-(Section~\ref{sec:oracle}). \\
-\code{OptimizationSpec} & 22 & Both optimization strategies: no answer set, zero cost, ties,
-levels, tuples counted once, negative weights and \code{\#maximize}, overlapping cores, a non-HCF
-program; the failed assumptions of the SAT core. \\
-\code{ParallelSpec} & 22 & Cancellation, cubes, seeds, clause exchange, the same answer sets
+\code{OracleSpec} & 33 & Agreement with a brute-force oracle, also on optimal answer sets and
+on recursive aggregates, under extreme solver settings, and with four threads; regression tests
+from the reviews; metamorphic properties (Section~\ref{sec:oracle}). \\
+\code{ParallelSpec} & 23 & Cancellation, cubes, seeds, clause exchange, the same answer sets
 with 1, 2, 4, and 7 threads, the life cycle of solver threads, statistics, \code{-t}. \\
-\code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
-body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
-projection, division by zero, constants. \\
+\code{ParallelGroundingSpec} & 23 & The same ground program on 2, 3, and 8 threads for the
+golden cases, the examples, and 1,500 random programs; the same answer sets in the same order;
+errors, bounded memory, and stack overflows on other threads. \\
 \code{ExamplesSpec} & 23 & The example programs (Section~\ref{sec:cli}): the optimal or all
 answer sets of nineteen problems against brute-force search, some for several values of a
 constant; the single solution of a Sudoku puzzle and the 288 fillings of an empty $4 \times 4$
 board. \\
+\code{OptimizationSpec} & 22 & Both optimization strategies: no answer set, zero cost, ties,
+levels, tuples counted once, negative weights and \code{\#maximize}, overlapping cores, a non-HCF
+program; the failed assumptions of the SAT core. \\
+\code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
+body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
+projection, division by zero, constants. \\
 \code{SatSolverPropertySpec} & 8 & The SAT core against exhaustive search on random formulas,
 also under extreme settings and under assumptions; enumeration yields every model exactly
 once. \\
@@ -1219,11 +1442,17 @@ deletion of every learnt clause that is not binary or locked; random 3-SAT with 
 variables against a DPLL solver; Glucose restarts; theory clauses deleted and added again. \\
 \code{StatisticsSpec} & 7 & Counters of the search and of unfounded-set checks, statistics
 during lazy enumeration and optimization, \code{--stats}. \\
+\code{LoopOracleSpec} & 4 & Programs with many positive loops and up to 12 atoms against a
+least-model oracle, under eager restarts and clause deletion, with seeded random decisions, and
+with four threads. \\
+\code{LanguageReviewSpec} & 4 & Cases from the review of the language features: an external atom
+that a rule defines, an absolute value as a choice bound, \code{\#count\{\ldots\} != 0} in
+recursion, recursion only between predicates. \\
 \code{NormalizeSpec} & 3 & Clauses are sorted and freed of duplicate literals; complementary
 literals make a tautology. \\
 \code{HashSpreadSpec} & 1 & Atoms over small integers have almost distinct hash codes. \\
 \midrule
-Sum & 543 & \\
+Sum & 642 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1239,13 +1468,23 @@ Specification & Tests & Coverage \\
 \midrule
 \code{ModuleSpec} & 27 & The JASP paper's examples: 3-colorability, dynamic module composition,
 named notation, navigation, team building; facts, fact sources, and map inputs; errors. \\
+\code{PushDownSpec} & 21 & Selections: constants and comparisons as conditions, one alternative
+per use, the cases in which a relation is read whole; their translation to SQL, which keeps
+\code{NULL} where the term order of ASP needs it. \\
 \code{MappingSpec} & 18 & Basic values, embedded values, entities, associations of every
 collection kind, keys made of references, generated identifiers, codecs, \code{URI} values as
 \code{iri} terms, mapping, conversion, and arity errors, round trips. \\
+\code{JoinPushDownSpec} & 15 & Semi-joins: which atoms join and which never restrict an atom,
+the order of the reads, values as memberships, and their translation to SQL for integer, text,
+decimal, and boolean columns. \\
 \code{KaspErrorSpec} & 14 & Messages and equality of every error, \code{KaspException}, and the
 errors the library raises with the messages users see, including syntax errors. \\
-\code{CliSpec} & 8 & Input from files and standard input, enumeration, optimization output,
-modes, and strategies, \code{--ground}, errors, unreadable files, and usage. \\
+\code{CliSpec} & 10 & Input from files and standard input, \code{\#include}, enumeration,
+optimization output, modes, and strategies, \code{--ground}, \code{--ground-threads}, errors,
+unreadable files, and usage. \\
+\code{JdbcPushDownSpec} & 9 & The same answer sets with and without push-down; narrowed
+statements for tables and queries; whole reads for shown relations, classical negation, and
+rejected statements; a lost connection is an error. \\
 \code{JdbcSpec} & 8 & \code{fromTable}, \code{fromQuery} with parameters, column schemas,
 \code{toTable}, drivers without \code{java.time} support, \code{jdbcDataSource}, database
 errors. \\
@@ -1256,23 +1495,55 @@ references. \\
 a rule is reported unsafe exactly when it is; all unsafe rules are reported; schema errors. \\
 \code{JdbcPropertySpec} & 5 & Rows survive the way from a table through a rule into another
 table; \code{toTable} writes all rows or none; identifier checks; arities. \\
+\code{JdbcJoinPushDownSpec} & 5 & Semi-joins between tables and with relations in memory; term
+equality instead of SQL equality; rejected statements; the limit of values. \\
+\code{PushDownReadbackSpec} & 5 & What a hidden input relation reads back as objects, with
+push-down off and on; \code{output} relations are read whole. \\
+\code{BinaryCompatibilitySpec} & 4 & The JVM signatures of 0.3.0 of \code{fromTable},
+\code{fromQuery}, \code{Kasp.parse}, \code{parseProgram}, and \code{SolveOptions} still exist,
+and the old constructors of \code{SolveOptions} still work. \\
 \code{SyntaxTreeSpec} & 3 & Programs built as Kotlin values: combined, printed, and solved with
 extra facts. \\
+\longcode{JoinPushDownDifferentialSpec} & 1 & 2,000 random programs over H2 tables give the same
+answer sets, in the same order and with the same costs, with and without push-down. \\
 \midrule
-Sum, core library & 95 & \\
+Sum & 157 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Test specifications of kasp-rdf, and what they cover.}
+\label{tab:tests-rdf}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm}r>{\raggedright\arraybackslash}X@{}}
+\toprule
+Specification & Tests & Coverage \\
 \midrule
-\multicolumn{3}{@{}l}{\textit{kasp-rdf}} \\
+\code{RdfLiteralSpec} & 42 & \code{LiteralMapping.Exact}: every kind of literal read as one term
+and written back as the same literal, locally and through Fuseki; agreement with Jena on which
+literals are the same term; \code{lang} and \code{typed} terms in rules, filters, and
+push-down; invalid terms. \\
 \code{SparqlSpec} & 12 & \code{SELECT} solutions with IRIs, named notation, \code{OPTIONAL},
 literals, and parameters of every supported type; \code{fromGraph} on the default and a named
 graph; \code{toGraph} with and without a property; failed writes leave the store unchanged;
 edge cases of the term conversion; errors; local datasets; \code{URI} properties joined with RDF data. \\
+\code{RdfPushDownSpec} & 7 & The same answer sets with and without push-down; narrowed graph
+patterns; numbers in any datatype; subqueries; parameters; whole reads. \\
 \code{RdfPropertySpec} & 5 & Terms survive the way to RDF and back, and integer and string
 literals the way to ASP and back; a graph copied by a rule is unchanged, locally and through
 Fuseki; \code{fromSparql} never throws. \\
+\code{RdfRemoteRoundTripSpec} & 4 & Random literals, also ill-formed decimals, read exactly and
+written back to Fuseki and to a local dataset are the same literals. \\
+\code{RdfJoinPushDownSpec} & 2 & 1,500 random programs give the same answer sets in the same
+order with and without push-down, under both literal mappings; a join of two queries. \\
+\code{BinaryCompatibilitySpec} & 2 & The JVM signatures of 0.3.0 of \code{fromSparql},
+\code{fromGraph}, and \code{toTerm} still exist. \\
 \code{MapColoringDemoSpec} & 1 & The Fuseki demo paints one country yellow and no two neighbors
 alike, and stores the coloring. \\
 \midrule
-Sum, kasp-rdf & 18 & \\
+Sum & 75 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1314,6 +1585,14 @@ the optimal answer sets must be the same under the default and the extreme setti
 to random 3-SAT formulas with four to five clauses per variable, close to the threshold between
 satisfiable and unsatisfiable formulas.
 
+Recursive aggregates have an oracle of their own. It treats a program as a propositional formula
+and computes the answer sets by Ferraris' definition~\cite{ferraris}: the minimal models of the
+formula's reduct. On 1,900 random programs with aggregates in recursion, kasp must agree with
+this oracle, also under the extreme settings, or report an error exactly when the recursion goes
+through a non-convex aggregate. \code{LoopOracleSpec} checks programs with many
+positive loops against the least model of their reduct, which exercises the source pointers of
+Section~\ref{sec:unfounded}.
+
 \code{ExamplesSpec} checks whole encodings in the same way. For nineteen of the twenty example
 problems (Section~\ref{sec:cli}), Kotlin code that shares nothing with the encoding searches the
 instance exhaustively. It tries every subset of the nodes, items, numbers, or possible edges,
@@ -1349,28 +1628,50 @@ six defects that the example-based tests had missed. All six are fixed:
   \code{"0"}.
 \end{itemize}
 
+Every feature of 0.4.0 was reviewed before it was merged, and the reviews generated far more
+programs than the test suite runs. The unfounded-set propagation with source pointers was checked
+against the brute-force oracle on 60,000 random programs and against the previous version on 392
+programs. The language features were checked against the Ferraris oracle and against clingo on
+several thousand generated programs; the few differences from clingo that remain are documented.
+Parallel grounding gave the same ground program on 6,000 random programs with five thread
+counts each, and in 46,680 runs with injected faults, such as parts that end early, fail, or
+overflow the stack. Push-down gave the same answer sets, in the same order and with the same
+costs, with and without it: for selections on 6,000 SQL and 3,000 SPARQL programs, for joins
+on 40,000 and 15,000. Running the property tests with other seeds and three times as many cases
+found three defects. Two programs with recursive aggregates had an extra answer set, because
+the grounder missed some recursion through aggregates, and a cancelled solver could still return
+a model. All three are fixed, and the fix was checked against the Ferraris oracle on more than
+110,000 random programs. The same reviews found two defects that are still open
+(Section~\ref{sec:risks}); both are present in version 0.3.0 too.
+
 \subsection{Code Coverage}
 \label{sec:coverage}
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
-\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.9\%
-of the executable lines (4,246 of 4,337) and 88.8\% of the branches (3,332 of 3,754) of both
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.7\%
+of the executable lines (5,696 of 5,833) and 89.0\% of the branches (4,523 of 5,080) of both
 modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
-Among the larger packages, the solver has the highest branch coverage; the public API, the
-mapping, and the schema rewriter have the lowest.
+Among the larger packages, the grounder and the solver have the highest branch coverage; the
+public API, the mapping, and the module package, which now also holds the push-down analysis,
+have the lowest.
 
-About half of the 91 lines that JaCoCo reports as missed are artifacts of the measurement. JaCoCo
+More than half of the 137 lines that JaCoCo reports as missed are artifacts of the measurement or
+of binary compatibility. JaCoCo
 records execution through probes placed after groups of instructions. A line that ends in a
 call that raises an error never reaches its probe, so it counts as missed even when a test checks
-that very error. Of the missed lines, 27 are of this kind. Another 17 belong to inline functions,
-whose code the compiler copies into each caller; the functions themselves never run. Five lines
-are the \code{main} function of the command line, which ends the JVM; the tests call the
-functions it delegates to. The remaining 42 lines are consistency checks of internal invariants,
-branches that earlier stages of the pipeline exclude, the handling of failures in solver threads,
-and rare cases without a test.
+that very error. Of the missed lines, 32 are of this kind. Another 17 belong to inline functions,
+whose code the compiler copies into each caller; the functions themselves never run. Six lines
+declare default arguments of internal functions that every caller passes, and five lines are
+the \code{main} function of the command line, which ends the JVM; the tests call the functions it
+delegates to. A further 13 lines are the signatures of 0.3.0 that are kept, hidden from Kotlin
+code, for binary compatibility; \code{BinaryCompatibilitySpec} checks that they exist, but
+does not call most of them. The remaining 64 lines are consistency checks of internal invariants,
+branches that earlier stages of the pipeline exclude, the handling of failures in solver and
+grounding threads, the logged fallback of a rejected SPARQL push-down, and rare cases without a
+test.
 
 \begin{table}[htbp]
 \centering
@@ -1382,20 +1683,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 260 & 92.7\% & 100 & 77.0\% \\
-\code{syntax} (terms, parser) & 713 & 98.9\% & 771 & 89.0\% \\
-\code{module} (schema rewriter) & 118 & 96.6\% & 70 & 81.4\% \\
-\code{ground} (rewriting, grounder) & 941 & 98.1\% & 849 & 90.2\% \\
-\code{solve} (SAT core, ASP theory) & 1,525 & 98.7\% & 1,327 & 91.8\% \\
-\code{mapping} (mapper, codecs) & 422 & 96.9\% & 418 & 77.3\% \\
-\code{jdbc} & 128 & 100.0\% & 49 & 98.0\% \\
-\code{cli} & 79 & 92.4\% & 57 & 91.2\% \\
-\code{util} (integer lists) & 16 & 100.0\% & 6 & 100.0\% \\
+\code{io.kasp} (public API) & 313 & 92.3\% & 112 & 77.7\% \\
+\code{syntax} (terms, parser) & 878 & 98.5\% & 916 & 89.2\% \\
+\code{module} (schema rewriter, push-down) & 306 & 97.7\% & 272 & 76.8\% \\
+\code{ground} (rewriting, grounder) & 1,674 & 98.4\% & 1,506 & 92.6\% \\
+\code{solve} (SAT core, ASP theory) & 1,601 & 98.6\% & 1,380 & 92.2\% \\
+\code{mapping} (mapper, codecs) & 425 & 96.9\% & 420 & 77.4\% \\
+\code{jdbc} & 244 & 98.8\% & 141 & 95.7\% \\
+\code{cli} & 87 & 93.1\% & 92 & 72.8\% \\
+\code{util} (integer lists) & 17 & 100.0\% & 6 & 100.0\% \\
 \midrule
-Core library & 4,202 & 97.9\% & 3,647 & 88.6\% \\
-\code{io.kasp.rdf} (kasp-rdf) & 135 & 97.8\% & 107 & 92.5\% \\
+Core library & 5,545 & 97.9\% & 4,845 & 89.0\% \\
+\code{io.kasp.rdf} (kasp-rdf) & 288 & 92.4\% & 235 & 89.4\% \\
 \midrule
-All & 4,337 & 97.9\% & 3,754 & 88.8\% \\
+All & 5,833 & 97.7\% & 5,080 & 89.0\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1427,10 +1728,13 @@ DLV2 supports neither \code{\#minimize} nor \code{\#const}. \file{cover.lp} ther
 constraint, and the script gives DLV2 a copy of each program with the constants written in.
 
 Table~\ref{tab:perf} shows the median of five runs on a desktop computer with an Intel Core
-Ultra~7 265 (20 hardware threads). The systems were kasp 0.3.0 on OpenJDK 25.0.5.1,
-clingo 5.6.2 from Debian's \code{gringo} package, and the static binary of DLV2 2.1.2 from the DLV website.
-All ran with
-default settings. kasp was measured at commit \code{aaf10e2}; later commits only add examples and documentation. Each solver searches on one thread; kasp's JVM adds threads for compilation
+Ultra~7 265 (20 hardware threads, 62~GiB of memory). The systems were kasp 0.4.0 on OpenJDK
+25.0.5.1, clingo 5.6.2 from Debian's \code{gringo} package, and the static binary of DLV2 2.1.2
+from the DLV website. All ran with default settings. kasp was measured at commit
+\code{1c77c9f}; the later commits of 0.4.0 do not change the ground programs of the benchmarks
+and change the solver only for cancelled threads. Other processes ran on the machine during the
+measurement (load average 8 to 9), so a difference of less than a factor of 2 between two short
+runs says little. Each solver searches on one thread; kasp's JVM adds threads for compilation
 and garbage collection. Each run started a new process, so kasp's times include the start of the
 JVM and class loading (first row); the AOT cache of Section~\ref{sec:cli} was not used. A run was stopped after 300~s. On optimization problems,
 clingo was given \code{-n 0}, because it proves an optimum only when it may compute more than
@@ -1453,102 +1757,152 @@ the command lines, including the start of each process. A run was stopped after 
 \cmidrule(lr){4-6}\cmidrule(l){7-9}
 Benchmark & Answer sets & Result & kasp & clingo & DLV2 & kasp & clingo & DLV2 \\
 \midrule
-start-up (a single fact) & 1 & satisfiable & 116 & 1 & 1 & 74 & 17 & 17 \\
-closure, $n = 300$ & 1 & satisfiable & 236 & 37 & 44 & 165 & 17 & 25 \\
-closure, $n = 1000$ & 1 & satisfiable & 772 & 650 & 500 & 664 & 146 & 250 \\
-closure, $n = 2000$ & 1 & satisfiable & 2,859 & 3,808 & 2,098 & 2,032 & 521 & 996 \\
-queens, $n = 8$, all & 92 & satisfiable & 163 & 4 & 6 & 85 & 17 & 17 \\
-queens, $n = 12$, all & 14,200 & satisfiable & 3,756 & 7,312 & 11,120 & 430 & 27 & 25 \\
-queens, $n = 40$, first & 1 & satisfiable & 366 & 221 & 305 & 324 & 25 & 25 \\
-queens, $n = 80$, first & 1 & satisfiable & 2,008 & 3,437 & 4,397 & 1,309 & 78 & 75 \\
-coloring, $n = 1000$ & 1 & satisfiable & 221 & 45 & 75 & 161 & 25 & 25 \\
-coloring, $n = 5000$ & 1 & satisfiable & 503 & 795 & 1,167 & 305 & 25 & 45 \\
-coloring, $n = 20000$ & 1 & satisfiable & 4,058 & timeout & timeout & 741 & -- & -- \\
-hamilton, $6 \times 6$ & 1 & satisfiable & 158 & 3 & 3 & 85 & 25 & 25 \\
-hamilton, $10 \times 10$ & 1 & satisfiable & 207 & 828 & 6 & 123 & 25 & 25 \\
-hamilton, $12 \times 12$ & 1 & satisfiable & 238 & 12,319 & 85 & 164 & 25 & 25 \\
-hamilton, $14 \times 14$ & 1 & satisfiable & 333 & timeout & 281 & 183 & -- & 25 \\
-hamilton, $20 \times 20$ & 1 & satisfiable & 27,116 & 6,486 & 742 & 1,595 & 25 & 25 \\
-cover, $n = 30$, optimal & 1 & cost 12 & 133 & 2 & 1 & 79 & 25 & 25 \\
-cover, $n = 40$, optimal & 1 & cost 20 & 136 & 31 & 1 & 82 & 25 & 25 \\
-cover, $n = 45$, optimal & 1 & cost 22 & 139 & 40 & 1 & 83 & 25 & 25 \\
-cover, $n = 50$, optimal & 1 & cost 26 & 140 & 345 & 2 & 83 & 25 & 25 \\
-cover, $n = 55$, optimal & 1 & cost 29 & 140 & 1,099 & 1 & 83 & 25 & 25 \\
-saturation, wheel with 8 spokes & 0 & unsatisfiable & 137 & 2 & 1 & 81 & 25 & 25 \\
-saturation, wheel with 201 spokes & 1 & satisfiable & 175 & 5 & 6 & 113 & 25 & 25 \\
+start-up (a single fact) & 1 & satisfiable & 177 & 2 & 3 & 78 & 17 & 17 \\
+closure, $n = 300$ & 1 & satisfiable & 446 & 55 & 66 & 144 & 17 & 27 \\
+closure, $n = 1000$ & 1 & satisfiable & 978 & 1,119 & 711 & 474 & 147 & 252 \\
+closure, $n = 2000$ & 1 & satisfiable & 2,322 & 4,732 & 2,412 & 1,354 & 521 & 997 \\
+queens, $n = 8$, all & 92 & satisfiable & 191 & 4 & 7 & 88 & 17 & 17 \\
+queens, $n = 12$, all & 14,200 & satisfiable & 2,804 & 7,598 & 11,538 & 490 & 28 & 27 \\
+queens, $n = 40$, first & 1 & satisfiable & 388 & 238 & 318 & 339 & 25 & 25 \\
+queens, $n = 80$, first & 1 & satisfiable & 1,988 & 4,214 & 6,416 & 1,141 & 79 & 78 \\
+coloring, $n = 1000$ & 1 & satisfiable & 308 & 61 & 88 & 145 & 25 & 25 \\
+coloring, $n = 5000$ & 1 & satisfiable & 554 & 837 & 1,280 & 267 & 25 & 47 \\
+coloring, $n = 20000$ & 1 & satisfiable & 4,060 & timeout & timeout & 764 & -- & -- \\
+hamilton, $6 \times 6$ & 1 & satisfiable & 168 & 3 & 3 & 88 & 25 & 25 \\
+hamilton, $10 \times 10$ & 1 & satisfiable & 197 & 842 & 7 & 103 & 25 & 25 \\
+hamilton, $12 \times 12$ & 1 & satisfiable & 194 & 12,499 & 86 & 106 & 25 & 25 \\
+hamilton, $14 \times 14$ & 1 & satisfiable & 243 & timeout & 278 & 142 & -- & 25 \\
+hamilton, $20 \times 20$ & 1 & satisfiable & 6,431 & 6,669 & 768 & 719 & 25 & 25 \\
+cover, $n = 30$, optimal & 1 & cost 12 & 174 & 3 & 2 & 81 & 25 & 25 \\
+cover, $n = 40$, optimal & 1 & cost 20 & 152 & 34 & 2 & 82 & 25 & 25 \\
+cover, $n = 45$, optimal & 1 & cost 22 & 162 & 47 & 2 & 81 & 25 & 25 \\
+cover, $n = 50$, optimal & 1 & cost 26 & 149 & 352 & 2 & 83 & 25 & 25 \\
+cover, $n = 55$, optimal & 1 & cost 29 & 156 & 1,131 & 2 & 85 & 25 & 25 \\
+saturation, wheel with 8 spokes & 0 & unsatisfiable & 144 & 2 & 1 & 83 & 25 & 25 \\
+saturation, wheel with 201 spokes & 1 & satisfiable & 181 & 6 & 7 & 109 & 25 & 25 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-On small instances, the start of the JVM dominated: kasp took 0.12~s for a single fact, and
-clingo and DLV2 about 1~ms. Nine instances took kasp less than 0.2~s, most of it for the start.
-An application that embeds kasp pays this cost once, when it starts (Table~\ref{tab:warm}). With
-the AOT cache of Section~\ref{sec:cli}, a single fact took 36~ms instead of 0.11~s (median of
-seven runs each).
+On small instances, the start of the JVM dominated: kasp took 0.18~s for a single fact (0.12~s in
+the quieter measurement for 0.3.0), and clingo and DLV2 2 to 3~ms. Eleven instances took kasp
+less than 0.2~s, most of it for the start. An application that embeds kasp pays this cost once,
+when it starts (Table~\ref{tab:warm}). In the measurements for 0.3.0, the AOT cache of
+Section~\ref{sec:cli} cut a single fact from 0.11~s to 36~ms (median of seven runs each).
 
 In the geometric mean over the instances that kasp and the other system both solved, without
-the start-up row, kasp took 2.4 times as long as clingo and 10 times as long as DLV2; for kasp
-0.2.0, the factors had been 8.2 and 33. clingo and DLV2 were both faster than kasp on 12 of the 22 instances, and on ten of these
-kasp took less than 0.4~s. kasp was faster than both on four: 12 and 80 queens, and the colorings
-with 5,000 and 20,000 nodes.
+the start-up row, kasp took 2.1 times as long as clingo and 8.3 times as long as DLV2; for kasp
+0.3.0 the factors had been 2.4 and 10, and for 0.2.0, 8.2 and 33. clingo and DLV2 were both
+faster than kasp on 10 of the 22 instances, and on nine of these kasp took less than 0.4~s.
+kasp was faster than both on six: 12 and 80 queens, the closure with $n = 2000$, the colorings
+with 5,000 and 20,000 nodes, and the Hamiltonian cycle on the $14 \times 14$ grid. On the
+closure, kasp and DLV2 differed by only 4\%, less than the variation between runs.
 
 Three closure and queens instances took kasp more than a second and were solved by all three
-systems. On the closure with $n = 2000$, which the grounder evaluates alone, kasp took 2.9~s,
-clingo 3.8~s, and DLV2 2.1~s. kasp 0.2.0 had taken 15.4~s, about half of it for comparing atoms
-whose hash codes collided; integer terms now have well-mixed hash codes, and the grounder
-compiles its plans (Section~\ref{sec:planning}). kasp enumerated all 14,200 solutions of
-12 queens in 3.8~s, against 7.3~s for clingo and 11.1~s for DLV2 (kasp 0.2.0: 11.9~s), and found
-a solution for 80 queens in 2.0~s, against 3.4~s and 4.4~s.
+systems. On the closure with $n = 2000$, which the grounder evaluates alone, kasp took 2.3~s,
+clingo 4.7~s, and DLV2 2.4~s. kasp 0.2.0 had taken 15.4~s, about half of it for comparing atoms
+whose hash codes collided, and kasp 0.3.0, with well-mixed hash codes and compiled plans
+(Section~\ref{sec:planning}), 2.9~s. kasp enumerated all 14,200 solutions of 12 queens in
+2.8~s, against 7.6~s for clingo and 11.5~s for DLV2 (kasp 0.3.0: 3.8~s), and found a solution
+for 80 queens in 2.0~s, against 4.2~s and 6.4~s.
 
-Core-guided optimization closed the gap on the vertex covers. kasp found every optimal cover in
-0.13 to 0.14~s, most of it for starting the JVM; run repeatedly in one JVM,
-the cover with 55 nodes took 3~ms (Table~\ref{tab:warm}). kasp 0.2.0, which optimized by branch
-and bound only, had taken 1.1~s for 45 nodes, 17.0~s for 50, and 156~s for 55. DLV2, whose
-default algorithm is also core-guided, found every optimal cover in at most 2~ms. clingo's
-default strategy is branch and bound, and its times grew from 40~ms for 45 nodes to 1.1~s for
-55. With its core-guided strategy (\code{--opt-strategy=usc}), clingo took 3 to 4~ms in single
-runs for covers of 45 to 60 nodes. kasp's own branch and bound (\code{--opt-strategy bb}) took
-0.4~s for 45 nodes, 4.0~s for 50 (median of three runs), and 21~s for 55 (one run), 10 to 19
-times as long as clingo's.
+Core-guided optimization keeps the vertex covers fast. kasp found every optimal cover in 0.15 to
+0.17~s, most of it for starting the JVM; run repeatedly in one JVM, the cover with 55 nodes took
+2~ms (Table~\ref{tab:warm}). kasp 0.2.0, which optimized by branch and bound only, had taken
+1.1~s for 45 nodes, 17.0~s for 50, and 156~s for 55. DLV2, whose default algorithm is also
+core-guided, found every optimal cover in at most 2~ms. clingo's default strategy is branch and
+bound, and its times grew from 47~ms for 45 nodes to 1.1~s for 55. With its core-guided strategy
+(\code{--opt-strategy=usc}), clingo took 3 to 4~ms in single runs for covers of 45 to 60 nodes
+in the measurements for 0.3.0. kasp's own branch and bound (\code{--opt-strategy bb}) took
+0.34~s for 45 nodes, 1.2~s for 50 (median of three runs), and 6.0~s for 55 (one run), 3 to 7
+times as long as clingo's; for kasp 0.3.0, it had been 0.4~s, 4.0~s, and 21~s.
 
-The Hamiltonian cycles show how much the search configuration matters. kasp found a cycle on the grids
-up to $14 \times 14$ in less than 0.4~s, and DLV2 in less than 0.3~s. clingo's default
-configuration took 0.8~s for $10 \times 10$ and 12.3~s for $12 \times 12$, and did not finish
-$14 \times 14$ within 300~s. clingo 5.8.3 from PyPI showed the same growth in single runs, with 7.0~s for
-$12 \times 12$ and no cycle on $14 \times 14$ within 60~s. With \code{--configuration=handy},
-clingo 5.6.2 solved $14 \times 14$ in 0.4~s. On the $20 \times 20$ grid, kasp was the slowest:
-it took 27.1~s (kasp 0.2.0: 66.9~s), clingo 6.5~s, and DLV2 0.7~s. With eight threads
-(Section~\ref{sec:parallel}), kasp took 2.1~s, and clingo 0.5~s with \code{-t 8} (medians of
-five runs). Both times varied widely from run to run: kasp's between 1.1 and 10.5~s, clingo's
-between 70~ms and 1.4~s.
+The Hamiltonian cycles show how much the search configuration matters. kasp found a cycle on the
+grids up to $14 \times 14$ in less than 0.25~s, and DLV2 in less than 0.3~s. clingo's default
+configuration took 0.8~s for $10 \times 10$ and 12.5~s for $12 \times 12$, and did not finish
+$14 \times 14$ within 300~s. In single runs for 0.3.0, clingo 5.8.3 from PyPI showed the same
+growth, with 7.0~s for $12 \times 12$ and no cycle on $14 \times 14$ within 60~s, and clingo
+5.6.2 with \code{--configuration=handy} solved $14 \times 14$ in 0.4~s. On the $20 \times 20$
+grid, kasp took 6.4~s with its default seed (kasp 0.3.0: 27.1~s; 0.2.0: 66.9~s), clingo 6.7~s,
+and DLV2 0.8~s.
 
-kasp was the only system to finish the coloring with 20,000 nodes, in 4.1~s (kasp 0.2.0: 20.2~s). The program builds
-its graph by testing all 200 million pairs of nodes against an arithmetic condition. gringo,
-clingo's grounder, did not finish grounding the program within 200~s when run alone. DLV2 did not finish
-within 300~s, although its grounder alone took 23~s in a single run. A real instance would list
+This search is heavy-tailed, so one seed says little. kasp was therefore also run with each of
+the seeds 1 to 20, on a quieter machine (load average 1.5 to 4) and in a new process each
+time. On one thread, it took between 0.30 and 18.6~s, with a median of 2.0~s; the default seed,
+at 6.3~s in the same series, was slower than 14 of the 20. In the measurements for the work on
+the search, clingo 5.6.2 had a median of 3.8~s over 20 seeds, and two of its seeds took more
+than 100~s. The default seed lost its luck with the change that gives facts no variable of
+their own (Section~\ref{sec:translation}). The SAT problem of the $20 \times 20$ grid shrank from
+6,241 to 4,320 variables, and the variable heap breaks ties in activity by its layout. With the
+commit before that change, the default seed needed 224 conflicts and 0.24~s; with the change, it
+needed 312,889 conflicts and 6.3~s. The file \file{docs/whitepaper/bench/hamilton-seeds.csv} lists these runs.
+
+Table~\ref{tab:threads} shows what more threads change on the larger instances. Grounding on
+eight threads with one solver thread (\code{--ground-threads 8}), which gives the same answer
+sets in the same order, cut the coloring with 20,000 nodes from 3.9~s to 1.4~s and 80 queens from
+1.6~s to 1.3~s. The closures, whose time goes to numbering atoms, and the Hamiltonian cycle,
+which is grounded in milliseconds, did not change. With \code{-t 8}, the solver also runs a
+portfolio of eight engines. It cut the $20 \times 20$ Hamiltonian cycle from 6.4~s to 0.65~s,
+but every other instance took longer than with \code{--ground-threads 8} alone and used several
+times the memory: 80 queens peaked at 6.3~GiB instead of 1.1~GiB. Each engine keeps its own copy
+of the SAT problem, and starting the engines costs more than they gain when the sequential search
+is already fast. With engine 0 of the portfolio given each of the seeds 1 to 20, the
+$20 \times 20$ cycle took between 0.46 and 1.29~s, with a median of 0.59~s. In the measurements
+for 0.3.0, clingo with \code{-t 8} took 0.5~s, varying between 70~ms and 1.4~s.
+
+\begin{table}[htbp]
+\centering
+\caption{kasp with one thread, with eight grounding threads and one solver thread, and with
+eight threads for both: wall-clock time (median of five runs) and peak resident memory (maximum
+of the five). Measured separately from Table~\ref{tab:perf} (load average 5 to 15), so the
+times on one thread differ.}
+\label{tab:threads}
+\footnotesize
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{Time (ms)} & \multicolumn{2}{c}{Memory (MiB)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Benchmark & \code{-t 1} & \code{--ground-threads 8} & \code{-t 8} & \code{-t 1} & \code{-t 8} \\
+\midrule
+closure, $n = 1000$ & 576 & 572 & 735 & 475 & 943 \\
+closure, $n = 2000$ & 2,141 & 2,211 & 2,394 & 1,371 & 3,012 \\
+queens, $n = 40$, first & 443 & 477 & 815 & 341 & 988 \\
+queens, $n = 80$, first & 1,619 & 1,257 & 2,136 & 1,146 & 6,436 \\
+coloring, $n = 5000$ & 504 & 418 & 929 & 267 & 722 \\
+coloring, $n = 20000$ & 3,874 & 1,392 & 2,119 & 773 & 2,803 \\
+hamilton, $20 \times 20$ & 6,432 & 6,415 & 650 & 728 & 766 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+kasp was the only system to finish the coloring with 20,000 nodes, in 4.1~s (kasp 0.2.0:
+20.2~s), and in 1.4~s with eight grounding threads. The program builds
+its graph by testing all 200 million pairs of nodes against an arithmetic condition. In the
+measurements for 0.3.0, gringo did not finish grounding the program within 200~s when run alone,
+and DLV2's grounder alone took 23~s in a single run. A real instance would list
 its edges as facts, so this row measures an unusual program, not a typical one. The saturation
 programs were easy for all three systems; hard disjunctive programs have not been measured.
 
-kasp used more memory on every instance, from 74~MiB for a single fact up to 2.0~GiB for the
-closure with $n = 2000$. clingo used at most 521~MiB, and DLV2 at most 996~MiB. Much of this
+kasp used more memory on every instance, from 78~MiB for a single fact up to 1.3~GiB for the
+closure with $n = 2000$. clingo used at most 521~MiB, and DLV2 at most 997~MiB. Much of this
 reflects the JVM's default heap limit of a quarter of the physical memory: the heap can grow far
-before the garbage collector has to reclaim space. Queens with $n = 80$ peaked at 1.3~GiB, but
-took only slightly longer with the heap limited to 512~MiB: 2.3~s against 2.1~s, in the median of
+before the garbage collector has to reclaim space. Queens with $n = 80$ peaked at 1.1~GiB, but
+took only slightly longer with the heap limited to 512~MiB: 1.7~s against 1.6~s, in the median of
 three runs. With 256~MiB, it ran out of memory.
 
 Table~\ref{tab:warm} shows what an application that keeps its JVM running can expect. Once the
-just-in-time (JIT) compiler had compiled the hot code, kasp solved the small instances in 3 to 23~ms, close to
-clingo and DLV2 and on some instances faster. The coloring with 1,000 nodes, which took kasp
-0.22~s in a new process, took 22~ms, against 45~ms for clingo and 75~ms for DLV2. Large instances
-gained less, because their run time is search and grounding, not start-up: the closure with
-$n = 2000$ took 2.1~s, as long as with DLV2.
+just-in-time (JIT) compiler had compiled the hot code, kasp solved the small instances in 2 to
+22~ms, close to clingo and DLV2 and on some instances faster. The coloring with 1,000 nodes, which
+took kasp 0.31~s in a new process, took 22~ms, against 61~ms for clingo and 88~ms for DLV2. Large
+instances gained less, because their run time is search and grounding, not start-up: the closure
+with $n = 2000$ took 1.6~s.
 
 \begin{table}[htbp]
 \centering
 \caption{kasp run ten times in one JVM: the first run and the median of the nine runs after it,
-timed inside the JVM without the start of the process (\code{scripts/benchmark.py --warm 10}).
-The times of clingo and DLV2 are those of Table~\ref{tab:perf}, which include the start of their
-processes (about 1~ms).}
+timed inside the JVM without the start of the process (\code{scripts/benchmark.py --warm 10}),
+measured separately from Table~\ref{tab:perf} (load average 3 to 6). The times of clingo and
+DLV2 are those of Table~\ref{tab:perf}, which include the start of their processes (2 to 3~ms).}
 \label{tab:warm}
 \footnotesize
 \begin{tabular}{@{}lrrrr@{}}
@@ -1557,16 +1911,16 @@ processes (about 1~ms).}
 \cmidrule(l){2-5}
 Benchmark & kasp, first run & kasp, warm & clingo & DLV2 \\
 \midrule
-queens, $n = 8$, all & 98 & 8 & 4 & 6 \\
-saturation, wheel with 201 spokes & 110 & 9 & 5 & 6 \\
-coloring, $n = 1000$ & 148 & 22 & 45 & 75 \\
-hamilton, $12 \times 12$ & 164 & 23 & 12,319 & 85 \\
-cover, $n = 55$, optimal & 79 & 3 & 1,099 & 1 \\
-queens, $n = 40$, first & 300 & 103 & 221 & 305 \\
-coloring, $n = 5000$ & 414 & 225 & 795 & 1,167 \\
-closure, $n = 1000$ & 609 & 400 & 650 & 500 \\
-closure, $n = 2000$ & 2,301 & 2,115 & 3,808 & 2,098 \\
-queens, $n = 12$, all & 3,521 & 3,321 & 7,312 & 11,120 \\
+queens, $n = 8$, all & 100 & 7 & 4 & 7 \\
+saturation, wheel with 201 spokes & 81 & 10 & 6 & 7 \\
+coloring, $n = 1000$ & 142 & 22 & 61 & 88 \\
+hamilton, $12 \times 12$ & 88 & 10 & 12,499 & 86 \\
+cover, $n = 55$, optimal & 80 & 2 & 1,131 & 2 \\
+queens, $n = 40$, first & 286 & 100 & 238 & 318 \\
+coloring, $n = 5000$ & 405 & 220 & 837 & 1,280 \\
+closure, $n = 1000$ & 438 & 253 & 1,119 & 711 \\
+closure, $n = 2000$ & 1,623 & 1,602 & 4,732 & 2,412 \\
+queens, $n = 12$, all & 2,555 & 2,410 & 7,598 & 11,538 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1574,8 +1928,9 @@ queens, $n = 12$, all & 3,521 & 3,321 & 7,312 & 11,120 \\
 The comparison has limits. The six programs are small, written for this report, and generate
 their instances in the program itself; they are not the instance sets of the ASP
 Competitions~\cite{aspcomp7}. All systems ran with default settings on one thread, and the
-covers and the Hamiltonian cycles show that another configuration can change the order. The
-times include printing the answer sets, and they come from a single machine.
+covers and the Hamiltonian cycles show that another configuration, or for kasp another seed,
+can change the order. The times include printing the answer sets, and they come from a single
+machine that other processes shared.
 
 % ====================================================================================
 \Needspace{10\baselineskip}
@@ -1604,7 +1959,9 @@ any value as a correctly quoted term and should be used for values that do not c
 program's author. Inputs passed with \code{input} are mapped, never inserted as text.
 
 kasp solves in-process with its own grounder and solver instead of calling DLV. It reads
-database tables into memory instead of evaluating modules inside the database with DLV-DB.
+database tables into memory instead of evaluating modules inside the database with DLV-DB. With
+push-down, the database or the SPARQL endpoint applies the selections and semi-joins that the
+rules imply, and kasp evaluates the rest.
 
 \subsection{Risks and Limitations}
 \label{sec:risks}
@@ -1612,58 +1969,79 @@ database tables into memory instead of evaluating modules inside the database wi
 The following limitations apply to the current version.
 
 \begin{itemize}
+\item \emph{Known defects.} Two defects that the reviews found are still open, and both give
+  wrong answer sets. A choice rule without a body is instantiated once, before the atom in the
+  condition of one of its elements is derived in the same component, so the element is lost:
+  \code{\{r : q\}. q :- r. q :- t. t.} has the answer sets $\{q, t\}$ and $\{q, r, t\}$, and
+  kasp finds only the first. An aggregate compared with \code{=} to a global variable counts
+  elements of the instances for other values of that variable: from
+  \code{p(X) :- dom(X), X = \#count\{a : q(X); b : q(X)\}. q(1). dom(1..2).}, kasp derives
+  \code{p(2)}. A comparison with \code{>=} or with a constant bound is not affected. When a
+  review compared kasp with the oracle on 50,000 random programs, the first defect accounted for
+  all 75 programs that kasp still answered wrongly; on 30,000 programs, the second accounted for
+  214.
 \item \emph{Performance.} The grounder and solver implement the standard techniques, but without
   the preprocessing and engineering of mature systems. clingo and DLV2 were both
-  faster on 12 of the 22 benchmark instances (Section~\ref{sec:perf}), most of them small
-  instances on which the start of the JVM dominated. On the largest Hamiltonian cycle, kasp took
-  4 times as long as clingo and 37 times as long as DLV2, and its parallel portfolio varied
-  widely from run to run. Applications with large or hard instances may need a mature solver.
-\item \emph{Language.} Aggregates must be stratified. Pools (\code{p(1;2)}), absolute values
-  (\code{|X|}), \code{\#include}, \code{\#external}, \code{\#program}, and theory atoms are not
-  supported. Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
+  faster on 10 of the 22 benchmark instances (Section~\ref{sec:perf}), most of them small
+  instances on which the start of the JVM dominated. On the largest Hamiltonian cycle, kasp's time
+  on one thread depended on the seed and varied between 0.3 and 18.6~s, against 0.8~s for DLV2.
+  A portfolio of eight threads took between 0.46 and 1.29~s, but every engine keeps its own copy
+  of the SAT problem. Applications with large or hard instances may need a mature solver.
+\item \emph{Language.} Aggregates may be recursive only if they are convex. Theory atoms and
+  program parts other than \code{base} are not supported, and external atoms keep the value
+  written in the program, because kasp has no interface for assigning them.
+  Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
   Division by zero makes an instance of a rule or weak constraint inapplicable.
 \item \emph{Memory.} The ground program, the rows of database tables, the solutions of SPARQL
   queries, and the blocking clauses of an enumeration are held in memory. With several solver
-  threads, every engine keeps its own copy of the SAT problem.
+  threads, every engine keeps its own copy of the SAT problem. The buffers of parallel grounding
+  are limited to 16~MB whatever the size of the heap, so a very small heap can run out of
+  memory with several grounding threads.
 \item \emph{Validation at run time.} Rules are checked when a module is solved, not when the
   application is compiled.
 \item \emph{SQL \textup{\code{NULL}}.} \code{NULL} becomes the symbol \code{null}. The term order
   places all symbols after all integers, so \code{H > 20} holds for \code{H = null}. Rules have
   to exclude \code{null} explicitly. The strings \code{"null"} and \code{"generatedvalue"} map to
   the same symbols as \code{null} and a generated identifier.
-\item \emph{RDF literals.} Language tags and most datatypes are lost on the way to ASP terms
-  (Section~\ref{sec:rdf}).
+\item \emph{Push-down.} With push-down on, a relation that is neither shown nor an \code{output}
+  reads back only the rows that were read (Section~\ref{sec:pushdown}). On a local Jena dataset,
+  a semi-join can make a read slower.
+\item \emph{RDF literals.} With the default mapping, language tags and most datatypes are lost on
+  the way to ASP terms; \code{LiteralMapping.Exact} keeps them (Section~\ref{sec:rdf}).
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp 0.3.0 is the third release, after 0.2.0.
-  Its API may still change. In 0.2.0, results that may be absent became \code{Option}
-  values instead of \code{null}; since 0.2.0, \code{solve} returns an \code{AnswerSets} sequence
-  that can be closed.
+\item \emph{Maturity.} kasp 0.4.0 is the fourth release. Its API may still change, although
+  0.4.0 keeps the JVM signatures of 0.3.0, so that code compiled against 0.3.0 still links. In
+  0.2.0, results that may be absent became \code{Option} values instead of \code{null}; since
+  0.2.0, \code{solve} returns an \code{AnswerSets} sequence that can be closed. Since facts have
+  no variable of their own, the answer sets of some programs with facts come in another order
+  than in 0.3.0, for 5 of the 22 example programs; the answer sets themselves are the same.
 \end{itemize}
 
 \subsection{Future Work}
 \label{sec:future}
 
-The comparison in Section~\ref{sec:perf} shows where to continue. The search on large
-Hamiltonian cycles is the weakest point: on the $20 \times 20$ grid, kasp took 4 times as long as
-clingo and 37 times as long as DLV2 on one thread. A portfolio with eight threads helped, but its
-times varied between 1.1 and 10.5~s. The start of the JVM comes next. It dominated
-the small instances; the AOT cache cut it to a third, and a native image might cut it
-further, but has not been tried. Grounding runs on one thread. The ground program depends on
-the order in which the grounder interns atoms and simplifies rules, so a parallel grounder with
-the same output would have to be designed differently. A comparison on the instance sets of the ASP
-Competitions~\cite{aspcomp7} would test kasp on harder and more varied problems than the six
-programs of this report. Recursive aggregates, pools, and the remaining
-ASP-Core-2 directives would complete the language. Module increments suggest multi-shot solving
-in the style of clingo~\cite{clingo}, which keeps the ground program and learnt clauses between
-calls instead of starting over.
+The two open defects come first. Choice elements with a condition have to be grounded
+semi-naively, as rules of their own, which would also remove a cost that grows quadratically
+with the length of a chain through a choice condition. The instances of an aggregate have to be
+kept apart by the values of the global variables it is compared with.
+
+The comparison in Section~\ref{sec:perf} shows where to continue on performance. The search on
+large Hamiltonian cycles is fast in the median but heavy-tailed, so a single run can take nine
+times as long as the median; a branching heuristic that suits the cycle structure, or a more
+consistent portfolio, might help. The start of the JVM dominated the small instances. The AOT
+cache cut it to a third, and \file{scripts/build-native-image.sh} builds a native executable,
+but whether the executable pays off, also on long runs, has not been measured reliably. A
+comparison on the instance sets of the ASP Competitions~\cite{aspcomp7} would test kasp on
+harder and more varied problems than the six programs of this report. Module increments
+suggest multi-shot solving in the style of clingo~\cite{clingo}, which keeps the ground program
+and learnt clauses between calls instead of starting over. Theory atoms would complete the
+language.
 
 On the integration side, a Kotlin compiler plug-in or symbol processor could check the ASP text
-of modules at compile time against the mapped classes, as Jdlvc did. Database modules could push
-selections and joins into SQL or SPARQL instead of reading whole tables or graphs. kasp-rdf could
-keep datatypes and language tags in function terms. A pluggable back end could hand
-very large instances to an external solver while keeping kasp's mapping and API.
+of modules at compile time against the mapped classes, as Jdlvc did. A pluggable back end could
+hand very large instances to an external solver while keeping kasp's mapping and API.
 
 % ====================================================================================
 \section{Conclusion}
@@ -1675,19 +2053,22 @@ built with a DSL, and objects of the application's own classes, including JPA en
 and come out. Named notation and navigation are rewritten and checked against the mappings, and
 database tables and the results of SPARQL queries become facts. Every failure is a typed value that callers receive as an
 \code{Either}, as an exception, or through their own \code{Raise} context. For RQ2, a grounder
-and solver written in Kotlin cover the core of ASP-Core-2, including disjunction, choice rules,
-stratified aggregates, and weak constraints. These constructs suffice for all examples of the
-JASP paper, including the team-building application, which \code{ModuleSpec} reproduces
-(Section~\ref{sec:tests}). The grounder and solver agree with a brute-force implementation of the
-semantics on 1,200 random programs. Seventeen of the 22 benchmark instances took kasp less than
-0.8~s, including the start of the JVM.
+and solver written in Kotlin cover ASP-Core-2 except theory atoms, including disjunction, choice
+rules, convex aggregates in recursion, and weak constraints. These constructs suffice for all
+examples of the JASP paper, including the team-building application, which \code{ModuleSpec}
+reproduces (Section~\ref{sec:tests}). The grounder and solver agree with a brute-force
+implementation of the semantics on 1,200 random programs in the test suite and on far more in
+the reviews, apart from two known defects. Sixteen of the 22 benchmark instances took kasp less
+than 0.8~s, including the start of the JVM.
 
 These answers hold within the limits of Section~\ref{sec:risks}. kasp validates rules at run
-time instead of at compile time, and it supports aggregates only without recursion. clingo and
-DLV2 were faster on most small benchmark instances, on which the start of the JVM dominated, and
-on the largest Hamiltonian cycle, by factors of 4 and 37. On the three large closure and queens
-instances that all three systems solved, kasp was faster than clingo, and faster than DLV2
-except on the closure, where it took 1.4 times as long. For applications in which ASP solves a well-delimited part of the business logic, such as
+time instead of at compile time, it supports recursion only through convex aggregates, and two
+known defects give wrong answer sets for some programs with choice conditions or aggregates.
+clingo and DLV2 were faster on most small benchmark instances, on which the start of the JVM
+dominated. On the largest Hamiltonian cycle, kasp's time on one thread depended on the seed,
+with a median of 2.0~s, against 0.8~s for DLV2 and 6.7~s for clingo with their default
+settings. On the three large closure and queens instances that all three systems solved, kasp
+was faster than clingo and DLV2, on the closure by less than the variation between runs. For applications in which ASP solves a well-delimited part of the business logic, such as
 allocation or configuration, kasp removes the glue code and the external solver that made ASP
 hard to use from the JVM.
 
@@ -1708,10 +2089,15 @@ Live with \code{latexmk} and \code{biber}. The benchmark script finds clingo and
 or through the environment variables \code{CLINGO} and \code{DLV}. On Debian and Ubuntu, clingo
 comes with the \code{gringo} package. DLV2 is a binary from the DLV website; its license allows
 academic and non-commercial educational use and use by non-profit organizations. A system that is missing is left out of the table.
+The thread comparison (Table~\ref{tab:threads}) used the option \code{--kasp NAME=COMMAND} of
+the script, once for each setting. The series over 20 seeds in Section~\ref{sec:perf} set the
+seed of the solver through an internal interface, with a small driver that is not part of the
+repository; \file{docs/whitepaper/bench} holds the data of both, and of the warm runs, as CSV
+files.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 656 tests, write the coverage reports
+mvn verify                      # build, run the 874 tests, write the coverage reports
 scripts/benchmark.py --runs 5   # the comparison table; --format latex for this report
 scripts/benchmark.py --systems kasp --warm 10   # kasp run ten times in one JVM
 scripts/build-aot-cache.sh      # optional AOT cache for scripts/kasp (JDK 25)
@@ -1738,17 +2124,19 @@ Construct & Syntax \\
 \midrule
 Terms & integers, symbolic constants, strings, function terms, variables, anonymous variables
 \code{\_}, \code{\#inf}, \code{\#sup} \\
-Arithmetic & \code{+ - * / \textbackslash\ **}, unary minus; intervals \code{1..n} in heads and assignments \\
+Arithmetic & \code{+ - * / \textbackslash\ **}, unary minus, absolute value \code{|X|}; intervals \code{1..n} in heads and assignments \\
+Pools & \code{p(1;2)}, \code{p(1,2;3)}, \code{f(a;b)} in atoms and terms, expanded as by gringo \\
 Literals & atoms, classical negation \code{-p(X)}, default negation \code{not}, comparisons
 \code{= != < <= > >=} \\
 Heads & atoms, disjunctions (\code{a | b}, \code{a ; b}, \code{a v b}), choices with bounds and
 conditions (\code{1 \{ p(X) : q(X) \} 2}), empty (constraints) \\
 Aggregates & \code{\#count}, \code{\#sum}, \code{\#min}, \code{\#max} in bodies, with one or two
-guards, and as assignments \code{N = \#count\{...\}}; stratified only \\
+guards, and as assignments \code{N = \#count\{...\}}; in recursion only if convex \\
 Optimization & weak constraints \code{:\textasciitilde\ body. [w@l, t...]} (a tuple counts once per level),
 \code{\#minimize}, \code{\#maximize} \\
 Named notation & \code{p(column: Term, ...)}, \code{[alias.path.to.value](Key, Value)} (kasp modules only) \\
-Directives & \code{\#const n = 3.}, \code{\#show p/2.}, \code{\#show.} \\
+Directives & \code{\#const n = 3.}, \code{\#show p/2.}, \code{\#show.}, \code{\#include "file".},
+\code{\#program base.}, \code{\#external p(X) : q(X). [true]} \\
 Comments & \code{\%} to the end of the line, \code{\%* ... *\%} \\
 \bottomrule
 \end{tabularx}
