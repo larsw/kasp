@@ -5,11 +5,12 @@ program stays *byte for byte* the same as with one thread.
 
 In short: other threads run parts of a large join, and the calling thread turns the results into ground
 rules in the order of the sequential grounder. That pays off where the join dominates (coloring with 20,000 nodes: 7.2 s on one thread, 1.4 s on eight).
-Where it does not, it gains nothing (transitive closure, where 2 to 3% of the time is join), and a rule
-whose join yields an instance for nearly every candidate it visits is not split at all: the calling
-thread finds out on a first part, which it grounds itself, or backs off when the threads do less of the
-work than it does. It is tied to the existing thread option (`SolveOptions.threads`, `-t N`), and one
-thread runs the sequential code.
+Where it does not, it gains nothing (transitive closure, where 2 to 3% of the time is join). A rule
+whose join yields an instance for nearly every candidate it visits gains nothing either: the calling
+thread grounds a first part itself and does not split the rule if that part shows it, and otherwise
+backs off after a few parts per thread, once these show it (the first part may come from a sparse
+region of the join) or the threads do less of the work than it does. It is tied to the existing
+thread option (`SolveOptions.threads`, `-t N`), and one thread runs the sequential code.
 
 ## Where the time goes
 
@@ -62,33 +63,45 @@ other threads may do depends on the rule:
 
 The output is the same by construction, not by repair: every shared table is changed by one
 thread, in the sequential order. Errors too: an error ends its part after the last complete chunk
-of its candidates (a part has about 8), and the calling thread grounds the other candidates of the
-part itself, as on one thread, so that it raises the error where one thread would. That holds for a
-stack overflow as well: the other threads have the default stack size, which can be smaller than the
-caller's, and a part that overflows it is grounded again on the calling thread.
+of its candidates (a part has about 8). The calling thread stops the other parts, waits until they
+have ended, and grounds the other candidates of the part itself, as on one thread, so that it raises
+the error where one thread would. That holds for a stack overflow as well, also one while a thread
+compiles its copy of the plan (terms nested thousands deep): the other threads have the default stack
+size, which can be smaller than the caller's, and a part that overflows it is grounded again on the
+calling thread. So does running out of memory on another thread.
 
-Threads read shared tables without locks. This is safe because what they read does not change during
-a pass: relations other than the head's, and their indexes, which are looked up before the parts
-start. The split match may read the head's own relation while it grows, so it uses the arrays as they
-were at the start; growth replaces the arrays and writes only beyond the old end. Each thread has its
-own copy of the compiled plan, whose steps contain buffers.
+Threads read shared tables without locks, except for building an index. This is safe because what
+they read does not change during a pass. The relations of the matches up to the cut, and their
+indexes, are looked up by the calling thread before the parts start. The split match may read the
+head's own relation while it grows, so it uses the arrays as they were at the start; growth replaces
+the arrays and writes only beyond the old end. In constraints, the matches inside aggregates look up
+their relations on the other threads, when all atoms are known; the first to need an index on a
+relation builds it, under the relation's lock (`Relation.index`). Each thread has its own copy of the
+compiled plan, whose steps contain buffers.
 
 **Scheduling** (`OrderedTasks`). With `-t N`, N threads compute parts, at most 4 per thread ahead
 of the one that is due. When the part that is due is not started, the calling thread computes it;
 when another thread is busy with it, the calling thread waits. (Computing a later part meanwhile,
 as a first version did, delays the due one by as long as that later part takes.)
 
-**Memory.** A part holds at most 2^16 words: a reference or number per variable and matched atom
-of each instance, about 48 per ground rule (parts of constraints keep their rules in a set, without
-duplicates). A part that would hold more ends after its last complete chunk, and the calling thread
-grounds its other candidates itself. With the parts ahead, results in transit take some megabytes
-per thread (2 MB for the words, plus terms that instances compute, such as `X+Y`), whatever the
-rule. The ground program itself is the same as on one thread.
+**Memory.** A part holds at most 2^16 words (512 KB), and all parts of a split computed ahead at
+most 2^21 words (16 MB) together, whatever the number of threads. A part is charged a word per
+variable and matched atom of each instance of a rule with a head (for the room in its arrays,
+before it is used), and for a ground rule what it takes: 32 words, 3 per atom, and for each element
+of an aggregate 16 more, besides its atoms and terms. (Parts of constraints keep their rules in a
+set, without duplicates; a constraint with a `#count` over thousands of atoms has rules of tens of
+thousands of words, and the parts of each thread keep their own copies of the rules they find.) A
+part that would go beyond either bound ends after its last complete chunk; the calling thread stops
+the other parts and grounds the rest of that part itself, and the parts that follow are smaller. So
+the results in transit take at most 16 MB, plus terms that instances compute (such as `X+Y`), plus,
+on each thread, the rule it is grounding. The ground program itself is the same as on one thread.
 
-**Ending.** The parts of a split look at a shared flag every 4,096 candidates of a match. Once the
-calling thread no longer wants their results (an error, or the split ends early, see below), it sets
-the flag, and returns only when none of them runs any more. When grounding ends, normally or with an
-error, its threads have ended too.
+**Ending.** The parts of a split look at a shared flag every 4,096 candidates of a match, and every
+4,096 values of an interval or of an aggregate that assigns a variable. Once the calling thread no
+longer wants their results (a part that ended early, an error, or the split ends, see below), it sets
+the flag, and goes on only when none of them runs any more. When grounding ends, normally or with an
+error, its threads have ended too, also if starting one of them failed: ending them allocates
+nothing.
 
 **When to split** (`GroundParallelism`). The candidates a pass visits are estimated from the sizes of
 relations and indexes. Below 200,000 (about a millisecond) the pass stays on one thread; parts aim at
@@ -102,8 +115,13 @@ threads makes it more. So the split *backs off*:
 
 - the calling thread grounds the first part itself, counting the candidates it visits and the
   instances: with fewer than 4 candidates per instance, the rule is not split;
-- after 2N parts, it compares the time the parts took with the time it took to take their results,
-  and stops splitting when the parts took less;
+- after 2N parts, it stops splitting when the parts took less time than it took to take their
+  results, or when the first part and the parts so far, together, found an instance for every 4
+  candidates or fewer. The first part alone can mislead: in the dense join it covers the
+  smallest values of `X` and `Y`, where only 1 candidate in 14 is an instance, while 5 in 6 are
+  over the whole join. Counted over the parts, the split ends within the first value of `X`;
+  the time alone did not end it, as copying the instances keeps the other threads about as busy as
+  the calling thread, which made grounding 20% slower on 16 threads than on one in a fresh JVM;
 - a part that failed ends the split, and so does a part of a single candidate that was too large to
   hold. Other parts that were too large to hold are followed by smaller ones, with half as many
   candidates as fitted: the constraints of n-queens yield many ground rules per candidate, but the
@@ -148,34 +166,39 @@ garbage collector already uses several threads, and cores of hybrid processors d
 Grounding time (`--stats`) in a warm JVM: median of the runs in three rounds, in which the
 configurations took turns; the first run of each JVM is left out. The machine is an Intel Core Ultra 7 165H
 (a laptop: 6 fast cores with 2 threads each, 10 slower ones) with OpenJDK 25, and was not idle (a load
-average of 5 to 12 from other work). "Before" is commit `b5fa83b`; the column for 1 thread shows the
-sequential improvements described under [Alternatives](#alternatives). The last column is the first
-version of this work (`17589a2`), before the changes for memory, errors and dense joins. `dense` is
+average of 4 to 19 from other work, highest in the first and last round). "Before" is commit
+`b5fa83b`; the column for 1 thread shows the sequential improvements described under
+[Alternatives](#alternatives). The last column is the previous version of this work (`ac11ebd`),
+before the changes for the memory of large ground rules, the stack of the other threads while
+compiling, stopping parts in long loops and backing off on dense joins. `dense` is
 `n(1..n). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.`
 
-| ms | before | 1 thread | 2 threads | 4 threads | 8 threads | 1 → 8 threads | first version, 8 threads |
+| ms | before | 1 thread | 2 threads | 4 threads | 8 threads | 1 → 8 threads | previous version, 8 threads |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| closure n=300 | 117 | 66 | 80 | 71 | 55 | noise | 83 |
-| closure n=1000 | 1,497 | 953 | 902 | 899 | 954 | 1.0 | 1,071 |
-| closure n=2000 | 7,320 | 4,626 | 5,831 | 4,584 | 4,468 | 1.0 | 4,756 |
-| coloring n=5000 | 564 | 526 | 326 | 202 | 143 | 3.7 | 149 |
-| coloring n=20000 | 7,656 | 7,170 | 3,962 | 2,275 | 1,415 | 5.1 | 1,472 |
-| queens n=40 | 239 | 223 | 161 | 129 | 91 | 2.5 | 94 |
-| queens n=80 | 2,990 | 2,305 | 1,463 | 1,131 | 1,025 | 2.2 | 935 |
-| hamilton k=20 | 26 | 19 | 17 | 17 | 18 | noise | 21 |
-| dense n=300 | 2,951 | 2,137 | 2,187 | 2,153 | 2,176 | 1.0 | 3,674 |
+| closure n=300 | 117 | 69 | 67 | 74 | 52 | noise | 51 |
+| closure n=1000 | 1,447 | 888 | 1,035 | 982 | 934 | 1.0 | 922 |
+| closure n=2000 | 7,806 | 4,629 | 4,604 | 4,821 | 5,126 | 0.9 | 6,044 |
+| coloring n=5000 | 546 | 536 | 314 | 229 | 189 | 2.8 | 172 |
+| coloring n=20000 | 8,092 | 7,527 | 4,177 | 2,224 | 1,370 | 5.5 | 2,666 |
+| queens n=40 | 300 | 212 | 182 | 121 | 112 | 1.9 | 110 |
+| queens n=80 | 5,661 | 2,485 | 2,142 | 1,265 | 984 | 2.5 | 1,052 |
+| hamilton k=20 | 26 | 18 | 18 | 25 | 17 | noise | 19 |
+| dense n=300 | 3,058 | 2,135 | 2,187 | 2,156 | 2,142 | 1.0 | 2,120 |
 
 The speed-up for coloring is close to the bound up to 4 threads; with 8, the slower cores take part.
-Queens with 80 rows is about 10% slower on 8 threads than with the first version. A likely cause
-(not verified): the parts of its column constraint, `:- q(R1,C), q(R2,C), R1 < R2.`, hold some
-25,000 ground rules each, more than a part may hold; they are followed by smaller parts, and the
-parts computed ahead are discarded. The dense join is grounded on one thread after a first part
-(the first version took 3.7 s on 8 threads here, and ran out of memory with a heap of 256 MB for
-n=600); on one thread it got faster with the last change under [Alternatives](#alternatives).
-Single runs of the closure vary by up to 30% on this machine, which explains its column for 2 threads.
-In a fresh JVM the gain is smaller for short runs: with the first version, `kasp --ground` on
-coloring took 10.4 s before, 9.5 s on one thread and 3.0 s on eight for n=20000, but for n=5000 and
-queens n=40 the differences were within the noise.
+The changes since the previous version cost nothing measurable on these programs: their parts hold
+far less than the budgets, and their constraints have no aggregates. The differences in its column
+(coloring n=20000, closure n=2000) are within the noise of this loaded machine, where single runs
+of the closure vary by up to 30%; the closure gains nothing from threads, and 8 of them compete with
+the other work for the cores. The dense join is grounded on one thread: for n=300 after the first
+part, which this thread grounds itself.
+
+For n=600 the first part covers a sparse region of the join, and in a fresh JVM (`kasp --ground`,
+two runs each) the previous version went on splitting to the end: 14.7 s on one thread, 15.2 s on 8
+and 17.9 s on 16. Counting instances over all parts, the split ends within the first value of `X`:
+14.6 s, 15.0 s and 14.7 s. In a fresh JVM the gain is smaller for short runs: with the first version
+(`17589a2`), `kasp --ground` on coloring took 10.4 s before, 9.5 s on one thread and 3.0 s on eight for n=20000, but
+for n=5000 and queens n=40 the differences were within the noise.
 
 ## Alternatives
 
@@ -219,7 +242,7 @@ limit for the others. Four changes, all without effect on the output, came with 
 - the literals of a ground body are sorted and freed of duplicates in place. Most bodies are empty
   or short, and `distinct().sorted()` allocated sets that the JIT compiler removed only when it
   inlined enough. On the dense join `bad(X) :- n(X), n(Y), n(Z), X+Y > Z.` with n = 600 and
-  `-t 8`, where the split is given up after a first part, it did not, and grounding took 21 s
+  `-t 8`, where the split was given up after a first part, it did not, and grounding took 21 s
   instead of 13.5 s on one thread (now both 14.5 s).
 
 ## Tests
@@ -228,14 +251,32 @@ limit for the others. Four changes, all without effect on the output, came with 
 the text of the ground program (or the error) with that of one thread, for 2, 3 and 8 threads: all
 golden cases, all examples, and 1,500 random programs with recursion, negation, disjunctions,
 choices, pools, intervals, `#external`, weak constraints and (recursive) aggregates. With 2 threads
-every split goes on to the end; with 3, parts hold at most 24 words, so that most end early and the
-calling thread grounds the rest; with 8, the split backs off as by default. Larger benchmark
-programs run with the default thresholds, and `--ground -t N` on a program with `#include`.
+every split goes on to the end; with 3, a part holds at most 96 words (two or three small ground
+rules) and the parts ahead at most 160, so that most end early and the calling thread grounds the
+rest; with 8, the split backs off as by default. Larger benchmark programs run with the default
+thresholds, and `--ground -t N` on a program with `#include`.
 
-Regression tests for the problems of a first version: a dense join (`bad(X) :- n(X), n(Y), n(Z),
-X+Y > Z.` with n = 300) grounded with `-t 8` and `-t 3` in a JVM with 64 MB of heap (one thread
-needs less than that; the first version ran out of memory); an error in the first instance of a weak
-constraint whose other parts have millions of instances, which must come within 5 s, the same as on
-one thread, with no grounding thread left when `solve` has raised it; and terms nested 5,000 deep,
-which overflow the stack of the other threads (given 200 KB for the test) but not that of the
-calling thread.
+Regression tests for the problems found in reviews, each of which fails with the version before
+its fix:
+
+- a dense join (`bad(X) :- n(X), n(Y), n(Z), X+Y > Z.` with n = 300) grounded with `-t 8` and `-t 3`
+  in a JVM with 64 MB of heap (one thread needs less than that; the first version ran out of memory);
+- a constraint with a `#count` over 3,000 atoms in each ground rule (`q(1..n). { p(1..k) }.
+  :- q(Y), q(Z), Z <= Y \ 20, Z >= Y \ 20, #count{ X : p(X), X != Z } > 3.`, n = 2,000) grounded
+  with `-t 8` in a JVM with 64 MB of heap: charged 48 words for each rule, the parts ahead held more
+  than the heap. In the same JVM, parts whose rules exceed the budget of a part, or together that of
+  the parts ahead, end early;
+- an error in the first instance of a weak constraint whose other parts have millions of instances,
+  which must come within 5 s, the same as on one thread, with no grounding thread left when `solve`
+  has raised it; and the same where each other instance loops over 300,000 values of an interval
+  (the parts looked at their flag only in matches, and took minutes to end);
+- terms nested 5,000 deep, which overflow the stack of the other threads (given 200 KB for the test)
+  but not that of the calling thread, while matching; and a rule nested 3,000 deep, which overflows
+  it while a thread compiles its copy of the plan (that error was raised instead of the part being
+  grounded again).
+
+Apart from the tests, a run with injected faults (parts that end early, fail or overflow the stack at
+random, also while compiling the plan; grounders that cannot be created; budgets of a few words;
+random back-off decisions and part sizes; delays on the threads) compared the ground program with
+that of one thread on the golden cases, the examples and 3,500 random programs, with two seeds:
+46,680 runs, without a difference.

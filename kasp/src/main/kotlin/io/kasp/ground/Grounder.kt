@@ -42,6 +42,7 @@ import io.kasp.syntax.variables
 import io.kasp.util.IntList
 import java.util.BitSet
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 
 /** Upper bound on the number of candidate values of an assignment aggregate like `N = #sum{...}`. */
 private const val MAX_AGGREGATE_VALUES = 100_000
@@ -49,13 +50,20 @@ private const val MAX_AGGREGATE_VALUES = 100_000
 /** The cost of simplifying a ground rule in the end, in candidates visited by a join (see [GroundParallelism]). */
 private const val WORK_PER_RULE = 50L
 
-/** The words that a ground rule takes in memory, about (see [GroundParallelism.partBudget]). */
-private const val WORDS_PER_RULE = 48
+/**
+ * The words that a ground rule takes in memory, about, with its entry in a set and empty lists (see
+ * [GroundParallelism.partBudget]); and those for each atom of it, for each aggregate, and for each
+ * element of an aggregate (a list of terms and two of atoms) besides its atoms and terms.
+ */
+private const val WORDS_PER_RULE = 32
+private const val WORDS_PER_ATOM = 3
+private const val WORDS_PER_AGGREGATE = 16
+private const val WORDS_PER_ELEMENT = 16
 
 /** A part ends after the last complete chunk of its candidates, of which it has about this many. */
 private const val CHUNKS_PER_PART = 8
 
-/** Parts of a split rule look at their batch after this many candidates of a match. */
+/** Parts of a split rule look at their batch after this many candidates of a match, or values of an interval or aggregate (a power of 2). */
 private const val STOP_CHECK = 4096
 
 /** A later match is split instead if a candidate of this one is more work than this many parts. */
@@ -79,16 +87,21 @@ internal class GroundParallelism(
     val partWork: Long = 50_000,
     /**
      * The most that a part holds, in words: a reference or a number for each variable and atom of
-     * an instance, about [WORDS_PER_RULE] for a ground rule. With the parts computed ahead, this
-     * bounds the memory for results (some 16 MB with 8 threads).
+     * an instance of a rule with a head; for a ground rule, [WORDS_PER_RULE] and a few for each of its
+     * atoms and aggregate elements (see [words]).
      */
     val partBudget: Int = 1 shl 16,
     /**
+     * The most that all parts computed ahead hold together, in words, whatever the number of threads
+     * (16 MB by default). A part that would go beyond it ends early, like one beyond [partBudget].
+     */
+    val budget: Long = 1L shl 21,
+    /**
      * Whether a split backs off: the rule is grounded on this thread from then on if a first part,
-     * grounded here, shows that its join yields an instance for nearly every candidate, once taking
-     * the results takes this thread longer than the other threads took for them, or a part fails.
-     * Parts too large to hold are followed by smaller ones. Otherwise a split goes on to the end
-     * unless a part fails.
+     * grounded here, shows that its join yields an instance for nearly every candidate; after two
+     * parts per thread, if the parts so far show that, or taking their results took this thread
+     * longer than the other threads took for them; or if a part fails. Parts too large to hold are
+     * followed by smaller ones. Otherwise a split goes on to the end unless a part fails.
      */
     val adaptive: Boolean = true,
     /** The stack size of the other threads, in bytes; 0 for the JVM's default (see `-Xss`). */
@@ -102,6 +115,20 @@ internal class GroundParallelism(
 
     /** Of these, the parts that ended with an error (also a stack overflow). */
     var failedParts: Int = 0
+}
+
+/** The words that [rule] takes in memory, about (see [WORDS_PER_RULE]). */
+private fun words(rule: GRule): Int = WORDS_PER_RULE + WORDS_PER_ATOM * rule.head.size + words(rule.body)
+
+private fun words(weak: GWeak): Int = WORDS_PER_RULE + weak.key.size + words(weak.body)
+
+private fun words(body: GBody): Int {
+    var n = WORDS_PER_ATOM * (body.pos.size + body.neg.size)
+    for (literal in body.aggs) {
+        n += WORDS_PER_AGGREGATE
+        for (e in literal.aggregate.elements) n += WORDS_PER_ELEMENT + e.tuple.size + WORDS_PER_ATOM * (e.pos.size + e.neg.size)
+    }
+    return n
 }
 
 /**
@@ -205,9 +232,16 @@ internal class Grounder private constructor(
         raise = raise,
     )
 
-    /** Adds a ground rule, and logs it while a component's rules are logged. */
+    /** Adds a ground rule, and logs it while a component's rules are logged (or, in a part, charges it). */
     private fun addRule(r: GRule) {
-        if (groundRules.add(r)) componentRules?.add(r)
+        if (groundRules.add(r)) {
+            componentRules?.add(r)
+            if (memory != null) charge(words(r).toLong())
+        }
+    }
+
+    private fun addWeak(w: GWeak) {
+        if (groundWeak.add(w) && memory != null) charge(words(w).toLong())
     }
 
     private fun intern(atom: Atom): Int = atomIds.getOrPut(atom) {
@@ -1076,7 +1110,7 @@ internal class Grounder private constructor(
         val rule = info.compiled(deltaIndex)
         aggResults.clear()
         split = if (tasks == null) null else split(info, deltaIndex, rule.ops)
-        execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size), Leaf(rule.emitter, null, 0))
+        execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size), Leaf(rule.emitter, null))
         split = null
     }
 
@@ -1108,6 +1142,7 @@ internal class Grounder private constructor(
             b[s.slot] = null
         } else {
             for (v in s.values.expand(b)) {
+                checkStopped()
                 b[s.slot] = v
                 execute(ops, i + 1, b, leaf)
                 b[s.slot] = null
@@ -1120,6 +1155,7 @@ internal class Grounder private constructor(
         val elements = groundAggregateElements(agg, b)
         val other = guardsOf(agg, b) ?: return
         for (v in candidateValues(agg.function, elements)) {
+            checkStopped()
             b[s.slot] = v
             val result = decide(agg.function, elements, other + GGuard(CmpOp.EQ, v))
             if (result != AggResult.False) {
@@ -1198,6 +1234,17 @@ internal class Grounder private constructor(
         }
     }
 
+    /**
+     * In a part of a split rule, gives up now and then (every [STOP_CHECK] calls) once the part is no
+     * longer wanted: for loops over the values of an interval or an aggregate, which may be long.
+     */
+    private fun checkStopped() {
+        val batch = batch ?: return
+        if (++steps and (STOP_CHECK - 1) == 0 && batch.stopped) throw EndPart()
+    }
+
+    private var steps = 0
+
     private fun matchRange(
         s: MatchOp,
         columns: Array<Array<Any?>>,
@@ -1271,6 +1318,20 @@ internal class Grounder private constructor(
     /** For a grounder that grounds a part: the batch of the part, which says when to give up. */
     private var batch: OrderedTasks.Batch? = null
 
+    /** For a grounder that grounds a part: the words that the parts of its round hold, and those of its own part. */
+    private var memory: AtomicLong? = null
+    private var partWords = 0L
+
+    /**
+     * Records that the part holds [words] more words; ends it if it then holds more than
+     * [GroundParallelism.partBudget], or the parts of its round more than [GroundParallelism.budget].
+     */
+    private fun charge(words: Long) {
+        val all = memory!!.addAndGet(words)
+        partWords += words
+        if (partWords > parallelism.partBudget || all > parallelism.budget) throw EndPart()
+    }
+
     /**
      * How the instantiation of a rule is divided between threads so that the ground program stays the
      * same. The candidates of one match (the first with enough of them) are divided into consecutive
@@ -1286,9 +1347,11 @@ internal class Grounder private constructor(
      *  - A constraint or weak constraint ([whole]) is grounded when all atoms are known, and adds
      *    none: the other threads do everything but add the ground rules to the output.
      *
-     * A part holds at most [GroundParallelism.partBudget] words. A part that would hold more, or that
-     * fails, ends after the last complete chunk of its candidates, and this thread grounds the others
-     * itself, as on one thread: also the error, if any, is then raised here, where it is due.
+     * A part holds at most [GroundParallelism.partBudget] words, and the parts computed ahead at most
+     * [GroundParallelism.budget] together. A part that would hold more, or that fails, ends after the
+     * last complete chunk of its candidates. The other parts are then stopped, and this thread grounds
+     * the rest of that part itself, as on one thread: also the error, if any, is then raised here,
+     * where it is due.
      */
     private class Split(
         val info: RuleInfo,
@@ -1309,6 +1372,10 @@ internal class Grounder private constructor(
         var parts: Int = 0
         var otherNanos: Long = 0
         var ownNanos: Long = 0
+
+        /** For a rule with a head: the candidates visited by the first part and the parts consumed, and the instances they found. */
+        var visits: Long = 0
+        var instances: Long = 0
     }
 
     /** The instances found in one part of a split match: their bindings, or for a whole rule its output. */
@@ -1329,19 +1396,27 @@ internal class Grounder private constructor(
         val bug: Throwable?,
         /** The time it took to ground the part. */
         val nanos: Long,
+        /** The words it holds, as charged to its round. */
+        val words: Long,
+        /** The candidates it visited. */
+        val visits: Long,
     )
 
-    /** The bindings and matched atoms of the instances found by a part of a split rule with a head. */
-    private class PartBuffer(private val width: Int, private val matched: IntArray, private val maxInstances: Int) {
+    /**
+     * The bindings and matched atoms of the instances found by a part of a split rule with a head. Room
+     * for more is [charge]d first, a word for each binding and matched atom.
+     */
+    private class PartBuffer(private val width: Int, private val matched: IntArray, private val charge: (Long) -> Unit) {
         var instances: Int = 0
-        private var capacity = minOf(16, maxInstances)
-        var bindings: Array<Any?> = arrayOfNulls(capacity * width)
-        var atoms: IntArray = IntArray(capacity * matched.size)
+        private var capacity = 0
+        var bindings: Array<Any?> = arrayOfNulls(0)
+        var atoms: IntArray = IntArray(0)
 
         fun add(b: Bindings) {
             if (instances == capacity) {
-                if (capacity == maxInstances) throw EndPart()
-                capacity = minOf(2 * capacity, maxInstances)
+                val more = maxOf(8, capacity)
+                charge(more.toLong() * (width + matched.size))
+                capacity += more
                 bindings = bindings.copyOf(capacity * width)
                 atoms = atoms.copyOf(capacity * matched.size)
             }
@@ -1352,16 +1427,14 @@ internal class Grounder private constructor(
     }
 
     /**
-     * What is done with an instance of a rule: emit it (and, in a part of a split constraint, end the
-     * part once it holds more than [maxRules] rules, unless that is 0), or record it in [buffer]. One
-     * class for all of these keeps the call at the end of [execute] the same whether a rule is split.
+     * What is done with an instance of a rule: emit it, or record it in [buffer]. One class for both
+     * keeps the call at the end of [execute] the same whether a rule is split.
      */
-    private inner class Leaf(private val emitter: Emitter?, private val buffer: PartBuffer?, private val maxRules: Int) : (Bindings) -> Unit {
+    private inner class Leaf(private val emitter: Emitter?, private val buffer: PartBuffer?) : (Bindings) -> Unit {
         override fun invoke(b: Bindings) {
             if (buffer != null) return buffer.add(b)
             emitted++
             emit(emitter!!, b)
-            if (maxRules > 0 && groundRules.size + groundWeak.size > maxRules) throw EndPart()
         }
     }
 
@@ -1472,33 +1545,44 @@ internal class Grounder private constructor(
             val instances = emitted
             sequentially(0, perPart)
             handled = perPart
-            if ((emitted - instances) * MIN_VISITS_PER_INSTANCE > visits - visited) unprofitable()
+            split.visits += visits - visited
+            split.instances += emitted - instances
+            if (split.instances * MIN_VISITS_PER_INSTANCE > split.visits) unprofitable()
         }
-        // Parts with fewer candidates from here on, if a part had too many instances or rules to hold.
-        var smaller = perPart
-        while (handled < candidates && !split.unprofitable && smaller > 0) {
+        // Rounds of parts of the same size. A part that ends early ends its round: the other parts are
+        // stopped, so that they hold no memory while this thread grounds the rest of that part. If the
+        // part had too many instances or rules to hold, smaller parts follow.
+        var size = perPart
+        while (handled < candidates && !split.unprofitable) {
             val start = handled
-            val size = smaller
             val chunk = maxOf(1, size / CHUNKS_PER_PART)
-            smaller = 0
+            val memory = AtomicLong()
+            var incomplete: Part? = null
             tasks!!.forEachInOrder(
                 ((candidates.toLong() - start + size - 1) / size).toInt(),
                 compute = { part, batch ->
                     val first = start + part * size
                     val end = minOf(first.toLong() + size, candidates.toLong()).toInt()
-                    val worker = idle.poll() ?: Grounder(raise, this, parallelism)
-                    val result = worker.runPart(split, s.position, outer, outerMatched, outerResults, batch, first, end, chunk) { op, steps, bindings, lo, hi, action ->
-                        if (hits == null) {
-                            worker.matchCandidates(op, columns, ids, from + lo, from + hi, null, 0, 0, steps, bindings, action)
-                        } else {
-                            worker.matchCandidates(op, columns, ids, from, until, hits, lo, hi, steps, bindings, action)
+                    try {
+                        val worker = idle.poll() ?: Grounder(raise, this, parallelism)
+                        val result = worker.runPart(split, s.position, outer, outerMatched, outerResults, batch, memory, first, end, chunk) { op, steps, bindings, lo, hi, action ->
+                            if (hits == null) {
+                                worker.matchCandidates(op, columns, ids, from + lo, from + hi, null, 0, 0, steps, bindings, action)
+                            } else {
+                                worker.matchCandidates(op, columns, ids, from, until, hits, lo, hi, steps, bindings, action)
+                            }
                         }
+                        // A grounder that ended early may have bindings left: it is not used again.
+                        if (result.done == result.end) idle += worker
+                        result
+                    } catch (e: Throwable) {
+                        if (e is AssertionError) throw e
+                        // No grounder for the part (out of memory, say): this thread grounds it.
+                        Part(emptyArray(), IntArray(0), 0, emptyList(), emptyList(), false, first, first, end, true, null, 0, 0, 0)
                     }
-                    // A grounder that ended early may have bindings left: it is not used again.
-                    if (result.done == result.end) idle += worker
-                    result
                 },
                 consume = { part ->
+                    memory.addAndGet(-part.words)
                     val began = System.nanoTime()
                     for (i in 0 until part.instances) {
                         System.arraycopy(part.bindings, i * b.size, b, 0, b.size)
@@ -1511,34 +1595,42 @@ internal class Grounder private constructor(
                     split.ownNanos += System.nanoTime() - began
                     split.otherNanos += part.nanos
                     split.parts++
+                    split.visits += part.visits
+                    split.instances += part.instances
                     part.bug?.let { throw it }
-                    val full = part.done < part.end && !part.failed
-                    if (part.done < part.end) {
-                        parallelism.incompleteParts++
-                        if (part.failed) parallelism.failedParts++
-                        sequentially(part.done, part.end)
+                    handled = part.done
+                    when {
+                        part.done < part.end -> {
+                            incomplete = part
+                            false
+                        }
+                        // Go on while the other threads do at least as much of the work as this thread
+                        // (whose share a split cannot speed up, and makes more costly), and the join
+                        // of a rule with a head yields few instances for the candidates it visits (the
+                        // first part may have come from a sparse region), once that is known from
+                        // several parts.
+                        parallelism.adaptive && split.parts >= 2 * parallelism.threads &&
+                            (split.otherNanos < MIN_OTHER_SHARE * split.ownNanos || split.instances * MIN_VISITS_PER_INSTANCE > split.visits) -> {
+                            unprofitable()
+                            false
+                        }
+                        else -> true
                     }
-                    handled = part.end
-                    // Go on while the other threads do at least as much of the work as this thread (whose
-                    // share a split cannot speed up, and makes more costly), once that is known from several
-                    // parts, and no part fails. A part that was full ends these parts: smaller ones follow,
-                    // unless it had one candidate.
-                    val goOn = if (parallelism.adaptive) {
-                        !part.failed && !(full && size == 1) &&
-                            (split.parts < 2 * parallelism.threads || split.otherNanos >= MIN_OTHER_SHARE * split.ownNanos)
-                    } else {
-                        !part.failed
-                    }
-                    if (!goOn) {
-                        unprofitable()
-                    } else if (full && parallelism.adaptive) {
-                        // Half of what fitted, or of a chunk if not even that did.
-                        val fitted = if (part.done > part.first) part.done - part.first else maxOf(1, size / CHUNKS_PER_PART)
-                        smaller = maxOf(1, minOf(size - 1, fitted / 2))
-                    }
-                    goOn && smaller == 0
                 },
             )
+            val part = incomplete ?: continue
+            parallelism.incompleteParts++
+            if (part.failed) parallelism.failedParts++
+            sequentially(part.done, part.end)
+            handled = part.end
+            // A part that failed ends the split, and so does one of a single candidate too large to hold.
+            if (part.failed || parallelism.adaptive && size == 1) {
+                unprofitable()
+            } else if (parallelism.adaptive) {
+                // Half of what fitted, or of a chunk if not even that did.
+                val fitted = if (part.done > part.first) part.done - part.first else maxOf(1, size / CHUNKS_PER_PART)
+                size = maxOf(1, minOf(size - 1, fitted / 2))
+            }
         }
         if (handled < candidates) sequentially(handled, candidates)
         System.arraycopy(outer, 0, b, 0, b.size)
@@ -1549,7 +1641,9 @@ internal class Grounder private constructor(
      * Grounds candidates [first] until [end] of a split rule, on a grounder of its own: [match] matches
      * the candidates [first] until [end] at step [at], given the bindings, matched atoms and aggregates
      * of the steps before it. The part ends early, after a complete chunk of [chunk] candidates, once it
-     * would hold more than the budget, when grounding fails, or once its [batch] is stopped.
+     * would hold more than its budget or the parts of its round more than theirs ([memory] holds what
+     * they hold), when grounding fails (also when compiling the plan overflows the stack), or once its
+     * [batch] is stopped.
      */
     private inline fun runPart(
         split: Split,
@@ -1558,29 +1652,14 @@ internal class Grounder private constructor(
         outerMatched: IntArray,
         outerResults: Map<Int, AggResult>,
         batch: OrderedTasks.Batch,
+        memory: AtomicLong,
         first: Int,
         end: Int,
         chunk: Int,
         match: (MatchOp, Array<Op>, Bindings, Int, Int, (Bindings) -> Unit) -> Unit,
     ): Part {
         val start = System.nanoTime()
-        val plan = splitPlans.getOrPut(split.info to split.deltaIndex) {
-            val matched = IntArray(outerMatched.size)
-            val compiled = compilePlan(split.info, split.info.plan(split.deltaIndex), emptySet(), matched)
-            val emitter = if (split.whole) Emitter(split.info, compiled.bound, matched) else null
-            SplitPlan(compiled.ops.copyOf(split.cut).requireNoNulls(), emitter, matched)
-        }
-        // The relations and indexes were looked up before the threads started: new ones may be added now.
-        for ((i, op) in plan.ops.withIndex()) if (op is MatchOp) {
-            val resolved = split.ops[i] as MatchOp
-            op.relation = resolved.relation
-            op.index = resolved.index
-        }
-        val b = outer.copyOf()
-        val matched = plan.matched
-        System.arraycopy(outerMatched, 0, matched, 0, matched.size)
-        aggResults.clear()
-        aggResults += outerResults
+        val visited = visits
         // Sets: a constraint often has instances that give the same ground rule.
         val rules = LinkedHashSet<GRule>()
         val weak = LinkedHashSet<GWeak>()
@@ -1588,19 +1667,40 @@ internal class Grounder private constructor(
         groundWeak = weak
         inconsistent = false
         this.batch = batch
-
-        val budget = parallelism.partBudget
-        val buffer = if (split.whole) null else PartBuffer(b.size, matched, maxOf(1, budget / (b.size + matched.size)))
-        val action = Leaf(plan.emitter, buffer, maxOf(1, budget / WORDS_PER_RULE))
+        this.memory = memory
+        partWords = 0
+        var buffer: PartBuffer? = null
         // What the complete chunks found.
         var done = first
         var doneInstances = 0
         var doneRules = 0
         var doneWeak = 0
         var doneInconsistent = false
+        var doneWords = 0L
         var failed = false
         var bug: Throwable? = null
         try {
+            val plan = splitPlans.getOrPut(split.info to split.deltaIndex) {
+                val matched = IntArray(outerMatched.size)
+                val compiled = compilePlan(split.info, split.info.plan(split.deltaIndex), emptySet(), matched)
+                val emitter = if (split.whole) Emitter(split.info, compiled.bound, matched) else null
+                SplitPlan(compiled.ops.copyOf(split.cut).requireNoNulls(), emitter, matched)
+            }
+            // The calling thread looked up the relations of the matches before the cut, and their indexes,
+            // before the parts started: later on, new ones may be added. (Matches inside the aggregates of a
+            // constraint look up theirs here, when all atoms are known: see [Relation.index].)
+            for ((i, op) in plan.ops.withIndex()) if (op is MatchOp) {
+                val resolved = split.ops[i] as MatchOp
+                op.relation = resolved.relation
+                op.index = resolved.index
+            }
+            val b = outer.copyOf()
+            val matched = plan.matched
+            System.arraycopy(outerMatched, 0, matched, 0, matched.size)
+            aggResults.clear()
+            aggResults += outerResults
+            buffer = if (split.whole) null else PartBuffer(b.size, matched, ::charge)
+            val action = Leaf(plan.emitter, buffer)
             while (done < end) {
                 val next = if (end - done > chunk) done + chunk else end
                 match(plan.ops[at] as MatchOp, plan.ops, b, done, next, action)
@@ -1609,6 +1709,7 @@ internal class Grounder private constructor(
                 doneRules = rules.size
                 doneWeak = weak.size
                 doneInconsistent = inconsistent
+                doneWords = partWords
             }
         } catch (e: Throwable) {
             when (e) {
@@ -1620,12 +1721,15 @@ internal class Grounder private constructor(
             }
         } finally {
             this.batch = null
+            this.memory = null
+            // What the part found after its last complete chunk is dropped.
+            memory.addAndGet(doneWords - partWords)
         }
         return Part(
             buffer?.bindings ?: emptyArray(), buffer?.atoms ?: IntArray(0), doneInstances,
             if (rules.size == doneRules) rules else rules.take(doneRules),
             if (weak.size == doneWeak) weak else weak.take(doneWeak),
-            doneInconsistent, first, done, end, failed, bug, System.nanoTime() - start,
+            doneInconsistent, first, done, end, failed, bug, System.nanoTime() - start, doneWords, visits - visited,
         )
     }
 
@@ -1645,7 +1749,7 @@ internal class Grounder private constructor(
                 val level = (em.level!!.eval(b) ?: return) as? Term.Num
                     ?: raise.raise(KaspError.GroundingError("level of weak constraint is not an integer: ${em.text}"))
                 val key = em.terms.map { it.eval(b) ?: return }
-                groundWeak += GWeak(body, weight.value, level.value, key)
+                addWeak(GWeak(body, weight.value, level.value, key))
             }
             is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else addRule(GRule(HeadKind.CONSTRAINT, emptyList(), body))

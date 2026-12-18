@@ -12,7 +12,9 @@ private val POOL_IDS = AtomicInteger()
 /**
  * Computes a numbered series of results on [threads] threads and consumes them in order on the
  * calling thread. The threads are daemon threads with a stack of [stackSize] bytes (0 for the JVM's
- * default), started when first needed; [close] ends them and returns when they have ended.
+ * default), started when first needed; [close] ends them, also those started before starting another
+ * failed, and returns when they have ended. Ending them allocates nothing, so that it works when
+ * memory has run out.
  */
 internal class OrderedTasks(private val threads: Int, private val stackSize: Long = 0) : AutoCloseable {
 
@@ -23,23 +25,34 @@ internal class OrderedTasks(private val threads: Int, private val stackSize: Lon
     }
 
     private val queue = LinkedBlockingQueue<Runnable>()
-    private var workers: List<Thread> = emptyList()
+
+    /** The threads started so far; with room for all, so that adding one allocates nothing. */
+    private val workers = ArrayList<Thread>(threads)
+
+    @Volatile
+    private var closed = false
+
+    /** What each thread runs until [close]: no task runs then, and only [close] interrupts the threads. */
+    private val loop = Runnable {
+        while (!closed) {
+            val task = try {
+                queue.take()
+            } catch (_: InterruptedException) {
+                continue
+            }
+            task.run()
+        }
+    }
 
     private fun start() {
-        if (workers.isNotEmpty()) return
+        check(!closed) { "closed" }
+        if (workers.size == threads) return
         val id = POOL_IDS.incrementAndGet()
-        workers = List(threads) { n ->
-            val loop = Runnable {
-                while (true) {
-                    val task = queue.take()
-                    if (task === END) break
-                    task.run()
-                }
-            }
-            Thread(null, loop, "kasp-ground-$id-${n + 1}", stackSize).apply {
-                isDaemon = true
-                start()
-            }
+        while (workers.size < threads) {
+            val worker = Thread(null, loop, "kasp-ground-$id-${workers.size + 1}", stackSize)
+            worker.isDaemon = true
+            worker.start()
+            workers += worker
         }
     }
 
@@ -133,7 +146,8 @@ internal class OrderedTasks(private val threads: Int, private val stackSize: Lon
     }
 
     override fun close() {
-        repeat(workers.size) { queue += END }
+        closed = true
+        for (worker in workers) worker.interrupt()
         var interrupted = false
         for (worker in workers) {
             while (worker.isAlive) {
@@ -144,11 +158,7 @@ internal class OrderedTasks(private val threads: Int, private val stackSize: Lon
                 }
             }
         }
-        workers = emptyList()
+        workers.clear()
         if (interrupted) Thread.currentThread().interrupt()
-    }
-
-    private companion object {
-        val END = Runnable {}
     }
 }
