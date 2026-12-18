@@ -298,6 +298,17 @@ internal class OracleSpec : FunSpec({
         answers("1 {r:q}. q :- not #count{y:r} >= 0. q.") shouldBe setOf("q r")
     }
 
+    test("a variable bound outside an aggregate compared with = keeps its value in the elements (found reviewing #24; also on main)") {
+        // X is global (dom(X) binds it), so for X = 2 the elements are a:q(2) and b:q(2), both false,
+        // and the count is 0. kasp grounds the elements of X = 1 into X = 2 as well (a and b,
+        // unconditional), counts 2 and derives p(2). Not recursive: no #24 or #25. Expected: clingo's.
+        answers("p(X) :- dom(X), X = #count{a : q(X); b : q(X)}. q(1). dom(1..2).") shouldBe setOf("dom(1) dom(2) q(1)")
+        answers("p(X) :- dom(X), #count{a : q(X); b : q(X)} = X. q(1). dom(1..2).") shouldBe setOf("dom(1) dom(2) q(1)")
+        // Recursive, from the oracle comparison: answer set {q(1), r} is missing.
+        answers("q(X) :- dom(X), r, #sum{Y : q(Y); 1,k : q(X)} = X. dom(1..2). q(1). {r}.") shouldBe
+            setOf("dom(1) dom(2) q(1)", "dom(1) dom(2) q(1) r")
+    }
+
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
     val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
 
@@ -494,7 +505,7 @@ internal class OracleSpec : FunSpec({
     }
 })
 
-private enum class Kind { RULE, CHOICE, CONSTRAINT }
+internal enum class Kind { RULE, CHOICE, CONSTRAINT }
 
 private data class Count(val atoms: List<Int>, val op: String, val bound: Int) {
     fun holds(m: Set<Int>): Boolean {
@@ -684,7 +695,7 @@ private fun programs(
 // formula with no proper subset that satisfies its reduct w.r.t. X.
 // ---------------------------------------------------------------------------------------------
 
-private sealed interface PropFormula {
+internal sealed interface PropFormula {
     data class Var(val atom: Int) : PropFormula
     data class And(val parts: List<PropFormula>) : PropFormula
     data class Or(val parts: List<PropFormula>) : PropFormula

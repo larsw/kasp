@@ -544,11 +544,33 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   bound (`|N| { a ; b } |N+1|`): a `|` where a term starts (at the start of a head, after an
   operator, `(`, `,` or an opening `|`) opens an absolute value, and the bar of a disjunctive head
   is one that follows a complete atom (`a | b`);
+- safe rules: each variable is bound by a positive literal in which it is not inside arithmetic
+  (`d(X)`, `d(f(X))`), by an equality `X = t` whose other side is bound (`X = Y+1`, `X = 1..n`), or
+  by an aggregate assignment `X = #count{...}` whose elements do not contain X. Like gringo, kasp
+  solves a sum or difference whose only variable is X for X: `d(X-1)`, `d(f(X+1))`, `Y = X+1`,
+  `X+1 = Y+2`, `X-1 = #count{...}` and the pool `d(X;X+1)` bind X (a value that is not an integer
+  gives no X). Of several such occurrences of X, one binds it and the others are tests, as in
+  gringo (`d(X+1), d(X+2)` looks `d(X+2)` up). gringo solves more (`d(X*2)`, `d(-X)`, but not
+  `d(|X|)`); kasp rejects such rules with `unsafe variable(s) X in rule: ...`, and says what binds a
+  variable when the unsafe one occurs in arithmetic or in the elements of an aggregate compared
+  with it by `=`. Before 0.4.0, kasp accepted rules like
+  `p(X) :- d(X-1), X = #count{ a : q(X) }.` only by taking the aggregate for an assignment of X,
+  wrongly, since X occurs in its elements (#26); now `d(X-1)` binds X;
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
-  (`N = #count{...}`), also in recursion (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on
-  `a`) with clingo's semantics (Ferraris'): a recursive aggregate must be convex, i.e. `#count`,
-  or `#sum` with non-negative weights, or `#min`/`#max`, compared with `<`, `<=`, `=`, `>=` or `>`
-  (for convex aggregates the common semantics agree). Its monotone part (`>=`, `>`; `<=`, `<` for
+  (`N = #count{...}`); as with gringo, a variable of the comparison that also occurs in the
+  elements is global there and not assigned: another literal binds it, and each of its values has
+  the elements of its own (`p(X) :- d(X), X = #count{ Y : q(X,Y) }.`; without `d(X)` the rule is
+  unsafe). Of several aggregates that could assign a variable, the first in the body whose other
+  variables are bound does, recursive or not. kasp grounds an assignment once per value the
+  aggregate may take: at most 100,000 for `#sum`, and 10,000 for `#count`, `#min` and `#max`
+  (each value has a ground rule with all the elements); beyond that grounding stops with
+  `too many possible values for #count assignment`. So does a
+  recursive assignment whose values grow without end, such as
+  `{ r(X) } :- X = #count{ A : r(A) }.` (gringo does not stop on it). Aggregates may also be
+  recursive (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on `a`), with clingo's semantics
+  (Ferraris'): a recursive aggregate must be convex, i.e. `#count`, or `#sum` with non-negative
+  weights, or `#min`/`#max`, compared with `<`, `<=`, `=`, `>=` or `>` (for convex aggregates the
+  common semantics agree). Its monotone part (`>=`, `>`; `<=`, `<` for
   `#min`) needs support, as a positive literal does, and its antimonotone part only needs to hold,
   as a negative literal does. `!=` is convex, and accepted, when its value is at an end of the
   aggregate's range or cannot be reached: the range goes from the value with the elements whose

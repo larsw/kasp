@@ -44,9 +44,10 @@ internal fun Literal.variables(): Set<String> = when (this) {
     is AggregateLiteral -> aggregate.variables()
 }
 
-internal fun Aggregate.variables(): Set<String> = buildSet {
-    lower?.term?.collectVariables(this)
-    upper?.term?.collectVariables(this)
+internal fun Aggregate.variables(): Set<String> = guardVariables() + elementVariables()
+
+/** Variables of the elements only (their terms and conditions); those that occur outside the aggregate too are global. */
+internal fun Aggregate.elementVariables(): Set<String> = buildSet {
     elements.forEach { e ->
         e.terms.forEach { it.collectVariables(this) }
         e.condition.forEach { addAll(it.variables()) }

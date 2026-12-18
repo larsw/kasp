@@ -16,10 +16,27 @@ public sealed interface KaspError {
         override val message: String get() = "parse error at $line:$column: $detail"
     }
 
-    /** A rule contains variables that are not bound by a positive body literal. */
+    /**
+     * A rule contains variables that nothing binds: a positive literal (outside arithmetic, but a
+     * sum or difference with constants is solved for its variable), an equality `X = t` whose other
+     * side is bound, or an aggregate `X = #agg{...}` whose elements do not contain X. The message
+     * says so if one of the variables occurs in arithmetic, or in the elements of an aggregate
+     * compared with it by `=`, where what binds it may not be obvious (not part of equality).
+     */
     public data class UnsafeRule(val rule: String, val variables: Set<String>) : KaspError {
+        private var explained: Boolean = false
+
+        internal constructor(rule: String, variables: Set<String>, explained: Boolean) : this(rule, variables) {
+            this.explained = explained
+        }
+
         override val message: String
-            get() = "unsafe variable(s) ${variables.sorted().joinToString()} in rule: $rule"
+            get() = "unsafe variable(s) ${variables.sorted().joinToString()} in rule: $rule" + if (explained) " ($BINDING)" else ""
+
+        private companion object {
+            const val BINDING = "a variable is bound by a positive literal, by an equality X = t whose other side is bound " +
+                "(X+c and X-c are solved for X), or by X = #agg{...} if X does not occur in its elements"
+        }
     }
 
     /** A predicate is used with an arity different from the one prescribed by its mapping. */
