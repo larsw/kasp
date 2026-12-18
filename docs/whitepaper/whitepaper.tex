@@ -204,8 +204,9 @@ obstacles for Kotlin. For an organization, this has the following effects.
 \item[Results checked against the definition.] Besides example-based tests, the solver is
   checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
   programs, and against further properties on larger random programs. The tests also check
-  example programs for twenty classic problems, such as knapsack and Sudoku. Reviews checked
-  each new feature on up to 110,000 further generated programs before it was merged.
+  example programs for twenty classic problems, such as knapsack and Sudoku. Before each
+  feature was merged, a review compared it with a brute-force oracle or with clingo on several
+  thousand to over a hundred thousand generated programs.
 \end{description}
 
 This report describes kasp 0.4.0, the fourth release; its API may still change. It covers
