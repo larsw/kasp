@@ -36,6 +36,13 @@ import io.kasp.syntax.variables
  *
  * gringo solves more (`X*2`, `-X`); those are left unsafe.
  *
+ * Only one occurrence of a variable is solved for, so that the others are tests once it is bound,
+ * as in gringo: `d(X+1), d(X+2)` becomes `d(V), X = V-1, d(X+2)`, where `d(X+2)` is looked up,
+ * not `d(V1), X = V1-1, d(V2), X = V2-2`, which joins d with itself and keeps the pairs whose X
+ * agree (quadratic in the size of d). An equality whose other side is bound is preferred, as it
+ * adds no variable (`e(Y), Y = X+1, d(X+2)` becomes `e(Y), X = Y-1, d(X+2)`), then a positive
+ * literal, then an aggregate, each in the order of the body.
+ *
  * Both rewritings are exact. A sum or difference is defined only for integers, and for an integer
  * X it equals a value iff X is the inverse of the value, which is undefined (no instance) for a
  * value that is not an integer, as s(X) then equals no X. Integer arithmetic wraps around in both.
@@ -54,7 +61,13 @@ internal object LinearSolving {
         }
         val names = HashSet<String>().also { set -> statement.mapTerms { t -> if (t is Term.Var) set += t.name; t } }
         val fresh = generateSequence(1) { it + 1 }.map { "#V$it" }.filter { it !in names }.iterator()
-        val solved = body.flatMap { l -> solveLiteral(l, unbound) { Term.Var(fresh.next()) }.getOrElse { listOf(l) } }
+        // Each variable is solved for at its first occurrence in this order; the others are left as they are.
+        val (_, replaced) = body.indices.sortedBy { preference(body[it]) }
+            .fold(unbound to emptyMap<Int, List<Literal>>()) { (remaining, replaced), i ->
+                solveLiteral(body[i], remaining) { Term.Var(fresh.next()) }
+                    .fold({ remaining to replaced }) { solved -> remaining - solved.variables to replaced + (i to solved.literals) }
+            }
+        val solved = body.flatMapIndexed { i, l -> replaced[i] ?: listOf(l) }
         return if (solved == body) {
             None
         } else {
@@ -68,20 +81,33 @@ internal object LinearSolving {
         }
     }
 
-    /** The literals that replace [l], if it has an occurrence to solve for. */
-    private fun solveLiteral(l: Literal, unbound: Set<String>, freshVariable: () -> Term.Var): Option<List<Literal>> = when {
+    /** The order in which literals are tried for a variable to solve for (see [LinearSolving]). */
+    private fun preference(l: Literal): Int = when (l) {
+        is Comparison -> 0
+        is AtomLiteral -> 1
+        else -> 2
+    }
+
+    /** The literals that replace one, and the variables solved for in them. */
+    private data class Solved(val literals: List<Literal>, val variables: Set<String>)
+
+    /** `X = inverse(v)`: X solved for. */
+    private fun solution(x: String, inverse: (Term) -> Term, v: Term) = Comparison(Term.Var(x), CmpOp.EQ, inverse(v))
+
+    /** What replaces [l], if it has an occurrence of a variable of [unbound] to solve for: one of each such variable. */
+    private fun solveLiteral(l: Literal, unbound: Set<String>, freshVariable: () -> Term.Var): Option<Solved> = when {
         l is Comparison && l.op == CmpOp.EQ && !l.left.hasInterval() && !l.right.hasInterval() ->
-            solveEquality(l.left, l.right, unbound).fold({ solveEquality(l.right, l.left, unbound) }, ::Some).map { listOf(it) }
+            solveEquality(l.left, l.right, unbound).fold({ solveEquality(l.right, l.left, unbound) }, ::Some)
         l is AtomLiteral && !l.negated -> {
-            val added = ArrayList<Literal>()
+            val added = LinkedHashMap<String, Comparison>()
             fun replaced(t: Term): Term = when (t) {
                 is Term.Fn -> t.copy(args = t.args.map(::replaced))
-                else -> solvable(t, unbound).fold({ t }) { (x, inverse) ->
-                    freshVariable().also { v -> added += Comparison(Term.Var(x), CmpOp.EQ, inverse(v)) }
+                else -> solvable(t, unbound - added.keys).fold({ t }) { (x, inverse) ->
+                    freshVariable().also { v -> added[x] = solution(x, inverse, v) }
                 }
             }
             val args = l.atom.args.map(::replaced)
-            if (added.isEmpty()) None else Some(listOf(AtomLiteral(l.atom.copy(args = args))) + added)
+            if (added.isEmpty()) None else Some(Solved(listOf(AtomLiteral(l.atom.copy(args = args))) + added.values, added.keys))
         }
         l is AggregateLiteral && !l.negated -> solveGuard(l, unbound, freshVariable)
         else -> None
@@ -91,26 +117,23 @@ internal object LinearSolving {
      * `V = #agg{...}, X = s'(V)` for `s(X) = #agg{...}` (either guard), if X does not occur in the
      * elements: as for an equality, the aggregate then assigns V.
      */
-    private fun solveGuard(l: AggregateLiteral, unbound: Set<String>, freshVariable: () -> Term.Var): Option<List<Literal>> {
+    private fun solveGuard(l: AggregateLiteral, unbound: Set<String>, freshVariable: () -> Term.Var): Option<Solved> {
         val aggregate = l.aggregate
         val inElements = aggregate.elementVariables()
-        fun solved(g: Guard?) = Option.fromNullable(g).filter { it.op == CmpOp.EQ }
+        fun solved(g: Guard?, replaced: (Guard) -> AggregateLiteral) = Option.fromNullable(g).filter { it.op == CmpOp.EQ }
             .flatMap { solvable(it.term, unbound) }.filter { (x, _) -> x !in inElements }
-        return solved(aggregate.lower).map { (x, inverse) ->
-            val v = freshVariable()
-            listOf(AggregateLiteral(aggregate.copy(lower = Guard(CmpOp.EQ, v))), Comparison(Term.Var(x), CmpOp.EQ, inverse(v)))
-        }.fold({
-            solved(aggregate.upper).map { (x, inverse) ->
+            .map { (x, inverse) ->
                 val v = freshVariable()
-                listOf(AggregateLiteral(aggregate.copy(upper = Guard(CmpOp.EQ, v))), Comparison(Term.Var(x), CmpOp.EQ, inverse(v)))
+                Solved(listOf(replaced(Guard(CmpOp.EQ, v)), solution(x, inverse, v)), setOf(x))
             }
-        }, ::Some)
+        return solved(aggregate.lower) { AggregateLiteral(aggregate.copy(lower = it)) }
+            .fold({ solved(aggregate.upper) { AggregateLiteral(aggregate.copy(upper = it)) } }, ::Some)
     }
 
     /** `X = s'(bound)` for `bound = s(X)`, if `s(X)` ([solvable]) can be solved for X and [bound] has no unbound variable. */
-    private fun solveEquality(bound: Term, solvable: Term, unbound: Set<String>): Option<Comparison> =
+    private fun solveEquality(bound: Term, solvable: Term, unbound: Set<String>): Option<Solved> =
         if (bound.variables().any { it in unbound }) None
-        else solvable(solvable, unbound).map { (x, inverse) -> Comparison(Term.Var(x), CmpOp.EQ, inverse(bound)) }
+        else solvable(solvable, unbound).map { (x, inverse) -> Solved(listOf(solution(x, inverse, bound)), setOf(x)) }
 
     /**
      * The variable that [t] can be solved for and the inverse of [t] (X = inverse(v) iff t = v), if

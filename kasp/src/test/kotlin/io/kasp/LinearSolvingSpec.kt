@@ -5,6 +5,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kasp.ground.LinearSolving
 import io.kasp.syntax.parseProgram
 
 /**
@@ -47,6 +48,17 @@ internal class LinearSolvingSpec : FunSpec({
         for ((text, expected) in programs) withClue(text) {
             shown(text) shouldBe expected.split('|').toSet()
         }
+    }
+
+    test("a variable is solved for at one occurrence, and its other occurrences are tests, as in gringo") {
+        fun solved(rule: String, unbound: Set<String>): String = kasp { parseProgram(rule) }.statements.single()
+            .let { st -> LinearSolving.solve(st, unbound).getOrNull()?.toString() ?: "unchanged" }
+        // An equality whose other side is bound first (it adds no variable), then a positive literal.
+        solved("p(X) :- d(X+1), d(X+2).", setOf("X")) shouldBe "p(X) :- d(#V1), X=(#V1-1), d((X+2))."
+        solved("p(X) :- d(X+1), e(Y), Y = X+1, d(X+2).", setOf("X")) shouldBe "p(X) :- d((X+1)), e(Y), X=(Y-1), d((X+2))."
+        solved("p(X) :- d(X+1, X-1).", setOf("X")) shouldBe "p(X) :- d(#V1,(X-1)), X=(#V1-1)."
+        // Clingo 5.6.2's answer set, with only the p and r atoms.
+        shown("p(X) :- d(X+1), d(X+2). d(1..4). r(X) :- e(Y), Y = X+1, d(X-1). e(2..5).") shouldBe setOf("p(0) p(1) p(2) r(2) r(3) r(4)")
     }
 
     test("terms that gringo does not solve, or that have another unbound variable, stay unsafe") {
