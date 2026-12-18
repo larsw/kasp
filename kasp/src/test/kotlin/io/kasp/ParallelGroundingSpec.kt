@@ -145,6 +145,18 @@ internal class ParallelGroundingSpec : FunSpec({
         check("{ r(1..5,1..5) }. d(Y,X) :- r(X,Y), N = #count{ Z : r(Z,X), not d(Z,9) }, r(Y,N), not d(N,N).").second shouldBeGreaterThan 0
     }
 
+    test("recursive aggregates, probed or emitted first, and conditional choice elements (review of #24)") {
+        // Each program has rules with positive recursive aggregates (probed) and others in the same
+        // component (emitted first, their dependencies read from their ground rules).
+        val programs = listOf(
+            "d(1..30). {q(X):s(X)} :- d(X), #count{Y:q(Y)} >= 0. s(X) :- d(X), #count{Y:q(Y), Y = X} > 0.",
+            "d(1..30). {q(X):s(X)} :- d(X), not #count{Y:q(Y)} > 50. s(X) :- d(X), #count{Y:q(Y), Y <= X} > 2.",
+            "d(1..30). {q(X):s(X), not t(X); r(X):q(X)} :- d(X), #count{Y:q(Y);Y:r(Y)} >= 0. s(X) :- d(X), #sum{1,Y:r(Y), Y < X} > 0. {t(X)} :- d(X).",
+            "d(1..40). p(X,Y) :- d(X), d(Y), X < Y, not #count{Z : s(Z), Z < 3} > 5. s(X) :- p(X,Y), Y = X + 1. s(1) :- t. t :- #count{X : s(X)} > 3.",
+        )
+        for (program in programs) check(program).second shouldBeGreaterThan 0
+    }
+
     test("the first error in program order is reported") {
         val facts = "n(1..40). w(X,X) :- n(X), X != 25. w(25,a). v(X,X) :- n(X), X != 24. v(24,b)."
         check("$facts :~ n(X), n(Y), w(X,W), X < Y. [W@1,X,Y]").first shouldBe

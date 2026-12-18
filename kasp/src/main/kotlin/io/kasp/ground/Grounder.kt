@@ -232,12 +232,13 @@ internal class Grounder private constructor(
         raise = raise,
     )
 
-    /** Adds a ground rule, and logs it while a component's rules are logged (or, in a part, charges it). */
+    /**
+     * Adds a ground rule (in a part, charging it), and logs it while a component's rules are logged:
+     * also if it was added before, by a rule whose head has atoms of an earlier component.
+     */
     private fun addRule(r: GRule) {
-        if (groundRules.add(r)) {
-            componentRules?.add(r)
-            if (memory != null) charge(words(r).toLong())
-        }
+        componentRules?.add(r)
+        if (groundRules.add(r) && memory != null) charge(words(r).toLong())
     }
 
     private fun addWeak(w: GWeak) {
@@ -314,14 +315,24 @@ internal class Grounder private constructor(
      * edges of the rules that mention the others. (A rule without recursive aggregates is not
      * instantiated again for such an atom, so its new elements are lost: issue #25.)
      *
-     * Once nothing is added any more, these rules are instantiated once more and emitted. Before,
-     * if some of their aggregates are positive and may be recursive, the instances of all of these
-     * rules are probed for the positive dependencies between ground atoms, which with the rules
-     * emitted while the component was grounded make up its ground dependency graph: an aggregate
-     * that is recursive at the level of predicates but not in a ground rule (no positive atom of its
-     * elements depends on the rule's head) is an ordinary aggregate there; only the others are
-     * encoded (see [RecursiveAggregates]). Every deferred rule is probed, not only those with such
-     * aggregates: a loop through an encoded aggregate may go through any rule of the component.
+     * Once nothing is added any more, these rules are instantiated once more and emitted. If some
+     * of their aggregates are positive and may be recursive, an aggregate that is recursive at the
+     * level of predicates but not in a ground rule (no positive atom of its elements depends on the
+     * rule's head) is an ordinary aggregate there; only the others are encoded (see
+     * [RecursiveAggregates]). Which ones they are is read from the ground dependency graph of the
+     * component, which must have every positive dependency of the rules emitted for it: a loop
+     * through an encoded aggregate may go through any of them. The rules without such aggregates
+     * are emitted first, and their edges are taken from the ground rules they add, as for the rules
+     * emitted while the component was grounded. Only the rules with such aggregates, which cannot
+     * be emitted before the graph is known, are probed for their edges first and emitted after.
+     *
+     * The edges of an emitted rule are those of the rule that the solver gets: if [groundBody]
+     * left an atom out of the body (a certain atom, or the elements of an aggregate it found true),
+     * or [emit] dropped the rule (a head atom is certain), the solver has no such dependency, so no
+     * loop through it. A probe runs the same [groundBody] and records what [emit] would add, so its
+     * edges are a superset of those of the rule emitted later: atoms only become certain, and an
+     * encoded aggregate depends, through its auxiliary atoms, on the same atoms of its elements.
+     * Probing every deferred rule instead would instantiate the others twice.
      */
     private fun groundComponent(component: Set<Signature>, rules: List<RuleInfo>) {
         val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
@@ -351,21 +362,25 @@ internal class Grounder private constructor(
             previous = now
         }
         delta = emptyMap()
-        if (probes) {
-            val edges = HashMap<Int, IntList>()
-            for (r in componentRules.orEmpty()) addDependencies(edges, r.head, r.body)
-            dependencies = edges
-            probing = true
-            try {
-                for (r in deferred) instantiate(r, -1)
-            } finally {
-                probing = false
-            }
-            groundComponents += stronglyConnected(edges)
-            dependencies = null
-            componentRules = null
+        if (!probes) {
+            for (r in deferred) instantiate(r, -1)
+            return
         }
-        for (r in deferred) instantiate(r, -1)
+        val (probed, unprobed) = deferred.partition { it.positiveRecursiveAggregates.isNotEmpty() }
+        for (r in unprobed) instantiate(r, -1)
+        val edges = HashMap<Int, IntList>()
+        for (r in componentRules.orEmpty()) addDependencies(edges, r.head, r.body)
+        componentRules = null
+        dependencies = edges
+        probing = true
+        try {
+            for (r in probed) instantiate(r, -1)
+        } finally {
+            probing = false
+        }
+        groundComponents += stronglyConnected(edges)
+        dependencies = null
+        for (r in probed) instantiate(r, -1)
     }
 
     /** Whether a recursive aggregate of the rule may assign a variable (`X = #count{...}`), depending on the plan. */

@@ -607,8 +607,10 @@ other than `base` and no theory atoms (`&a { ... }`).
    aggregates become auxiliary atoms and weight constraints), then instantiated SCC by SCC with
    semi-naive evaluation over hash indexes. Atoms that are certain are simplified away. Rules
    with recursive aggregates are grounded once their SCC is complete (until then their instances,
-   found semi-naively too, only make their heads possible); their instances are then probed for
-   the dependencies between ground atoms, and the monotone part of an aggregate that is recursive
+   found semi-naively too, only make their heads possible); the instances of those with positive
+   recursive aggregates are then probed for the dependencies between ground atoms (the others
+   are emitted first, and their dependencies read from their ground rules), and the monotone
+   part of an aggregate that is recursive
    in its ground rule becomes auxiliary atoms defined by positive rules (a sequential counter), so
    that the solver's unfounded-set checks see loops through it.
 4. **Solving** (`solve`): a CDCL SAT solver (two watched literals, 1-UIP learning with clause
