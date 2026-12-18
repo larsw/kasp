@@ -49,6 +49,24 @@ private const val MAX_AGGREGATE_VALUES = 100_000
 /** The cost of simplifying a ground rule in the end, in candidates visited by a join (see [GroundParallelism]). */
 private const val WORK_PER_RULE = 50L
 
+/** The words that a ground rule takes in memory, about (see [GroundParallelism.partBudget]). */
+private const val WORDS_PER_RULE = 48
+
+/** A part ends after the last complete chunk of its candidates, of which it has about this many. */
+private const val CHUNKS_PER_PART = 8
+
+/** Parts of a split rule look at their batch after this many candidates of a match. */
+private const val STOP_CHECK = 4096
+
+/** A later match is split instead if a candidate of this one is more work than this many parts. */
+private const val DEEPER_SPLIT = 4
+
+/** A split goes on while the other threads take at least this many times the time this thread takes for their results. */
+private const val MIN_OTHER_SHARE = 1.0
+
+/** A rule with a head is split only if its join visits at least this many candidates for each instance. */
+private const val MIN_VISITS_PER_INSTANCE = 4
+
 /**
  * On how many threads a program is grounded, and which rules are worth dividing between them; see
  * docs/parallel-grounding.md. Work is counted in candidates visited by a join.
@@ -59,9 +77,31 @@ internal class GroundParallelism(
     val minWork: Long = 200_000,
     /** The work aimed at for each part. */
     val partWork: Long = 50_000,
+    /**
+     * The most that a part holds, in words: a reference or a number for each variable and atom of
+     * an instance, about [WORDS_PER_RULE] for a ground rule. With the parts computed ahead, this
+     * bounds the memory for results (some 16 MB with 8 threads).
+     */
+    val partBudget: Int = 1 shl 16,
+    /**
+     * Whether a split backs off: the rule is grounded on this thread from then on if a first part,
+     * grounded here, shows that its join yields an instance for nearly every candidate, once taking
+     * the results takes this thread longer than the other threads took for them, or a part fails.
+     * Parts too large to hold are followed by smaller ones. Otherwise a split goes on to the end
+     * unless a part fails.
+     */
+    val adaptive: Boolean = true,
+    /** The stack size of the other threads, in bytes; 0 for the JVM's default (see `-Xss`). */
+    val stackSize: Long = 0,
 ) {
     /** The matches split so far. */
     var splits: Int = 0
+
+    /** The parts that ended early, whose other candidates the calling thread grounded. */
+    var incompleteParts: Int = 0
+
+    /** Of these, the parts that ended with an error (also a stack overflow). */
+    var failedParts: Int = 0
 }
 
 /**
@@ -171,7 +211,7 @@ internal class Grounder private constructor(
     }
 
     private fun intern(atom: Atom): Int = atomIds.getOrPut(atom) {
-        check(parent == null) { "$atom is new to a thread that must not change the atom table" }
+        if (parent != null) throw AssertionError("$atom is new to a thread that must not change the atom table")
         atomList += atom
         atomList.size - 1
     }
@@ -193,7 +233,7 @@ internal class Grounder private constructor(
 
     private fun run(program: Program, facts: Collection<Atom>): GroundProgram {
         if (parallelism.threads == 1) return groundAll(program, facts)
-        return OrderedTasks(parallelism.threads).use { tasks ->
+        return OrderedTasks(parallelism.threads, parallelism.stackSize).use { tasks ->
             this.tasks = tasks
             groundAll(program, facts)
         }
@@ -1036,7 +1076,7 @@ internal class Grounder private constructor(
         val rule = info.compiled(deltaIndex)
         aggResults.clear()
         split = if (tasks == null) null else split(info, deltaIndex, rule.ops)
-        execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size)) { b -> emit(rule.emitter, b) }
+        execute(rule.ops, 0, arrayOfNulls<Any>(info.slots.size), Leaf(rule.emitter, null, 0))
         split = null
     }
 
@@ -1092,6 +1132,7 @@ internal class Grounder private constructor(
     }
 
     private fun match(s: MatchOp, ops: Array<Op>, b: Bindings, leaf: (Bindings) -> Unit) {
+        visits++
         val rel = s.relation ?: (relations[s.signature] ?: return).also { s.relation = it }
         // Atoms added while the match runs (by its own rule instances) are not visited.
         val from: Int
@@ -1141,6 +1182,36 @@ internal class Grounder private constructor(
         b: Bindings,
         leaf: (Bindings) -> Unit,
     ) {
+        val batch = batch ?: return matchRange(s, columns, ids, from, until, hits, firstHit, endHit, ops, b, leaf)
+        // In a part of a split rule: give up soon once the part is no longer wanted.
+        var lo = if (hits == null) from else firstHit
+        val hi = if (hits == null) until else endHit
+        while (lo < hi) {
+            if (batch.stopped) throw EndPart()
+            val next = if (hi - lo > STOP_CHECK) lo + STOP_CHECK else hi
+            if (hits == null) {
+                matchRange(s, columns, ids, lo, next, null, 0, 0, ops, b, leaf)
+            } else {
+                matchRange(s, columns, ids, from, until, hits, lo, next, ops, b, leaf)
+            }
+            lo = next
+        }
+    }
+
+    private fun matchRange(
+        s: MatchOp,
+        columns: Array<Array<Any?>>,
+        ids: IntArray,
+        from: Int,
+        until: Int,
+        hits: IntArray?,
+        firstHit: Int,
+        endHit: Int,
+        ops: Array<Op>,
+        b: Bindings,
+        leaf: (Bindings) -> Unit,
+    ) {
+        visits += if (hits == null) until - from else endHit - firstHit
         val slots = s.bindsOnly
         if (slots != null) {
             val at = s.patternAt
@@ -1190,6 +1261,16 @@ internal class Grounder private constructor(
     /** Grounders for the other threads, when not in use. */
     private val idle = ConcurrentLinkedQueue<Grounder>()
 
+    /** The plans whose split did not pay off: from then on they run on this thread only. */
+    private val unprofitable = HashSet<Array<Op>>()
+
+    /** The candidates visited by matches (and their lookups), and the instances emitted: they tell whether a split may pay off. */
+    private var visits = 0L
+    private var emitted = 0L
+
+    /** For a grounder that grounds a part: the batch of the part, which says when to give up. */
+    private var batch: OrderedTasks.Batch? = null
+
     /**
      * How the instantiation of a rule is divided between threads so that the ground program stays the
      * same. The candidates of one match (the first with enough of them) are divided into consecutive
@@ -1204,6 +1285,10 @@ internal class Grounder private constructor(
      *    had done the join.
      *  - A constraint or weak constraint ([whole]) is grounded when all atoms are known, and adds
      *    none: the other threads do everything but add the ground rules to the output.
+     *
+     * A part holds at most [GroundParallelism.partBudget] words. A part that would hold more, or that
+     * fails, ends after the last complete chunk of its candidates, and this thread grounds the others
+     * itself, as on one thread: also the error, if any, is then raised here, where it is due.
      */
     private class Split(
         val info: RuleInfo,
@@ -1213,7 +1298,18 @@ internal class Grounder private constructor(
         val whole: Boolean,
         /** By step: an estimate of the candidates that the matches after it, before [cut], visit per candidate. */
         val visitsPerCandidate: LongArray,
-    )
+    ) {
+        /** Set once a split of the rule did not pay off (see [unprofitable]). */
+        var unprofitable: Boolean = false
+
+        /** Whether this thread has grounded a sample of the instances, which tells whether the split may pay off. */
+        var sampled: Boolean = false
+
+        /** The parts consumed so far, the time it took to ground them, and the time it took this thread to take their results. */
+        var parts: Int = 0
+        var otherNanos: Long = 0
+        var ownNanos: Long = 0
+    }
 
     /** The instances found in one part of a split match: their bindings, or for a whole rule its output. */
     private class Part(
@@ -1223,9 +1319,54 @@ internal class Grounder private constructor(
         val rules: Collection<GRule>,
         val weak: Collection<GWeak>,
         val inconsistent: Boolean,
-        /** What ended the part early, after these instances. */
-        val failure: Throwable?,
+        /** The candidates of the part, from the first of the split match's: [done] until [end] are left to the calling thread. */
+        val first: Int,
+        val done: Int,
+        val end: Int,
+        /** Whether the part ended with an error (which the calling thread meets again, as on one thread). */
+        val failed: Boolean,
+        /** An error that shows a bug in the division of work: thrown when the part is due. */
+        val bug: Throwable?,
+        /** The time it took to ground the part. */
+        val nanos: Long,
     )
+
+    /** The bindings and matched atoms of the instances found by a part of a split rule with a head. */
+    private class PartBuffer(private val width: Int, private val matched: IntArray, private val maxInstances: Int) {
+        var instances: Int = 0
+        private var capacity = minOf(16, maxInstances)
+        var bindings: Array<Any?> = arrayOfNulls(capacity * width)
+        var atoms: IntArray = IntArray(capacity * matched.size)
+
+        fun add(b: Bindings) {
+            if (instances == capacity) {
+                if (capacity == maxInstances) throw EndPart()
+                capacity = minOf(2 * capacity, maxInstances)
+                bindings = bindings.copyOf(capacity * width)
+                atoms = atoms.copyOf(capacity * matched.size)
+            }
+            System.arraycopy(b, 0, bindings, instances * width, width)
+            System.arraycopy(matched, 0, atoms, instances * matched.size, matched.size)
+            instances++
+        }
+    }
+
+    /**
+     * What is done with an instance of a rule: emit it (and, in a part of a split constraint, end the
+     * part once it holds more than [maxRules] rules, unless that is 0), or record it in [buffer]. One
+     * class for all of these keeps the call at the end of [execute] the same whether a rule is split.
+     */
+    private inner class Leaf(private val emitter: Emitter?, private val buffer: PartBuffer?, private val maxRules: Int) : (Bindings) -> Unit {
+        override fun invoke(b: Bindings) {
+            if (buffer != null) return buffer.add(b)
+            emitted++
+            emit(emitter!!, b)
+            if (maxRules > 0 && groundRules.size + groundWeak.size > maxRules) throw EndPart()
+        }
+    }
+
+    /** Ends a part early, without a stack trace. */
+    private class EndPart : RuntimeException(null, null, false, false)
 
     /** The steps of a split plan, compiled for one grounder: matching uses buffers inside the steps. */
     private class SplitPlan(val ops: Array<Op>, val emitter: Emitter?, val matched: IntArray)
@@ -1234,6 +1375,7 @@ internal class Grounder private constructor(
 
     /** How to split the rule with the plan [ops]; `null` if it cannot be split or is too small. */
     private fun split(info: RuleInfo, deltaIndex: Int, ops: Array<Op>): Split? {
+        if (ops in unprofitable) return null
         val whole = info.head == null
         val firstMatch = ops.indexOfFirst { it is MatchOp }
         val cut = ops.indices.firstOrNull { i ->
@@ -1278,17 +1420,17 @@ internal class Grounder private constructor(
         leaf: (Bindings) -> Unit,
     ): Boolean {
         val split = split
-        if (split == null || ops !== split.ops || s.position >= split.cut) return false
+        if (split == null || ops !== split.ops || s.position >= split.cut || split.unprofitable) return false
         val candidates = if (hits == null) until - from else hitCount
         val perCandidate = split.visitsPerCandidate[s.position]
-        val work = candidates * perCandidate
-        if (work < parallelism.minWork || candidates == 0) return false
-        // With few candidates here, divide those of the next match instead.
-        val few = candidates < 2 * parallelism.threads && perCandidate >= parallelism.minWork
-        if (few && (s.next until split.cut).any { ops[it] is MatchOp }) return false
+        if (candidates == 0 || candidates * perCandidate < parallelism.minWork) return false
+        // With few candidates here, or much work for each, divide those of a later match instead
+        // (for every candidate here): parts of one candidate would be few, or large.
+        val deeper = candidates < 2 * parallelism.threads && perCandidate >= parallelism.minWork ||
+            perCandidate > DEEPER_SPLIT * parallelism.partWork
+        if (deeper && (s.next until split.cut).any { ops[it] is MatchOp }) return false
 
         val perPart = (parallelism.partWork / perCandidate).coerceIn(1, candidates.toLong()).toInt()
-        val parts = (candidates + perPart - 1) / perPart
         val columns = rel.columns
         val ids = rel.ids.array()
         val outer = b.copyOf()
@@ -1296,42 +1438,118 @@ internal class Grounder private constructor(
         val outerMatched = matched.copyOf()
         val outerResults = HashMap(aggResults)
         parallelism.splits++
-        tasks!!.forEachInOrder(
-            parts,
-            compute = { part ->
-                val first = part * perPart
-                val end = minOf(first + perPart, candidates)
-                val worker = idle.poll() ?: Grounder(raise, this, parallelism)
-                val result = worker.runPart(split, s.position, outer, outerMatched, outerResults) { op, steps, bindings, action ->
-                    if (hits == null) {
-                        worker.matchCandidates(op, columns, ids, from + first, from + end, null, 0, 0, steps, bindings, action)
-                    } else {
-                        worker.matchCandidates(op, columns, ids, from, until, hits, first, end, steps, bindings, action)
+
+        /** Matches candidates [first] until [end] on this thread, as on one thread. */
+        fun sequentially(first: Int, end: Int) {
+            System.arraycopy(outer, 0, b, 0, b.size)
+            System.arraycopy(outerMatched, 0, matched, 0, matched.size)
+            this.split = null
+            try {
+                if (hits == null) {
+                    matchCandidates(s, columns, ids, from + first, from + end, null, 0, 0, ops, b, leaf)
+                } else {
+                    matchCandidates(s, columns, ids, from, until, hits, first, end, ops, b, leaf)
+                }
+            } finally {
+                this.split = split
+            }
+        }
+
+        fun unprofitable() {
+            split.unprofitable = true
+            unprofitable += ops
+        }
+
+        // The candidates before this one are grounded.
+        var handled = 0
+        if (parallelism.adaptive && !split.whole && !split.sampled) {
+            // Ground the first part here. If the join yields an instance for nearly every candidate, the
+            // instances (which the other threads cannot help with) are most of the work, and a split
+            // would gain nothing. Deciding that before any part runs on another thread also keeps this
+            // thread as fast as on one: in a fresh JVM, parts run elsewhere made it slower.
+            split.sampled = true
+            val visited = visits
+            val instances = emitted
+            sequentially(0, perPart)
+            handled = perPart
+            if ((emitted - instances) * MIN_VISITS_PER_INSTANCE > visits - visited) unprofitable()
+        }
+        // Parts with fewer candidates from here on, if a part had too many instances or rules to hold.
+        var smaller = perPart
+        while (handled < candidates && !split.unprofitable && smaller > 0) {
+            val start = handled
+            val size = smaller
+            val chunk = maxOf(1, size / CHUNKS_PER_PART)
+            smaller = 0
+            tasks!!.forEachInOrder(
+                ((candidates.toLong() - start + size - 1) / size).toInt(),
+                compute = { part, batch ->
+                    val first = start + part * size
+                    val end = minOf(first.toLong() + size, candidates.toLong()).toInt()
+                    val worker = idle.poll() ?: Grounder(raise, this, parallelism)
+                    val result = worker.runPart(split, s.position, outer, outerMatched, outerResults, batch, first, end, chunk) { op, steps, bindings, lo, hi, action ->
+                        if (hits == null) {
+                            worker.matchCandidates(op, columns, ids, from + lo, from + hi, null, 0, 0, steps, bindings, action)
+                        } else {
+                            worker.matchCandidates(op, columns, ids, from, until, hits, lo, hi, steps, bindings, action)
+                        }
                     }
-                }
-                // A grounder that failed may have bindings left; grounding ends anyway.
-                if (result.failure == null) idle += worker
-                result
-            },
-            consume = { part ->
-                for (i in 0 until part.instances) {
-                    System.arraycopy(part.bindings, i * b.size, b, 0, b.size)
-                    System.arraycopy(part.matched, i * matched.size, matched, 0, matched.size)
-                    execute(ops, split.cut, b, leaf)
-                }
-                for (r in part.rules) addRule(r)
-                groundWeak += part.weak
-                if (part.inconsistent) inconsistent = true
-                part.failure?.let { throw it }
-            },
-        )
+                    // A grounder that ended early may have bindings left: it is not used again.
+                    if (result.done == result.end) idle += worker
+                    result
+                },
+                consume = { part ->
+                    val began = System.nanoTime()
+                    for (i in 0 until part.instances) {
+                        System.arraycopy(part.bindings, i * b.size, b, 0, b.size)
+                        System.arraycopy(part.matched, i * matched.size, matched, 0, matched.size)
+                        execute(ops, split.cut, b, leaf)
+                    }
+                    for (r in part.rules) addRule(r)
+                    groundWeak += part.weak
+                    if (part.inconsistent) inconsistent = true
+                    split.ownNanos += System.nanoTime() - began
+                    split.otherNanos += part.nanos
+                    split.parts++
+                    part.bug?.let { throw it }
+                    val full = part.done < part.end && !part.failed
+                    if (part.done < part.end) {
+                        parallelism.incompleteParts++
+                        if (part.failed) parallelism.failedParts++
+                        sequentially(part.done, part.end)
+                    }
+                    handled = part.end
+                    // Go on while the other threads do at least as much of the work as this thread (whose
+                    // share a split cannot speed up, and makes more costly), once that is known from several
+                    // parts, and no part fails. A part that was full ends these parts: smaller ones follow,
+                    // unless it had one candidate.
+                    val goOn = if (parallelism.adaptive) {
+                        !part.failed && !(full && size == 1) &&
+                            (split.parts < 2 * parallelism.threads || split.otherNanos >= MIN_OTHER_SHARE * split.ownNanos)
+                    } else {
+                        !part.failed
+                    }
+                    if (!goOn) {
+                        unprofitable()
+                    } else if (full && parallelism.adaptive) {
+                        // Half of what fitted, or of a chunk if not even that did.
+                        val fitted = if (part.done > part.first) part.done - part.first else maxOf(1, size / CHUNKS_PER_PART)
+                        smaller = maxOf(1, minOf(size - 1, fitted / 2))
+                    }
+                    goOn && smaller == 0
+                },
+            )
+        }
+        if (handled < candidates) sequentially(handled, candidates)
         System.arraycopy(outer, 0, b, 0, b.size)
         return true
     }
 
     /**
-     * Grounds a part of a split rule, on a grounder of its own: [match] matches the candidates of the
-     * part at step [at], given the bindings, matched atoms and aggregates of the steps before it.
+     * Grounds candidates [first] until [end] of a split rule, on a grounder of its own: [match] matches
+     * the candidates [first] until [end] at step [at], given the bindings, matched atoms and aggregates
+     * of the steps before it. The part ends early, after a complete chunk of [chunk] candidates, once it
+     * would hold more than the budget, when grounding fails, or once its [batch] is stopped.
      */
     private inline fun runPart(
         split: Split,
@@ -1339,8 +1557,13 @@ internal class Grounder private constructor(
         outer: Bindings,
         outerMatched: IntArray,
         outerResults: Map<Int, AggResult>,
-        match: (MatchOp, Array<Op>, Bindings, (Bindings) -> Unit) -> Unit,
+        batch: OrderedTasks.Batch,
+        first: Int,
+        end: Int,
+        chunk: Int,
+        match: (MatchOp, Array<Op>, Bindings, Int, Int, (Bindings) -> Unit) -> Unit,
     ): Part {
+        val start = System.nanoTime()
         val plan = splitPlans.getOrPut(split.info to split.deltaIndex) {
             val matched = IntArray(outerMatched.size)
             val compiled = compilePlan(split.info, split.info.plan(split.deltaIndex), emptySet(), matched)
@@ -1358,36 +1581,52 @@ internal class Grounder private constructor(
         System.arraycopy(outerMatched, 0, matched, 0, matched.size)
         aggResults.clear()
         aggResults += outerResults
-        groundRules = ArrayList()
-        groundWeak = ArrayList()
+        // Sets: a constraint often has instances that give the same ground rule.
+        val rules = LinkedHashSet<GRule>()
+        val weak = LinkedHashSet<GWeak>()
+        groundRules = rules
+        groundWeak = weak
         inconsistent = false
+        this.batch = batch
 
-        var bindings = arrayOfNulls<Any>(if (split.whole) 0 else 16 * b.size)
-        var atoms = IntArray(if (split.whole) 0 else 16 * matched.size)
-        var capacity = 16
-        var instances = 0
-        val emitter = plan.emitter
-        val action: (Bindings) -> Unit = if (emitter != null) {
-            { emit(emitter, it) }
-        } else {
-            {
-                if (instances == capacity) {
-                    capacity *= 2
-                    bindings = bindings.copyOf(capacity * it.size)
-                    atoms = atoms.copyOf(capacity * matched.size)
-                }
-                System.arraycopy(it, 0, bindings, instances * it.size, it.size)
-                System.arraycopy(matched, 0, atoms, instances * matched.size, matched.size)
-                instances++
-            }
-        }
-        var failure: Throwable? = null
+        val budget = parallelism.partBudget
+        val buffer = if (split.whole) null else PartBuffer(b.size, matched, maxOf(1, budget / (b.size + matched.size)))
+        val action = Leaf(plan.emitter, buffer, maxOf(1, budget / WORDS_PER_RULE))
+        // What the complete chunks found.
+        var done = first
+        var doneInstances = 0
+        var doneRules = 0
+        var doneWeak = 0
+        var doneInconsistent = false
+        var failed = false
+        var bug: Throwable? = null
         try {
-            match(plan.ops[at] as MatchOp, plan.ops, b, action)
+            while (done < end) {
+                val next = if (end - done > chunk) done + chunk else end
+                match(plan.ops[at] as MatchOp, plan.ops, b, done, next, action)
+                done = next
+                doneInstances = buffer?.instances ?: 0
+                doneRules = rules.size
+                doneWeak = weak.size
+                doneInconsistent = inconsistent
+            }
         } catch (e: Throwable) {
-            failure = e
+            when (e) {
+                is EndPart -> {}
+                is AssertionError -> bug = e
+                // Errors, also a stack overflow on a thread with a smaller stack: the calling thread grounds
+                // these candidates again.
+                else -> failed = true
+            }
+        } finally {
+            this.batch = null
         }
-        return Part(bindings, atoms, instances, groundRules, groundWeak, inconsistent, failure)
+        return Part(
+            buffer?.bindings ?: emptyArray(), buffer?.atoms ?: IntArray(0), doneInstances,
+            if (rules.size == doneRules) rules else rules.take(doneRules),
+            if (weak.size == doneWeak) weak else weak.take(doneWeak),
+            doneInconsistent, first, done, end, failed, bug, System.nanoTime() - start,
+        )
     }
 
     // ---- emission ----------------------------------------------------------------------------
@@ -1531,7 +1770,21 @@ internal class Grounder private constructor(
                 }
             }
         }
-        return GBody(pos.distinct().sorted(), neg.distinct().sorted(), aggs.distinct())
+        return GBody(sortedDistinct(pos), sortedDistinct(neg), if (aggs.size < 2) aggs else aggs.distinct())
+    }
+
+    /**
+     * The elements of [ids], sorted and without duplicates, in [ids] itself. Without allocating: the
+     * bodies of most instances are empty or short, and when the JIT compiler did not inline
+     * `distinct().sorted()` into the code around it, the sets that it allocated made grounding slower.
+     */
+    private fun sortedDistinct(ids: ArrayList<Int>): List<Int> {
+        if (ids.size < 2) return ids
+        ids.sort()
+        var n = 1
+        for (i in 1 until ids.size) if (ids[i] != ids[n - 1]) ids[n++] = ids[i]
+        while (ids.size > n) ids.removeLast()
+        return ids
     }
 
     // ==========================================================================================
@@ -1780,10 +2033,15 @@ internal class Grounder private constructor(
     private fun <A, B : Any> distinctInParallel(items: Collection<A>, f: (A) -> B?): List<B> {
         val tasks = tasks
         if (tasks == null || items.size * WORK_PER_RULE < parallelism.minWork) return items.mapNotNull(f).distinct()
-        val source = ArrayList(items)
+        val source = items as? List<A> ?: ArrayList(items)
         val out = LinkedHashSet<B>()
-        val parts = source.chunked((parallelism.partWork / WORK_PER_RULE).coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
-        tasks.forEachInOrder(parts.size, compute = { parts[it].mapNotNull(f) }, consume = { out += it })
+        val perPart = (parallelism.partWork / WORK_PER_RULE).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+        val parts = ((source.size.toLong() + perPart - 1) / perPart).toInt()
+        tasks.forEachInOrder(
+            parts,
+            compute = { part, _ -> source.subList(part * perPart, minOf(source.size.toLong(), part.toLong() * perPart + perPart).toInt()).mapNotNull(f) },
+            consume = { out += it; true },
+        )
         return out.toList()
     }
 

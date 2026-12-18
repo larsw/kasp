@@ -86,8 +86,9 @@ public data class SolveOptions(
      * (a portfolio can be luckier than that, or gain nothing). [Optimization.IMPROVING] always
      * searches on the calling thread. See [AnswerSets] for when the threads end.
      *
-     * Grounding uses the threads for rules with large joins; the ground program is the same for
-     * every number of threads. It happens during the call to `solve`, and its threads end with it.
+     * Grounding uses the threads for rules with large joins that yield few instances; the ground
+     * program is the same for every number of threads. It happens during the call to `solve`, and
+     * its threads have ended when `solve` returns or raises an error.
      */
     val threads: Int = 1,
 ) {

@@ -4,7 +4,9 @@ import arrow.core.Some
 import arrow.core.raise.either
 import io.kasp.cli.Command
 import io.kasp.cli.run
+import io.kasp.ground.CoreRewriter
 import io.kasp.ground.GroundParallelism
+import io.kasp.ground.Grounder
 import io.kasp.ground.OrderedTasks
 import io.kasp.syntax.Term
 import io.kasp.syntax.parseProgram
@@ -13,12 +15,15 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.longs.shouldBeLessThan
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.shouldBe
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
@@ -28,20 +33,28 @@ import kotlin.random.Random
  */
 internal class ParallelGroundingSpec : FunSpec({
 
+    /** Grounding threads that are still alive: none once grounding has returned. */
+    fun groundingThreads() = Thread.getAllStackTraces().keys.filter { it.name.startsWith("kasp-ground") && it.isAlive }
+
     fun constants(vararg values: Pair<String, Int>): Map<String, Term> = values.associate { it.first to Term.Num(it.second.toLong()) }
 
     /** The ground program as text, or the error message. */
     fun ground(program: String, parallelism: GroundParallelism, constants: Map<String, Term> = emptyMap()): String =
         either { groundText(parseProgram(program, constants), parallelism) }.fold({ "error: ${it.message}" }, { it })
 
-    /** Splits whatever can be split, into parts with about [partWork] candidates. */
-    fun eager(threads: Int, partWork: Long = 1) = GroundParallelism(threads, minWork = 0, partWork = partWork)
+    /**
+     * Splits whatever can be split, into parts with about [partWork] candidates that hold at most [budget]
+     * words, and goes on with a split whatever it costs, unless [adaptive].
+     */
+    fun eager(threads: Int, partWork: Long = 1, budget: Int = 1 shl 16, adaptive: Boolean = false) =
+        GroundParallelism(threads, minWork = 0, partWork = partWork, partBudget = budget, adaptive = adaptive)
 
     /** Grounds [program] on one thread and on several; returns the ground program and the matches split. */
     fun check(program: String, constants: Map<String, Term> = emptyMap()): Pair<String, Int> {
         val expected = ground(program, GroundParallelism(), constants)
-        val splits = listOf(eager(2), eager(3, partWork = 7), eager(8)).map { parallelism ->
-            withClue("${parallelism.threads} threads, parts of ${parallelism.partWork}, $constants\n$program") {
+        // With a budget of 24 words most parts are left incomplete, for the calling thread to finish.
+        val splits = listOf(eager(2), eager(3, partWork = 7, budget = 24), eager(8, adaptive = true)).map { parallelism ->
+            withClue("${parallelism.threads} threads, parts of ${parallelism.partWork}, budget ${parallelism.partBudget}, $constants\n$program") {
                 // Not shouldBe at once: it would build a diff of large texts.
                 val actual = ground(program, parallelism, constants)
                 if (actual != expected) actual shouldBe expected
@@ -170,35 +183,134 @@ internal class ParallelGroundingSpec : FunSpec({
             return (monitor.statistics() as Some).value.let { it.groundAtoms to it.groundRules }
         }
         statistics(4) shouldBe statistics(1)
-        fun alive() = Thread.getAllStackTraces().keys.filter { it.name.startsWith("kasp-ground") && it.isAlive }
-        val deadline = System.nanoTime() + 5_000_000_000
-        while (alive().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(5)
-        alive().shouldBeEmpty()
+        groundingThreads().shouldBeEmpty()
     }
 
-    test("ordered tasks: results in order, the first failure when it is due, nothing after it") {
+    test("an error is raised about as soon as on one thread, and the grounding threads end with it") {
+        // The weight of the first instance is not a number. On one thread that is the end; on several,
+        // the other parts each have millions of instances, which nobody wants once the error is known.
+        val program = "n(1..3000). w(1,a). w(X,X) :- n(X), X > 1. :~ n(Y), n(Z), n(U), w(Y,W). [W@1,Y,Z,U]"
+        fun error(threads: Int): String? = runCatching {
+            kasp { Kasp.solve(program, SolveOptions(models = 1, threads = threads)) }.use { it.toList() }
+        }.exceptionOrNull()?.message
+        val expected = error(1)
+        expected shouldContain "weight of weak constraint is not an integer"
+        for (threads in listOf(2, 8)) {
+            val start = System.nanoTime()
+            error(threads) shouldBe expected
+            withClue("$threads threads") { (System.nanoTime() - start) / 1_000_000 shouldBeLessThan 5_000 }
+            groundingThreads().shouldBeEmpty()
+        }
+    }
+
+    test("a dense join with cheap instances: parts hold a bounded number of them, in a small heap") {
+        // Nearly every combination is an instance, with a head that is certain already: splitting gains
+        // nothing, and buffering a part's instances used to need more memory than the whole program.
+        val file = Files.createTempFile("kasp-dense", ".lp").toFile()
+        try {
+            file.writeText("n(1..n). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.\n")
+            val expected = ground(file.readText(), GroundParallelism(), constants("n" to 300))
+            for (threads in listOf(8, 3)) {
+                val java = ProcessHandle.current().info().command().orElse("java")
+                val process = ProcessBuilder(java, "-Xmx64m", "-cp", System.getProperty("java.class.path"), "io.kasp.cli.MainKt", "--ground", "-c", "n=300", "-t", "$threads", file.path)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT)
+                    .start()
+                val output = process.inputStream.bufferedReader().readText()
+                withClue("$threads threads") {
+                    process.waitFor() shouldBe 0
+                    (output.trimEnd() == expected.trimEnd()) shouldBe true
+                }
+            }
+        } finally {
+            file.delete()
+        }
+        // The same in this JVM, with parts split by force, of one candidate of n(Y) and at most 16 words.
+        val parallelism = eager(4, partWork = 50, budget = 16)
+        ground("n(1..40). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.", parallelism) shouldBe
+            ground("n(1..40). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.", GroundParallelism())
+        parallelism.incompleteParts shouldBeGreaterThan 0
+        // By default the split ends after the first part, which this thread grounds itself.
+        val adaptive = GroundParallelism(4)
+        ground("n(1..80). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.", adaptive) shouldBe
+            ground("n(1..80). bad(X) :- n(X), n(Y), n(Z), X+Y > Z.", GroundParallelism())
+        adaptive.splits shouldBe 1
+    }
+
+    test("terms nested too deep for the stack of the other threads: grounded as on one thread") {
+        // Hashing f(f(...)) recurses once per level: looking up b(X) for the deepest X overflows the stack
+        // of the other threads (made small here, as a JVM's default can be smaller than a caller's stack),
+        // but not that of this one. Such a part is grounded again on this thread.
+        // The text of the ground program would be quadratic in the depth: compare the atoms and rules.
+        val depth = 5_000
+        val program = "a(0,0). a(f(X),K+1) :- a(X,K), K < $depth. b(X) :- a(X,_). q(K) :- a(X,K), b(X)."
+        fun ground(parallelism: GroundParallelism): Any =
+            either { Grounder.ground(CoreRewriter.rewrite(parseProgram(program)), emptyList(), parallelism) }
+                .fold({ it.message }, { Triple(it.atoms, it.rules, it.certain.toList()) })
+        val parallelism = GroundParallelism(4, minWork = 0, partWork = 500, adaptive = false, stackSize = 200_000)
+        var same: Boolean? = null
+        val thread = Thread(null, { same = ground(GroundParallelism()).let { it is Triple<*, *, *> && it == ground(parallelism) } }, "deep", 1L shl 30)
+        thread.start()
+        thread.join()
+        same shouldBe true
+        parallelism.failedParts shouldBeGreaterThan 0
+    }
+
+    test("ordered tasks: results in order, the first failure when it is due, nothing running after") {
+        val running = AtomicInteger()
+        fun <T> counted(compute: () -> T): T {
+            running.incrementAndGet()
+            try {
+                return compute()
+            } finally {
+                running.decrementAndGet()
+            }
+        }
         OrderedTasks(4).use { tasks ->
             val consumed = ArrayList<Int>()
-            tasks.forEachInOrder(500, compute = { if (it % 37 == 0) Thread.sleep(1); it * it }, consume = { consumed += it })
+            tasks.forEachInOrder(500, compute = { i, _ -> if (i % 37 == 0) Thread.sleep(1); i * i }, consume = { consumed += it; true }) shouldBe 500
             consumed shouldBe List(500) { it * it }
 
+            // The tasks after 20 wait until they are no longer wanted: they occupy all other threads, so
+            // the calling thread computes task 20 itself, and its failure ends them.
             consumed.clear()
             val started = CopyOnWriteArrayList<Int>()
             shouldThrow<IllegalStateException> {
-                tasks.forEachInOrder(500, compute = { started += it; check(it != 20 && it != 25) { "task $it" }; it }, consume = { consumed += it })
+                tasks.forEachInOrder(
+                    500,
+                    compute = { i, batch ->
+                        counted {
+                            started += i
+                            check(i != 20 && i != 25) { "task $i" }
+                            while (i > 20 && !batch.stopped) Thread.sleep(1)
+                            i
+                        }
+                    },
+                    consume = { consumed += it; true },
+                )
             }.message shouldBe "task 20"
+            running.get() shouldBe 0
             consumed shouldBe List(20) { it }
-            Thread.sleep(20)
             (started.max() < 100) shouldBe true
+
+            // Consuming can end early too.
+            consumed.clear()
+            tasks.forEachInOrder(
+                500,
+                compute = { i, batch -> counted { while (i > 10 && !batch.stopped) Thread.sleep(1); i } },
+                consume = { consumed += it; it < 10 },
+            ) shouldBe 11
+            running.get() shouldBe 0
+            consumed shouldBe List(11) { it }
 
             // The calling thread's interrupt is kept, and does not end the work.
             consumed.clear()
             val caller = Thread.currentThread()
             caller.interrupt()
-            tasks.forEachInOrder(50, compute = { if (Thread.currentThread() !== caller) Thread.sleep(1); it }, consume = { consumed += it })
+            tasks.forEachInOrder(50, compute = { i, _ -> if (Thread.currentThread() !== caller) Thread.sleep(1); i }, consume = { consumed += it; true })
             Thread.interrupted() shouldBe true
             consumed shouldBe List(50) { it }
         }
+        groundingThreads().shouldBeEmpty()
     }
 })
 

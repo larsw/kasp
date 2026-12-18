@@ -180,9 +180,12 @@ Grounding uses the threads too, for rules with large joins: other threads run pa
 and the calling thread adds their results to the ground program in the order of the sequential
 grounder. The ground program is therefore byte for byte the same for every N (compare
 `kasp --ground -t 1` and `-t 8`). On a
-laptop with a warm JVM, grounding the 3-coloring of 20,000 nodes takes 7.0 s on one thread and 1.6 s on
-eight, 80 queens 2.6 s and 0.9 s. A transitive closure gains nothing: its time goes to numbering the
-atoms, which stays sequential. See [docs/parallel-grounding.md](docs/parallel-grounding.md).
+laptop with a warm JVM, grounding the 3-coloring of 20,000 nodes takes 7.2 s on one thread and 1.4 s on
+eight, 80 queens 2.3 s and 1.0 s. A transitive closure gains nothing: its time goes to numbering the
+atoms, which stays sequential. Neither does a rule whose join yields an instance for nearly every
+candidate, since the calling thread makes each instance a rule: such a rule stays on one thread
+after a first part, or once the other threads do less of the work than the calling thread. See
+[docs/parallel-grounding.md](docs/parallel-grounding.md).
 
 ### Modules, increments and the host environment
 
