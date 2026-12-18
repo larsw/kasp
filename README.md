@@ -548,8 +548,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   (`d(X)`, `d(f(X))`), by an equality `X = t` whose other side is bound (`X = Y+1`, `X = 1..n`), or
   by an aggregate assignment `X = #count{...}` whose elements do not contain X. Like gringo, kasp
   solves a sum or difference whose only variable is X for X: `d(X-1)`, `d(f(X+1))`, `Y = X+1`,
-  `X+1 = Y+2` and the pool `d(X;X+1)` bind X (a value that is not an integer gives no X). gringo
-  solves more (`d(X*2)`, `d(-X)`, `d(|X|)`); kasp rejects such rules with
+  `X+1 = Y+2`, `X-1 = #count{...}` and the pool `d(X;X+1)` bind X (a value that is not an integer
+  gives no X). gringo solves more (`d(X*2)`, `d(-X)`, `d(|X|)`); kasp rejects such rules with
   `unsafe variable(s) X in rule: ...`. Before 0.4.0, kasp accepted rules like
   `p(X) :- d(X-1), X = #count{ a : q(X) }.` only by taking the aggregate for an assignment of X,
   wrongly, since X occurs in its elements (#26); now `d(X-1)` binds X;

@@ -34,6 +34,10 @@ internal class LinearSolvingSpec : FunSpec({
             // Equalities whose other side is bound.
             "p(X) :- d(Y), Y-1 = 5-X. d(1..3). d(c)." to "p(3) p(4) p(5)",
             "p(X) :- X+1 = Y+2, d(Y). d(1;a)." to "p(2)",
+            // The = guard of an aggregate whose elements do not contain X: the aggregate assigns it.
+            "p(X) :- X-1 = #count{ A : q(A) }. q(1..2)." to "p(3)",
+            "p(X) :- #max{ A : q(A) } = X+1. q(1;4)." to "p(3)",
+            "p(X) :- 5-X = #sum{ A : q(A) }, X > 2. {q(1..3)}." to "|p(3)|p(4)|p(5)",
             // Choice rules, constraints and an aggregate beside.
             "{p(X)} :- d(X+1), not q(X). q(1). d(1..3)." to "|p(0)|p(0) p(2)|p(2)",
             ":- d(X+1), not q(X). {q(0..2)}. d(1..3)." to "",
@@ -53,6 +57,8 @@ internal class LinearSolvingSpec : FunSpec({
             "p(X) :- d(Y), 10 = (X+Y)-2." to "d(1..3).",
             "p(X) :- not d(X+1)." to "d(1).",
             "p(X) :- #count{ a : d(X+1) } = 1." to "d(1).",
+            // X occurs in the elements: it is global there, and the aggregate cannot assign it.
+            "p(X) :- X+1 = #count{ a : d(X) }." to "d(1).",
         )) withClue(rule) {
             val error = either { Kasp.solve("$rule $facts").toList() }.leftOrNull().shouldBeInstanceOf<KaspError.UnsafeRule>()
             ("X" in error.variables) shouldBe true

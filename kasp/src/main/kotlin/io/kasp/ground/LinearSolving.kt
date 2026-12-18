@@ -4,16 +4,19 @@ import arrow.core.None
 import arrow.core.Option
 import arrow.core.Some
 import arrow.core.getOrElse
+import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.ArithOp
 import io.kasp.syntax.AtomLiteral
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Comparison
+import io.kasp.syntax.Guard
 import io.kasp.syntax.Literal
 import io.kasp.syntax.Rule
 import io.kasp.syntax.ShowDirective
 import io.kasp.syntax.Statement
 import io.kasp.syntax.Term
 import io.kasp.syntax.WeakConstraint
+import io.kasp.syntax.elementVariables
 import io.kasp.syntax.hasInterval
 import io.kasp.syntax.mapTerms
 import io.kasp.syntax.variables
@@ -27,7 +30,9 @@ import io.kasp.syntax.variables
  * side of an equality is bound, as gringo would accept it:
  *  - `t = s(X)` (or `s(X) = t`) becomes `X = s'(t)`, s' the inverse of s: `Y = X+1` becomes `X = Y-1`;
  *  - `s(X)` as an argument of a positive literal, or inside a function term there, becomes a fresh
- *    variable V, and `X = s'(V)` is added: `d(X-1)` becomes `d(V), X = V+1`, `d(f(X+1))` `d(f(V)), X = V-1`.
+ *    variable V, and `X = s'(V)` is added: `d(X-1)` becomes `d(V), X = V+1`, `d(f(X+1))` `d(f(V)), X = V-1`;
+ *  - `s(X) = #agg{...}` (or `#agg{...} = s(X)`) with X not in the elements becomes
+ *    `V = #agg{...}, X = s'(V)`, so that the aggregate assigns V: `X-1 = #count{...}`.
  *
  * gringo solves more (`X*2`, `-X`); those are left unsafe.
  *
@@ -78,7 +83,28 @@ internal object LinearSolving {
             val args = l.atom.args.map(::replaced)
             if (added.isEmpty()) None else Some(listOf(AtomLiteral(l.atom.copy(args = args))) + added)
         }
+        l is AggregateLiteral && !l.negated -> solveGuard(l, unbound, freshVariable)
         else -> None
+    }
+
+    /**
+     * `V = #agg{...}, X = s'(V)` for `s(X) = #agg{...}` (either guard), if X does not occur in the
+     * elements: as for an equality, the aggregate then assigns V.
+     */
+    private fun solveGuard(l: AggregateLiteral, unbound: Set<String>, freshVariable: () -> Term.Var): Option<List<Literal>> {
+        val aggregate = l.aggregate
+        val inElements = aggregate.elementVariables()
+        fun solved(g: Guard?) = Option.fromNullable(g).filter { it.op == CmpOp.EQ }
+            .flatMap { solvable(it.term, unbound) }.filter { (x, _) -> x !in inElements }
+        return solved(aggregate.lower).map { (x, inverse) ->
+            val v = freshVariable()
+            listOf(AggregateLiteral(aggregate.copy(lower = Guard(CmpOp.EQ, v))), Comparison(Term.Var(x), CmpOp.EQ, inverse(v)))
+        }.fold({
+            solved(aggregate.upper).map { (x, inverse) ->
+                val v = freshVariable()
+                listOf(AggregateLiteral(aggregate.copy(upper = Guard(CmpOp.EQ, v))), Comparison(Term.Var(x), CmpOp.EQ, inverse(v)))
+            }
+        }, ::Some)
     }
 
     /** `X = s'(bound)` for `bound = s(X)`, if `s(X)` ([solvable]) can be solved for X and [bound] has no unbound variable. */
