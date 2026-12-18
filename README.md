@@ -287,26 +287,76 @@ The rules still apply their own conditions, so a source may push any subset of t
 pushes only what it can express exactly. SQL gets bind parameters for equalities on integer,
 decimal, text and boolean columns, and orderings on integer columns (`S > 900` keeps
 `NULL`, since ASP orders `null` after every number). SPARQL gets a `FILTER` for equalities
-with IRIs, strings, symbols and integers. Orderings on text, dates and floats, `null`,
-columns read through a custom codec, and joins between relations are left to the rules. If
-the database or endpoint rejects the narrowed query, the plain one runs. On a 100,000-row
+with IRIs, strings, symbols and integers. Orderings on text, dates and floats, `null`, and
+columns read through a custom codec are left to the rules. If the database or endpoint
+rejects the narrowed query, the plain one runs, and a warning is logged. On a 100,000-row
 table, the rule above reads 990 rows and solves in about 5 ms instead of 50 ms.
+
+Joins are pushed down as semi-joins. A use of a relation is also restricted by the positive
+atoms of the same body that share a variable with it, when no rule derives their relation:
+a fact can only be used if its value in the joined column is one that the partner's facts
+have. kasp reads the partners first and passes their values to the source:
+
+```kotlin
+fromTable(dataSource, "Emp", "emp")
+fromTable(dataSource, "Dept", "dept")
++"#show member/1. member(X) :- emp(X, D, _), dept(D, sales)."
+// SELECT * FROM Dept WHERE ("NAME" = ?)        -- read first: it has a constant
+// SELECT * FROM Emp WHERE ("DEPT" IN (1, 3))   -- the ids of the sales departments
+```
+
+- The partner can be another table or query (of any database), a SPARQL source, `facts`, or
+  an object `input`. Sources are read after the inputs their partners come from; when two
+  sources join each other, the one with more constants goes first, and the other gets its
+  values.
+- Negated atoms (`not dept(D, sales)`), aggregates and choice conditions never restrict a
+  body atom, since the rule fires without a partner there; nor does a partner that a rule
+  derives, nor the relation itself (`emp(X, M), emp(M, _, _)`).
+- The values are compared as terms, as the rules compare them, not as SQL or SPARQL would:
+  a `VARCHAR` `'1'` joins an `INTEGER` `1` (both are the term `1`) and `'01'` does not; SQL
+  `NULL` joins `NULL` and the text `'null'` (all are `null`); under `LiteralMapping.Plain`,
+  `"7"`, `"07"^^xsd:integer` and `"7"@en` all join `7`. Each value is translated like an
+  equality with a constant; a value with no exact translation leaves the join to the rules.
+  SQL gets `col IN (...)`, with numbers, decimals and booleans as literals (H2 looks those up
+  in a hash, but compares every row with every bind parameter) and text as bind parameters;
+  SPARQL gets a `FILTER` of `IN` lists and `sameTerm`, never `VALUES`, which would bind a
+  variable that an `OPTIONAL` leaves unbound.
+- A partner with more than 1,000 values (`joinValuesLimit`) is not pushed, which keeps
+  statements short; some databases limit the length of `IN` lists.
+- The values are those of the facts actually read, so a change in the data between the two
+  reads cannot lose a row.
+
+On 100,000 rows in an in-memory H2 database (`JoinPushDownMeasurement`), the semi-join reads
+1,010 instead of 101,000 rows for the example above (about 17 ms instead of 108 ms), and
+5,000 instead of 100,000 rows for a join with 50 values of an object input (21 ms instead of
+124 ms). When every row has a partner, the same rows are read in the same time; with 40,000
+partner values, over the limit, nothing is pushed. On SPARQL (`RdfJoinPushDownMeasurement`),
+a semi-join pays off when the solutions travel: behind Fuseki on localhost, the same star join
+reads 1,020 instead of 102,000 solutions, in 113 ms instead of 807 ms. On a local Jena dataset
+it reads as few solutions but takes about as long, and a join with 50 values takes twice as
+long (183 ms instead of 90 ms), because the filter is evaluated for every triple; opt such a
+source out with `pushDown = false`.
 
 Push-down is **opt-in**: switch it on for a module with `module.pushDown = true`. A source can
 then opt out with `fromTable(..., pushDown = false)` (also `fromQuery`, `fromSparql`,
 `fromGraph`). It pays off when the rules read a small part of a large table or graph. It has
-two observable effects:
+one observable effect: a relation that the program does not show and that is not an
+`output` is read back by `answerSet.objects<T>("emp")`, `answerSet[relation]` and
+`module.first(relation)` as only the rows that were read (those that match a selection and
+have a join partner), not the whole table. Declare the relations you read back with
+`output<T>("emp")`; those are always read whole.
 
-- A relation that the program does not show and that is not an `output` is read back by
-  `answerSet.objects<T>("emp")`, `answerSet[relation]` and `module.first(relation)` as only
-  the rows that were read, not the whole table. Declare the relations you read back with
-  `output<T>("emp")`; those are always read whole.
-- The ground program differs, so the order of the answer sets can differ.
+The answer sets, their order and their costs stay the same: facts have no variable of their
+own in the search, so the facts that are not read do not change it (randomized tests compare
+thousands of programs with push-down on and off, order included).
 
-`module.selection("emp", 3)` shows what a source is told, and `selectiveSource` lets your own
-sources use it. Both, with `Selection`, `ArgumentCondition` and `pushable`, are marked
-`@KaspInternalApi`: they are not stable, may change in any release, and need
-`@OptIn(KaspInternalApi::class)` or the compiler argument `-opt-in=io.kasp.KaspInternalApi`.
+`module.selection("emp", 3)` shows what a source is told without the joins, and
+`selectiveSource` lets your own sources use it; `joiningSource` is for sources that produce
+only their own relation and also honour the semi-joins (`Selection.AnyOf.memberships`, a list
+of `ArgumentIn` per alternative). These, with `Selection`, `ArgumentCondition`, `pushable`
+and `joinValuesLimit`, are marked `@KaspInternalApi`: they are not stable, may change in any
+release, and need `@OptIn(KaspInternalApi::class)` or the compiler argument
+`-opt-in=io.kasp.KaspInternalApi`.
 
 ### RDF and SPARQL
 
@@ -383,7 +433,8 @@ kasp {
   not have these shapes are still written as strings.
 - When the relation is hidden from answer sets, `fromSparql` and `fromGraph` read only the
   solutions the rules can use, as database sources do: `triple(S, iri("...knows"), O)` under
-  `#show reaches/2.` adds `FILTER(sameTerm(?p, <...knows>))` to the query.
+  `#show reaches/2.` adds `FILTER(sameTerm(?p, <...knows>))` to the query, and a join with
+  another relation adds a filter on the values that relation has.
 - Query errors, HTTP failures and refused updates are `KaspError.DatabaseError` values.
 
 `scripts/fuseki-demo.sh` starts an embedded Fuseki with the countries of South America, lets
