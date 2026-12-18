@@ -545,8 +545,11 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   operator, `(`, `,` or an opening `|`) opens an absolute value, and the bar of a disjunctive head
   is one that follows a complete atom (`a | b`);
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
-  (`N = #count{...}`), also in recursion (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on
-  `a`) with clingo's semantics (Ferraris'): a recursive aggregate must be convex, i.e. `#count`,
+  (`N = #count{...}`); as with gringo, a variable of the comparison that also occurs in the
+  elements is global there and not assigned: another literal binds it, and each of its values has
+  the elements of its own (`p(X) :- d(X), X = #count{ Y : q(X,Y) }.`; without `d(X)` the rule is
+  unsafe). They may also be recursive (`a :- 2 <= #count{ X : p(X) }.` where `p` depends on `a`),
+  with clingo's semantics (Ferraris'): a recursive aggregate must be convex, i.e. `#count`,
   or `#sum` with non-negative weights, or `#min`/`#max`, compared with `<`, `<=`, `=`, `>=` or `>`
   (for convex aggregates the common semantics agree). Its monotone part (`>=`, `>`; `<=`, `<` for
   `#min`) needs support, as a positive literal does, and its antimonotone part only needs to hold,
