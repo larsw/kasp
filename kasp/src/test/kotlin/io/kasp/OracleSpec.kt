@@ -223,6 +223,21 @@ internal class OracleSpec : FunSpec({
         answers("b :- not #count{e:a} > 0. a :- #sum{1,x:b; -1,y:c} >= 0. {c}.") shouldBe setOf("a")
     }
 
+    test("the condition of a choice element in a probed rule is a positive dependency of the element's atom (review of #24)") {
+        // q needs s (its condition) and s needs q (through the #count): the loop is unfounded, so the
+        // #count must be encoded. The choice rule is deferred (its body aggregate is over q), and
+        // probing it records q but not its condition s. Expected answer sets: clingo's.
+        answers("{q:s} :- #count{x:q} >= 0. s :- #count{x:q} > 0.") shouldBe setOf("")
+        answers("{q(2):s} :- 4 > #min{Y:q(Y)}. q(1). s :- #min{3,e1:q(2)} <= 3.") shouldBe setOf("q(1)")
+    }
+
+    test("a choice element whose condition is derived later in the same component is kept (found reviewing #24; also on v0.3.0)") {
+        // The choice rule has no body, so it is instantiated once, before q is derived (q :- r puts
+        // q in r's component); its element is dropped and never instantiated again.
+        answers("{r:q}. q :- r. q :- t. t.") shouldBe setOf("q t", "q r t")
+        answers("1 {r:q}. q :- not #count{y:r} >= 0. q.") shouldBe setOf("q r")
+    }
+
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
     val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
 
