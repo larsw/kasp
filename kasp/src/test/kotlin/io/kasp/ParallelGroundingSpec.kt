@@ -174,6 +174,60 @@ internal class ParallelGroundingSpec : FunSpec({
         features.size shouldBe 9
     }
 
+    /**
+     * The answer sets of [program] in the order found (at most [models]), each with its atoms in the
+     * order of their numbers and its cost, solved on one thread; or the error message.
+     */
+    fun answerSets(program: String, parallelism: GroundParallelism, models: Int = 100): List<String> =
+        either {
+            solvePipeline(parseProgram(program), emptyList(), SolveOptions(models = models), ObjectContext.EMPTY, parallelism = parallelism)
+                .use { answers -> answers.map { a -> a.atoms.joinToString(" ") + " cost " + a.cost.joinToString(" ") { "${it.value}@${it.level}" } }.toList() }
+        }.fold({ listOf("error: ${it.message}") }, { it })
+
+    /** Solves [program] with one grounding thread and with several: the same answer sets in the same order. */
+    fun checkAnswerSets(program: String): Int {
+        val expected = answerSets(program, GroundParallelism())
+        val splits = listOf(eager(2), eager(3, partWork = 7, budget = 96, total = 160), eager(8, adaptive = true)).map { parallelism ->
+            val actual = answerSets(program, parallelism)
+            withClue("${parallelism.threads} threads, parts of ${parallelism.partWork}\n$program") { actual shouldBe expected }
+            parallelism.splits
+        }
+        return splits.sum()
+    }
+
+    test("answer sets: the same, in the same order, for examples and random programs") {
+        val directory = File(checkNotNull(ParallelGroundingSpec::class.java.getResource("/examples")).toURI())
+        val examples = directory.listFiles().orEmpty().filter { it.name.endsWith(".lp") && !it.name.endsWith(".instance.lp") }.sortedBy { it.name }
+        for (encoding in examples) {
+            val instance = File(directory, encoding.name.removeSuffix(".lp").replace("chromatic_number", "graph_coloring") + ".instance.lp")
+            withClue(encoding.name) { checkAnswerSets(encoding.readText() + "\n" + if (instance.exists()) instance.readText() else "") shouldBeGreaterThan 0 }
+        }
+        var solved = 0
+        var splits = 0
+        for (seed in 0 until 400) {
+            val program = RandomProgram(Random(seed)).text()
+            splits += checkAnswerSets(program)
+            if (answerSets(program, GroundParallelism(), models = 1).none { it.startsWith("error") }) solved++
+        }
+        solved shouldBeGreaterThan 250
+        splits shouldBeGreaterThan 1000
+    }
+
+    test("solving with grounding threads but one solver thread: the same answer sets in the same order") {
+        // Large enough to be split with the default thresholds.
+        val program = sections("/grounding/bench.cases").getValue("bench-coloring").replace("#const n = 100.", "#const n = 1000.")
+        val parallelism = GroundParallelism(8)
+        val expected = answerSets(program, GroundParallelism(), models = 5)
+        expected.size shouldBe 5
+        answerSets(program, parallelism, models = 5) shouldBe expected
+        parallelism.splits shouldBeGreaterThan 0
+        // Through the public options, which ground on 2 or 8 threads and solve on one.
+        fun answers(options: SolveOptions): List<String> =
+            kasp { Kasp.solve(program, options) }.use { all -> all.map { a -> a.atoms.joinToString(" ") + " cost " }.toList() }
+        for (threads in listOf(2, 8)) answers(SolveOptions(models = 5, groundingThreads = threads)) shouldBe expected
+        groundingThreads().shouldBeEmpty()
+    }
+
     test("command line: --ground with -t gives the same text, also for included files") {
         val directory = Files.createTempDirectory("kasp-ground").toFile()
         try {
