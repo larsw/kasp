@@ -1,10 +1,12 @@
 package io.kasp.ground
 
+import arrow.core.Either
 import arrow.core.None
 import arrow.core.Option
 import arrow.core.Some
 import arrow.core.getOrElse
 import arrow.core.raise.Raise
+import arrow.core.raise.context.bind
 import arrow.core.raise.context.ensure
 import arrow.core.raise.context.raise
 import arrow.core.raise.context.withError
@@ -577,7 +579,8 @@ internal class Grounder private constructor(
     // Rule compilation and safety
     // ==========================================================================================
 
-    private inner class RuleInfo(val statement: Statement) {
+    /** A statement to ground; [text] is that of the statement as written, if [statement] solves it for a variable (see [compileStatement]). */
+    private inner class RuleInfo(val statement: Statement, val text: String = statement.toString()) {
         val head: Head? = (statement as? Rule)?.head
 
         /**
@@ -590,8 +593,6 @@ internal class Grounder private constructor(
             is WeakConstraint -> statement.body
             is ShowDirective -> emptyList()
         }
-        val text: String = statement.toString()
-
         val headSignatures: Set<Signature> = when (val h = head) {
             is Disjunction -> h.atoms.map { it.signature }.toSet()
             is Choice -> h.elements.map { it.atom.signature }.toSet()
@@ -681,7 +682,26 @@ internal class Grounder private constructor(
     }
 
     private fun compileAll(statements: List<Statement>): List<RuleInfo> =
-        raise.mapOrAccumulate(statements, KaspError::plus) { st -> RuleInfo(st).also { compile(it) } }
+        raise.mapOrAccumulate(statements, KaspError::plus) { st -> compileStatement(st) }
+
+    /**
+     * Compiles a statement. If it is unsafe, but only because a variable occurs in a sum or
+     * difference that gringo would solve for it (`d(X-1)`, `Y = X+1`), the statement solved for it
+     * (see [LinearSolving]) is compiled instead; if that is unsafe too, the error is that of the
+     * statement as written.
+     */
+    context(_: Raise<KaspError>)
+    private fun compileStatement(statement: Statement): RuleInfo {
+        val text = statement.toString()
+        fun compiled(st: Statement): Either<KaspError, RuleInfo> = either { RuleInfo(st, text).also { compile(it) } }
+        tailrec fun solving(st: Statement, result: Either<KaspError, RuleInfo>): Either<KaspError, RuleInfo> {
+            val unsafe = result.leftOrNull() as? KaspError.UnsafeRule ?: return result
+            val solved = LinearSolving.solve(st, unsafe.variables).getOrNull() ?: return result
+            return solving(solved, compiled(solved))
+        }
+        val written = compiled(statement)
+        return solving(statement, written).getOrElse { written.bind() }
+    }
 
     /** Builds the evaluation plans of a rule; raises if the rule is unsafe or unsupported. */
     context(_: Raise<KaspError>)
