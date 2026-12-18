@@ -6,7 +6,6 @@ import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
@@ -256,44 +255,22 @@ internal class OracleSpec : FunSpec({
         for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
     }
 
-    test("random programs with conditional choice elements and recursive aggregates agree with the oracle (review of #24)") {
-        // Issue #25, not fixed yet: a choice rule grounded as a plain rule loses an element whose
-        // condition is derived after the rule was instantiated. Answer sets go missing, or come in
-        // extra when a head atom of another component makes the rule be instantiated again later,
-        // with the lost element's atom taken for false. A program whose answer sets are the oracle's
-        // once the conditions of such rules are moved into bodies of their own ({p : c} :- B. as
-        // {p} :- B, c.) is counted, not failed. The conditions of deferred choice rules (the case
-        // of this test) are kept, so they are not moved.
+    test("random programs with conditional choice elements and recursive aggregates agree with the oracle (review of #24, #25)") {
+        // A choice element whose condition is derived after its rule was first instantiated is
+        // instantiated again (issue #25), also when all atoms are of one predicate, so in one component.
         fun unary(text: String) = text.replace(Regex("\\ba(\\d)"), "a($1)")
-        var issue25 = 0
-        var issue25Extra = 0
-        var programs = 0
         for ((seed, oneAtom) in listOf(66L to false, 67L to true)) {
             checkAll(fuzz(400, seed), aggregatePrograms(disjunction = true, convex = true, conditionalChoices = true)) { p ->
-                fun text(p: AggProgram) = if (oneAtom) unary(p.text) else p.text
+                val text = if (oneAtom) unary(p.text) else p.text
                 val oracle = p.oracle().let { o -> if (oneAtom) o.mapTo(HashSet(), ::unary) else o }
-                programs++
-                val found = answers(text(p))
-                withClue(text(p)) {
-                    if (found != oracle) {
-                        val rewritten = text(p.withoutPlainConditions(oneAtom))
-                        withClue(rewritten) {
-                            rewritten shouldNotBe text(p)
-                            answers(rewritten) shouldBe oracle
-                        }
-                        issue25++
-                        if (!oracle.containsAll(found)) issue25Extra++
-                    }
-                }
+                withClue(text) { answers(text) shouldBe oracle }
             }
         }
-        println("conditional choice elements: $programs programs, $issue25 with other answer sets as in issue #25 ($issue25Extra with extra ones)")
     }
 
-    // Issue #25, not fixed yet.
-    xtest("a choice element whose condition is derived later in the same component is kept (found reviewing #24; also on v0.3.0)") {
+    test("a choice element whose condition is derived later in the same component is kept (found reviewing #24; also on v0.3.0)") {
         // The choice rule has no body, so it is instantiated once, before q is derived (q :- r puts
-        // q in r's component); its element is dropped and never instantiated again.
+        // q in r's component); its element was dropped and never instantiated again (issue #25).
         answers("{r:q}. q :- r. q :- t. t.") shouldBe setOf("q t", "q r t")
         answers("1 {r:q}. q :- not #count{y:r} >= 0. q.") shouldBe setOf("q r")
     }
@@ -307,6 +284,75 @@ internal class OracleSpec : FunSpec({
         // Recursive, from the oracle comparison: answer set {q(1), r} is missing.
         answers("q(X) :- dom(X), r, #sum{Y : q(Y); 1,k : q(X)} = X. dom(1..2). q(1). {r}.") shouldBe
             setOf("dom(1) dom(2) q(1)", "dom(1) dom(2) q(1) r")
+    }
+
+    test("choice elements whose conditions are derived after the rule was first instantiated (issue #25)") {
+        // Expected answer sets: clingo 5.6.2's.
+        val programs = mapOf(
+            // From the issue: the condition is a fact, also derived in the component; with a bound the program was UNSAT.
+            "{s(Z) : r(Z)}. r(1). r(1) :- s(Y), a." to setOf("r(1)", "r(1) s(1)"),
+            "1 {s(Z) : r(Z)}. r(1). r(1) :- s(Y), a." to setOf("r(1) s(1)"),
+            // The element of a0 was dropped, then the rule was instantiated again with a0 taken as false.
+            "{a1; a0 : a2, not a0; a2} :- not a0." to setOf("", "a1", "a2", "a1 a2"),
+            // Recursion through the condition, one new condition atom in each round.
+            "d(1..3). s(1). { q(X) : s(X) } :- d(X). s(X+1) :- q(X), d(X+1)." to setOf(
+                "d(1) d(2) d(3) s(1)", "d(1) d(2) d(3) q(1) s(1) s(2)", "d(1) d(2) d(3) q(1) q(2) s(1) s(2) s(3)",
+                "d(1) d(2) d(3) q(1) q(2) q(3) s(1) s(2) s(3)",
+            ),
+            // With bounds: the elements count once their conditions are derived.
+            "d(1..3). q(1). 1 { r(X) : q(X) } 1. q(X+1) :- r(X), d(X+1)." to setOf("d(1) d(2) d(3) q(1) q(2) r(1)"),
+            // A condition of several literals, one of them negative.
+            "d(1..3). t(1). { p(X) : t(X), d(X), not u(X) }. t(X+1) :- p(X), d(X+1). u(3) :- p(2)." to setOf(
+                "d(1) d(2) d(3) t(1)", "d(1) d(2) d(3) p(1) t(1) t(2)", "d(1) d(2) d(3) p(1) p(2) t(1) t(2) t(3) u(3)",
+            ),
+            // The elements of one rule in different components: r before q, q before p.
+            "d(1..2). { p(X) : q(X); r(X) : d(X) } :- d(X). q(X) :- r(X)." to setOf(
+                "d(1) d(2)", "d(1) d(2) q(1) r(1)", "d(1) d(2) q(2) r(2)", "d(1) d(2) q(1) q(2) r(1) r(2)",
+                "d(1) d(2) p(1) q(1) r(1)", "d(1) d(2) p(2) q(2) r(2)", "d(1) d(2) p(1) q(1) q(2) r(1) r(2)",
+                "d(1) d(2) p(2) q(1) q(2) r(1) r(2)", "d(1) d(2) p(1) p(2) q(1) q(2) r(1) r(2)",
+            ),
+            // Each element's condition is derived from the other element's atom.
+            "{ a : b; c : a }. b :- c. b :- e. { e }." to setOf("", "b e", "a b e", "a b c e"),
+            // A rule with a recursive aggregate, its condition derived backwards one atom in each round.
+            "d(1..5). s(5). { q(X) : s(X) } :- d(X), #count{ Y : q(Y) } >= 0. s(X-1) :- q(X), d(X), X > 1." to setOf(
+                "d(1) d(2) d(3) d(4) d(5) s(5)", "d(1) d(2) d(3) d(4) d(5) q(5) s(4) s(5)",
+                "d(1) d(2) d(3) d(4) d(5) q(4) q(5) s(3) s(4) s(5)", "d(1) d(2) d(3) d(4) d(5) q(3) q(4) q(5) s(2) s(3) s(4) s(5)",
+                "d(1) d(2) d(3) d(4) d(5) q(2) q(3) q(4) q(5) s(1) s(2) s(3) s(4) s(5)",
+                "d(1) d(2) d(3) d(4) d(5) q(1) q(2) q(3) q(4) q(5) s(1) s(2) s(3) s(4) s(5)",
+            ),
+        )
+        for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
+    }
+
+    test("choice elements with conditions beside aggregate assignments, global guards and solved arithmetic (issues #25, #26)") {
+        // From a random comparison with clingo 5.6.2 (expected: its answer sets); main lost answer sets in each.
+        val programs = mapOf(
+            // A recursive #count assignment defines the condition of an element.
+            "d(0..3). { p(3) : r(0) } :- r(X), b, a. p(X) :- X = #count{ A : s(A); A : q(A); A : s(A), not s(A) }, X <= 2. q(0). q(2). { s(Y) : p(Y) }." to setOf(
+                "d(0) d(1) d(2) d(3) p(2) q(0) q(2)", "d(0) d(1) d(2) d(3) p(2) q(0) q(2) s(2)",
+            ),
+            // A recursive #min assignment in the body of the split elements, and an aggregate compared with a global variable.
+            "d(0..3). { s(Y) : p(Y), not b; r(Y) : q(Y) } :- not b. b :- r(0). { p(Y) : r(Y), not r(Y); a : s(2) } :- X = #min{ A,t : p(A); A : r(A); 2 : not q(3) }, X <= 3, not r(X). { p(0) }. { a : a } :- d(X), #count{ A : s(A), not r(A), A != X; A : q(A) } <= X-1." to setOf(
+                "d(0) d(1) d(2) d(3)", "d(0) d(1) d(2) d(3) p(0)", "d(0) d(1) d(2) d(3) p(0) s(0)",
+            ),
+            // A body solved for X (d(X-1)), and a #sum assignment.
+            "{ r(X) : p(2); s(Y) : r(Y); s(X) : s(X), r(X) } :- d(X-1), X <= 3. q(X+1) :- s(X), d(X+1). { q(Y) : r(Y), p(Y); a : not b } :- X = #sum{ 2 }, X <= 3. d(0..3). r(1)." to setOf(
+                "a d(0) d(1) d(2) d(3) q(2) r(1) s(1)", "a d(0) d(1) d(2) d(3) r(1)", "d(0) d(1) d(2) d(3) q(2) r(1) s(1)", "d(0) d(1) d(2) d(3) r(1)",
+            ),
+            // Recursion through a condition with arithmetic, and an equality solved for X (Y = X+1).
+            "{ p(X) : p(X); q(X) : not a, s(X); r(X+1) : d(X+1), r(X) } :- d(X), #sum{ 2 } > X-1. { p(Y) : q(Y), s(Y); r(0) : a; b : s(1) }. p(X-1) :- s(X), d(X-1). { r(0) }. d(0..3). q(X) :- d(Y), Y = X+1, X <= 3, #max{ A : q(A); A : q(A); 1 : not r(X) } = 1." to setOf(
+                "d(0) d(1) d(2) d(3) q(-1) r(0) r(1) r(2)", "d(0) d(1) d(2) d(3) q(-1) r(0) r(1) r(2) r(3)",
+            ),
+        )
+        for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
+    }
+
+    test("a choice rule that is unsafe as written stays unsafe when its elements are grounded as rules of their own (issue #25)") {
+        // X occurs in the body, so it is global, and the body does not bind it; {p(X)} :- not r(X), q(X). would be safe.
+        either { Kasp.solve("{ p(X) : q(X) } :- not r(X). q(1).").toList() }.fold(
+            { e -> e.shouldBeInstanceOf<KaspError.UnsafeRule>().message shouldContain "{p(X):q(X)} :- not r(X)." },
+            { error("expected an unsafe rule, got $it") },
+        )
     }
 
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
@@ -806,11 +852,6 @@ private data class AggRule(
         return PropFormula.Implies(body, head)
     }
 
-    /** The rule without element conditions: `{p : c} :- B.` becomes `{p} :- B, c.`, one rule per element. */
-    fun withoutConditions(): List<AggRule> =
-        if (kind != Kind.CHOICE || conditions.isEmpty()) listOf(this)
-        else head.mapIndexed { i, p -> AggRule(kind, listOf(p), (body + condition(i)).distinct(), aggregate) }
-
     override fun toString(): String {
         val b = (body.map { it.toString() } + listOfNotNull(aggregate?.toString())).joinToString(", ")
         val h = when (kind) {
@@ -832,30 +873,6 @@ private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
     val text: String = rules.joinToString("\n")
 
     override fun toString(): String = text
-
-    /**
-     * The program with the conditions of the choice elements that kasp grounds as plain rules moved
-     * into the body of a rule of their own: those of a choice rule that has no aggregate over the
-     * component of one of its head atoms ([oneAtom]: all atoms are of one predicate, so in one
-     * component). Issue #25 loses an element of such a rule whose condition is derived after the
-     * rule was instantiated; a choice rule with such an aggregate is deferred and keeps them.
-     */
-    fun withoutPlainConditions(oneAtom: Boolean): AggProgram {
-        // Atom a depends on atom b if a rule with a in its head has b anywhere in its body or conditions, as for predicates.
-        val reach = Array(atoms) { BooleanArray(atoms) }
-        for (r in rules) {
-            val used = r.body.map { it.atom } + r.aggregate?.elements.orEmpty().flatMap { e -> e.condition.map { it.atom } } +
-                r.conditions.flatten().map { it.atom }
-            for (h in r.head) for (b in used) reach[h][b] = true
-        }
-        for (k in 0 until atoms) for (i in 0 until atoms) for (j in 0 until atoms) if (reach[i][k] && reach[k][j]) reach[i][j] = true
-        fun sameComponent(a: Int, b: Int) = oneAtom || a == b || reach[a][b] && reach[b][a]
-        fun deferredForEveryHead(r: AggRule): Boolean {
-            val aggregateAtoms = r.aggregate?.elements.orEmpty().flatMap { e -> e.condition.map { it.atom } }
-            return r.head.all { h -> aggregateAtoms.any { sameComponent(h, it) } }
-        }
-        return AggProgram(atoms, rules.flatMap { if (deferredForEveryHead(it)) listOf(it) else it.withoutConditions() })
-    }
 
     fun oracle(): Set<String> {
         val program = PropFormula.And(rules.map { it.formula() })
