@@ -12,7 +12,12 @@ import io.kasp.mapping.ValueShape
 import io.kasp.module.PredicateSchema
 import io.kasp.module.SchemaRewriter
 import io.kasp.module.Selection
+import io.kasp.module.JoinPlan
+import io.kasp.module.ScheduledSource
+import io.kasp.module.joinPlanOf
+import io.kasp.module.readScheduled
 import io.kasp.module.selectionOf
+import io.kasp.syntax.atoms
 import io.kasp.syntax.Atom
 import io.kasp.syntax.Program
 import io.kasp.syntax.Signature
@@ -141,7 +146,22 @@ public class AspModule(
         predicate: String,
         columns: Raise<KaspError>.() -> List<String>?,
         produce: Raise<KaspError>.(selection: (arity: Int) -> Selection) -> Collection<Atom>,
-    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns, produce) }
+    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns, produce = produce) }
+
+    /**
+     * Like [selectiveSource], for a source that produces only atoms of [predicate] and also
+     * honours the memberships of the selection ([Selection.AnyOf.memberships], semi-joins with
+     * other relations): it may read only the facts that satisfy the conditions and memberships
+     * of at least one alternative (or any superset). When [pushDown] is on, such a source is read
+     * after the inputs that produce the relations it joins with, so that the selection can carry
+     * the values of the joined columns.
+     */
+    @KaspInternalApi
+    public fun joiningSource(
+        predicate: String,
+        columns: Raise<KaspError>.() -> List<String>?,
+        produce: Raise<KaspError>.(selection: (arity: Int) -> Selection) -> Collection<Atom>,
+    ): AspModule = apply { inputs += ModuleInput.Source(predicate, columns, joining = true, produce = produce) }
 
     internal fun lazySource(
         predicate: String,
@@ -188,14 +208,43 @@ public class AspModule(
     context(raise: Raise<KaspError>)
     public fun solve(options: SolveOptions = SolveOptions()): AnswerSets {
         val (program, mapped) = buildProgram(options)
-        val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { source ->
-            source.produce(raise) { arity -> source.predicate?.let { selectionFor(program, mapped, it, arity) } ?: Selection.All }
-        }
+        val sources = inputs.filterIsInstance<ModuleInput.Source>()
         // FactWriter accumulates facts and the identity map of entities across all object inputs.
         val writer = FactWriter(mapper)
-        inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
+        fun writeObjects() = inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
+        val sourced = if (pushDown) {
+            // The object inputs are known first: sources may join with them.
+            writeObjects()
+            readJoined(program, mapped, sources, writer.facts)
+        } else {
+            sources.flatMap { source -> source.produce(raise) { Selection.All } }.also { writeObjects() }
+        }
         return solvePipeline(program, LinkedHashSet(sourced) + writer.facts, options, ObjectContext(mapper, writer.identity))
     }
+
+    /**
+     * The facts of [sources] with push-down: each source gets its selection, and joining sources
+     * are read after the relations they join with (see [readScheduled]). The facts are returned
+     * in the order of the sources, as without push-down.
+     */
+    context(raise: Raise<KaspError>)
+    private fun readJoined(program: Program, mapped: Set<String>, sources: List<ModuleInput.Source>, known: Collection<Atom>): List<Atom> {
+        val signatures = program.statements.flatMap { st -> st.atoms().map { it.first.signature } }.distinct().groupBy { it.name }
+        val plans = HashMap<Signature, JoinPlan>()
+        return readScheduled(
+            sources.map { ScheduledSource(it, it.predicate, it.joining) },
+            known,
+            signatures,
+            { signature -> plans.getOrPut(signature) { joinPlanOf(program, signature, mapped) } },
+            joinValuesLimit,
+        ) { source, selection -> source.produce(raise, selection) }.flatten()
+    }
+
+    /**
+     * The most values of a joined column that a semi-join passes to a source; with more, the
+     * source reads without that join.
+     */
+    internal var joinValuesLimit: Int = 1000
 
     /**
      * Objects of [relation] in the first answer set, or [arrow.core.None] if the module has no
@@ -309,6 +358,8 @@ internal sealed interface ModuleInput {
     class Source(
         val predicate: String?,
         val columns: Raise<KaspError>.() -> List<String>?,
+        /** Produces only atoms of [predicate] and honours memberships (see [AspModule.joiningSource]). */
+        val joining: Boolean = false,
         val produce: Raise<KaspError>.(selection: (arity: Int) -> Selection) -> Collection<Atom>,
     ) : ModuleInput
 }
