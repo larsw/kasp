@@ -152,7 +152,7 @@ unfounded sets with source pointers, checks disjunctive programs for minimality,
 optimal answer sets with a core-guided algorithm. Aggregates may be recursive if they are
 convex. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 874 tests cover 97.7\% of the
+implementation of the semantics on 1,200 random programs, and 891 tests cover 97.6\% of the
 lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 10,
 mostly small instances on which starting the JVM (about 0.2~s on the loaded test machine) took
 most of kasp's time. It was faster than both on six instances, among them the largest queens,
@@ -210,8 +210,9 @@ obstacles for Kotlin. For an organization, this has the following effects.
 \end{description}
 
 This report describes kasp 0.4.0, the fourth release; its API may still change. It covers
-ASP-Core-2 except theory atoms. Two known defects give wrong answer sets for some programs
-with choice conditions or aggregates (Section~\ref{sec:risks}). The mature ASP systems clingo and DLV2
+ASP-Core-2 except theory atoms. Three known defects give wrong answer sets for some programs
+with choice conditions or aggregates, and a fourth, minor one affects some programs with
+external atoms (Section~\ref{sec:risks}). The mature ASP systems clingo and DLV2
 were both faster than kasp on 10 of 22 benchmark instances, mostly small ones on which
 starting the JVM took most of kasp's time; an application that embeds kasp pays that cost once.
 kasp was faster than both on six instances. On the largest Hamiltonian cycle, kasp's time
@@ -1045,8 +1046,16 @@ order of body literals in which every variable is bound before it is needed. The
 greedy. It schedules comparisons, negated atoms, and aggregates as soon as their variables are
 bound. It turns an equality with one unbound variable, such as \code{X = Y + 1}, or an
 assignment aggregate into a step that binds the variable. Otherwise it picks the positive atom
-with the most bound arguments that can be matched with the variables bound so far. A rule for
-which no complete order exists is unsafe. The planner then raises the variables that remain
+with the most bound arguments that can be matched with the variables bound so far. A variable
+that is compared with an aggregate and also occurs in its elements is not assigned by the
+aggregate. As in gringo, it is a global variable of the aggregate, and another literal has to
+bind it. Before the planner gives up on a rule, it solves a sum or difference with constants
+for its only variable, as gringo does. It rewrites one occurrence, also inside a function
+term. For example, \code{d(X-1)} becomes \code{d(V), X = V+1}, and \code{Y = X+1} becomes
+\code{X = Y-1}. In \code{X-1 = \#count\{\ldots\}}, the aggregate assigns a new variable from
+which \code{X} follows. The other occurrences of the variable are then tests. Products, unary minus, absolute values, and sums of
+two variables are not solved, so \code{d(X*2)} alone leaves \code{X} unbound; gringo solves
+some of these. A rule for which no complete order exists is unsafe. The planner then raises the variables that remain
 unbound, and the grounder reports an \code{UnsafeRule} with them. The
 planner works in a \code{Raise<Set<String>>} of its own, and the grounder maps that error to
 \code{UnsafeRule} with Arrow's \code{withError}. All rules are compiled before any is
@@ -1083,12 +1092,18 @@ deterministic.
 \label{sec:aggregates}
 
 Aggregates are instantiated element by element. For each element, the grounder plans its
-condition with the rule's global variables bound and collects the ground tuples with their
-conditions. If the certain elements already decide the comparison, the aggregate is replaced
+condition with the global variables of the aggregate bound and collects the ground tuples with
+their conditions. The global variables are those that also occur outside the aggregate,
+including its guard. In \code{p(X) :- d(X), X = \#count\{Y : q(X,Y)\}.}, each value of
+\code{X} has elements of its own. If the certain elements already decide the comparison, the aggregate is replaced
 by true or false. Otherwise it is kept as a ground aggregate for the solver. Assignment
 aggregates such as \code{N = \#sum\{\ldots\}} over non-deterministic atoms produce one rule
 instance per value that \code{N} can take. These values are computed from the certain and the
-uncertain tuples, up to a limit of 100,000 values.
+uncertain tuples. Each instance holds all elements of the aggregate. The number of values is
+limited to 100,000 for \code{\#sum} and to 10,000 for \code{\#count}, \code{\#min}, and
+\code{\#max}. Beyond the limit, grounding stops with an error. While a recursive assignment is grounded, an
+instance whose other aggregate can never hold is dropped and does not make its head possible.
+Without this pruning, the grounding of some such rules did not end.
 
 An aggregate may take part in recursion if it is \emph{convex}: a \code{\#count}, a \code{\#sum}
 with non-negative weights, a \code{\#min}, or a \code{\#max}, compared with \code{<}, \code{<=},
@@ -1380,9 +1395,9 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 874 tests in 41 Kotest~\cite{kotest} specifications: 799 in 33 specifications
-for the core library (Tables~\ref{tab:tests} and~\ref{tab:tests-api}) and 75 in 8 for kasp-rdf
-(Table~\ref{tab:tests-rdf}). Of these, 368 are the
+The build runs 891 tests in 44 Kotest~\cite{kotest} specifications: 816 in 36 specifications
+for the core library (Tables~\ref{tab:tests}, \ref{tab:tests-solver}, and~\ref{tab:tests-api})
+and 75 in 8 for kasp-rdf (Table~\ref{tab:tests-rdf}). Of these, 369 are the
 programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. One
 test is skipped: it shows the open defect of Section~\ref{sec:risks} with conditional choice
 elements. The tests pass with OpenJDK 25 on the development machine. The JDBC tests use an
@@ -1396,32 +1411,67 @@ more cases.
 
 \begin{table}[htbp]
 \centering
-\caption{Test specifications of the grounder and the solver, and what they cover.}
+\caption{Test specifications of the grounder and the input language, and what they cover.}
 \label{tab:tests}
 \footnotesize
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm}r>{\raggedright\arraybackslash}X@{}}
 \toprule
 Specification & Tests & Coverage \\
 \midrule
-\code{GroundingGoldenSpec} & 373 & \code{--ground} gives the recorded ground program for each of
-368 programs: the benchmarks, the programs of the other specifications, corner cases, 240
+\code{GroundingGoldenSpec} & 374 & \code{--ground} gives the recorded ground program for each of
+369 programs: the benchmarks, the programs of the other specifications, corner cases, 240
 random programs, and 12 with the language features of 0.4.0. \\
 \code{LanguageSpec} & 44 & Pools in every position; absolute values; \code{\#include}, also
 with cycles and errors in included files; \code{\#program} and \code{\#external} as in clingo;
 recursive aggregates, and the error for a non-convex one. \\
+\code{ParallelGroundingSpec} & 24 & The same ground program on 2, 3, and 8 threads for the
+golden cases, the examples, 1,500 random programs, and aggregates compared with a variable of
+their elements; the same answer sets in the same order;
+errors, bounded memory, and stack overflows on other threads. \\
+\code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
+body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
+projection, division by zero, constants. \\
+\code{TermPropertySpec} & 8 & Terms and integers print and parse back to themselves; the term
+order is a total order bounded by \code{\#inf} and \code{\#sup}; arithmetic agrees with exact
+integer arithmetic. \\
+\code{AggregateGlobalsSpec} & 6 & Aggregates compared with a global variable: elements of
+their own for each value, against the oracle on random programs; the rule is unsafe when nothing
+else binds the variable; recursive assignments end, by pruning or at the limit of values. \\
+\code{LinearSolvingSpec} & 4 & A sum or difference with constants is solved for its variable,
+at one occurrence; products, unary minus, and absolute values stay unsafe; the message of
+\code{UnsafeRule} says what binds a variable. \\
+\code{Review26bSpec} & 4 & Cases from the review of the global variables: pruning keeps other
+recursive \code{\#min} and \code{\#max} assignments founded, and an instance it drops is not
+emitted at the end; two sums of one variable are not joined as a cross product. \\
+\code{LanguageReviewSpec} & 4 & Cases from the review of the language features: an external atom
+that a rule defines, an absolute value as a choice bound, \code{\#count\{\ldots\} != 0} in
+recursion, recursion only between predicates. \\
+\code{HashSpreadSpec} & 1 & Atoms over small integers have almost distinct hash codes. \\
+\midrule
+Sum & 489 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Test specifications of the solver and of the whole pipeline, and what they cover.}
+\label{tab:tests-solver}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm}r>{\raggedright\arraybackslash}X@{}}
+\toprule
+Specification & Tests & Coverage \\
+\midrule
 \code{SolverSpec} & 39 & Normal programs (even and odd negative loops, positive loops,
 stratified negation), disjunctive programs including a non-HCF case, choice rules and
 cardinality ($n$ queens for $n = 4, 5, 6, 8$), aggregates (negative weights, distinct tuples,
 assignments over guesses), optimization (levels, tuples counted once, \code{\#maximize},
 improving mode), and language features. \\
-\code{OracleSpec} & 33 & Agreement with a brute-force oracle, also on optimal answer sets and
+\code{OracleSpec} & 34 & Agreement with a brute-force oracle, also on optimal answer sets and
 on recursive aggregates, under extreme solver settings, and with four threads; regression tests
 from the reviews; metamorphic properties (Section~\ref{sec:oracle}). \\
 \code{ParallelSpec} & 23 & Cancellation, cubes, seeds, clause exchange, the same answer sets
 with 1, 2, 4, and 7 threads, the life cycle of solver threads, statistics, \code{-t}. \\
-\code{ParallelGroundingSpec} & 23 & The same ground program on 2, 3, and 8 threads for the
-golden cases, the examples, and 1,500 random programs; the same answer sets in the same order;
-errors, bounded memory, and stack overflows on other threads. \\
 \code{ExamplesSpec} & 23 & The example programs (Section~\ref{sec:cli}): the optimal or all
 answer sets of nineteen problems against brute-force search, some for several values of a
 constant; the single solution of a Sudoku puzzle and the 288 fillings of an empty $4 \times 4$
@@ -1429,15 +1479,9 @@ board. \\
 \code{OptimizationSpec} & 22 & Both optimization strategies: no answer set, zero cost, ties,
 levels, tuples counted once, negative weights and \code{\#maximize}, overlapping cores, a non-HCF
 program; the failed assumptions of the SAT core. \\
-\code{GroundingSpec} & 20 & Function terms in patterns, assignments and intervals, arithmetic in
-body atoms, aggregate assignments over guesses, guards at \code{\#inf} and \code{\#sup},
-projection, division by zero, constants. \\
 \code{SatSolverPropertySpec} & 8 & The SAT core against exhaustive search on random formulas,
 also under extreme settings and under assumptions; enumeration yields every model exactly
 once. \\
-\code{TermPropertySpec} & 8 & Terms and integers print and parse back to themselves; the term
-order is a total order bounded by \code{\#inf} and \code{\#sup}; arithmetic agrees with exact
-integer arithmetic. \\
 \code{SatSolverStressSpec} & 7 & Formulas with many binary clauses, also under assumptions;
 deletion of every learnt clause that is not binary or locked; random 3-SAT with 40 to 60
 variables against a DPLL solver; Glucose restarts; theory clauses deleted and added again. \\
@@ -1446,14 +1490,10 @@ during lazy enumeration and optimization, \code{--stats}. \\
 \code{LoopOracleSpec} & 4 & Programs with many positive loops and up to 12 atoms against a
 least-model oracle, under eager restarts and clause deletion, with seeded random decisions, and
 with four threads. \\
-\code{LanguageReviewSpec} & 4 & Cases from the review of the language features: an external atom
-that a rule defines, an absolute value as a choice bound, \code{\#count\{\ldots\} != 0} in
-recursion, recursion only between predicates. \\
 \code{NormalizeSpec} & 3 & Clauses are sorted and freed of duplicate literals; complementary
 literals make a tautology. \\
-\code{HashSpreadSpec} & 1 & Atoms over small integers have almost distinct hash codes. \\
 \midrule
-Sum & 642 & \\
+Sum & 170 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1643,16 +1683,22 @@ on 40,000 and 15,000. Running the property tests with other seeds and three time
 found three defects. Two programs with recursive aggregates had an extra answer set, because
 the grounder missed some recursion through aggregates, and a cancelled solver could still return
 a model. All three are fixed, and the fix was checked against the Ferraris oracle on more than
-110,000 random programs. The same reviews found two defects that are still open
-(Section~\ref{sec:risks}); both are present in version 0.3.0 too.
+110,000 random programs. The fix for aggregates compared with a global variable went through
+three reviews, which compared kasp with and without it. The last one generated 54,000
+programs: 30,000 with recursive assignments and 24,000 with arithmetic to be solved for a
+variable. Of these, kasp answered none wrongly that the version without the fix had answered
+correctly, and the comparison with clingo~5.6.2 found no rule that kasp accepted wrongly.
+The reviews found four defects that are still open (Section~\ref{sec:risks}). Three were
+present before the fix; the one with choice conditions is present in version 0.3.0 too. The
+fourth comes from the pruning of recursive assignments.
 
 \subsection{Code Coverage}
 \label{sec:coverage}
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
-\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.7\%
-of the executable lines (5,696 of 5,833) and 89.0\% of the branches (4,523 of 5,080) of both
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.6\%
+of the executable lines (5,834 of 5,977) and 88.8\% of the branches (4,671 of 5,261) of both
 modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
@@ -1660,7 +1706,7 @@ Among the larger packages, the grounder and the solver have the highest branch c
 public API, the mapping, and the module package, which now also holds the push-down analysis,
 have the lowest.
 
-More than half of the 137 lines that JaCoCo reports as missed are artifacts of the measurement or
+More than half of the 143 lines that JaCoCo reports as missed are artifacts of the measurement or
 of binary compatibility. JaCoCo
 records execution through probes placed after groups of instructions. A line that ends in a
 call that raises an error never reaches its probe, so it counts as missed even when a test checks
@@ -1670,7 +1716,7 @@ declare default arguments of internal functions that every caller passes, and fi
 the \code{main} function of the command line, which ends the JVM; the tests call the functions it
 delegates to. A further 13 lines are the signatures of 0.3.0 that are kept, hidden from Kotlin
 code, for binary compatibility; \code{BinaryCompatibilitySpec} checks that they exist, but
-does not call most of them. The remaining 64 lines are consistency checks of internal invariants,
+does not call most of them. The remaining 70 lines are consistency checks of internal invariants,
 branches that earlier stages of the pipeline exclude, the handling of failures in solver and
 grounding threads, the logged fallback of a rejected SPARQL push-down, and rare cases without a
 test.
@@ -1685,20 +1731,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 313 & 92.3\% & 112 & 77.7\% \\
-\code{syntax} (terms, parser) & 878 & 98.5\% & 916 & 89.2\% \\
+\code{io.kasp} (public API) & 316 & 92.4\% & 114 & 78.1\% \\
+\code{syntax} (terms, parser) & 877 & 98.5\% & 908 & 89.1\% \\
 \code{module} (schema rewriter, push-down) & 306 & 97.7\% & 272 & 76.8\% \\
-\code{ground} (rewriting, grounder) & 1,674 & 98.4\% & 1,506 & 92.6\% \\
+\code{ground} (rewriting, grounder) & 1,816 & 98.2\% & 1,693 & 91.4\% \\
 \code{solve} (SAT core, ASP theory) & 1,601 & 98.6\% & 1,380 & 92.2\% \\
 \code{mapping} (mapper, codecs) & 425 & 96.9\% & 420 & 77.4\% \\
 \code{jdbc} & 244 & 98.8\% & 141 & 95.7\% \\
 \code{cli} & 87 & 93.1\% & 92 & 72.8\% \\
 \code{util} (integer lists) & 17 & 100.0\% & 6 & 100.0\% \\
 \midrule
-Core library & 5,545 & 97.9\% & 4,845 & 89.0\% \\
+Core library & 5,689 & 97.9\% & 5,026 & 88.8\% \\
 \code{io.kasp.rdf} (kasp-rdf) & 288 & 92.4\% & 235 & 89.4\% \\
 \midrule
-All & 5,833 & 97.7\% & 5,080 & 89.0\% \\
+All & 5,977 & 97.6\% & 5,261 & 88.8\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1971,17 +2017,24 @@ rules imply, and kasp evaluates the rest.
 The following limitations apply to the current version.
 
 \begin{itemize}
-\item \emph{Known defects.} Two defects that the reviews found are still open, and both give
-  wrong answer sets. A choice rule without a body is instantiated once, before the atom in the
-  condition of one of its elements is derived in the same component, so the element is lost:
+\item \emph{Known defects.} Four defects that the reviews found are still open. A choice rule
+  without a body is instantiated once, before the atom in the condition of one of its elements
+  is derived in the same component, so the element is lost:
   \code{\{r : q\}. q :- r. q :- t. t.} has the answer sets $\{q, t\}$ and $\{q, r, t\}$, and
-  kasp finds only the first. An aggregate compared with \code{=} to a global variable counts
-  elements of the instances for other values of that variable: from
-  \code{p(X) :- dom(X), X = \#count\{a : q(X); b : q(X)\}. q(1). dom(1..2).}, kasp derives
-  \code{p(2)}. A comparison with \code{>=} or with a constant bound is not affected. When a
-  review compared kasp with the oracle on 50,000 random programs, the first defect accounted for
-  all 75 programs that kasp still answered wrongly; on 30,000 programs, the second accounted for
-  214.
+  kasp finds only the first. When an aggregate has two guards and one of them assigns a variable
+  that the other uses, the second guard is evaluated wrongly. From
+  \code{p(X) :- X = \#count\{a\} < X+1.}, clingo derives \code{p(1)}, and kasp does not. The
+  aggregates \code{\#min} and \code{\#max} ignore weights that are not integers, such as
+  \code{\#inf}, \code{\#sup}, and constants. From
+  \code{q(\#inf). p :- \#min\{7; A : q(A)\} < 0.}, clingo derives \code{p}, and kasp does not.
+  A \code{\#max} assignment without true elements has the value \code{\#inf} and reaches this
+  defect easily. When a review compared kasp with the oracle on 50,000 random programs, the
+  first defect accounted for all 75 programs that kasp still answered wrongly. A review of the
+  fix for global variables generated 30,000 programs. Of the 80 that kasp answered wrongly both
+  with and without the fix, the second defect accounted for 63 and the third for 10. The fourth defect is
+  minor. When the pruning of a recursive assignment drops every instance that defines an atom
+  declared with \code{\#external}, the atom keeps the value of the declaration. The answer sets
+  then depend on the pruning and, on some programs, differ from clingo's.
 \item \emph{Performance.} The grounder and solver implement the standard techniques, but without
   the preprocessing and engineering of mature systems. clingo and DLV2 were both
   faster on 10 of the 22 benchmark instances (Section~\ref{sec:perf}), most of them small
@@ -1991,7 +2044,12 @@ The following limitations apply to the current version.
   of the SAT problem. Applications with large or hard instances may need a mature solver.
 \item \emph{Language.} Aggregates may be recursive only if they are convex. Theory atoms and
   program parts other than \code{base} are not supported, and external atoms keep the value
-  written in the program, because kasp has no interface for assigning them.
+  written in the program, because kasp has no interface for assigning them. Like gringo, kasp
+  solves a sum or difference with constants for its variable, but not a product, a unary minus,
+  or an absolute value, which gringo partly solves. A rule in which only such a term could bind a
+  variable is rejected as unsafe.
+  An assignment aggregate may take at most 100,000 values (\code{\#sum}) or 10,000
+  (\code{\#count}, \code{\#min}, and \code{\#max}).
   Arithmetic is on 64-bit integers and wraps around on overflow, as on the JVM.
   Division by zero makes an instance of a rule or weak constraint inapplicable.
 \item \emph{Memory.} The ground program, the rows of database tables, the solutions of SPARQL
@@ -2019,15 +2077,20 @@ The following limitations apply to the current version.
   0.2.0, \code{solve} returns an \code{AnswerSets} sequence that can be closed. Since facts have
   no variable of their own, the answer sets of some programs with facts come in another order
   than in 0.3.0, for 5 of the 22 example programs; the answer sets themselves are the same.
+  Version 0.3.0 accepted rules such as \code{p(X) :- X = \#count\{a : q(X)\}.}, in which
+  nothing but the aggregate binds a variable of its elements, and gave wrong answer sets for
+  them. Version 0.4.0 rejects them as unsafe.
 \end{itemize}
 
 \subsection{Future Work}
 \label{sec:future}
 
-The two open defects come first. Choice elements with a condition have to be grounded
+The four open defects come first. Choice elements with a condition have to be grounded
 semi-naively, as rules of their own, which would also remove a cost that grows quadratically
-with the length of a chain through a choice condition. The instances of an aggregate have to be
-kept apart by the values of the global variables it is compared with.
+with the length of a chain through a choice condition. The second guard of an aggregate has to
+be evaluated with the value that the first assigns. The aggregates \code{\#min} and
+\code{\#max} have to order weights that are not integers as clingo does. The heads of the instances that pruning
+drops could be kept as defined atoms, so that the answer sets do not depend on the pruning.
 
 The comparison in Section~\ref{sec:perf} shows where to continue on performance. The search on
 large Hamiltonian cycles is fast in the median but heavy-tailed, so a single run can take nine
@@ -2060,11 +2123,11 @@ rules, convex aggregates in recursion, and weak constraints. These constructs su
 examples of the JASP paper, including the team-building application, which \code{ModuleSpec}
 reproduces (Section~\ref{sec:tests}). The grounder and solver agree with a brute-force
 implementation of the semantics on 1,200 random programs in the test suite and on far more in
-the reviews, apart from two known defects. Sixteen of the 22 benchmark instances took kasp less
+the reviews, apart from four known defects. Sixteen of the 22 benchmark instances took kasp less
 than 0.8~s, including the start of the JVM.
 
 These answers hold within the limits of Section~\ref{sec:risks}. kasp validates rules at run
-time instead of at compile time, it supports recursion only through convex aggregates, and two
+time instead of at compile time, it supports recursion only through convex aggregates, and three
 known defects give wrong answer sets for some programs with choice conditions or aggregates.
 clingo and DLV2 were faster on most small benchmark instances, on which the start of the JVM
 dominated. On the largest Hamiltonian cycle, kasp's time on one thread depended on the seed,
@@ -2099,7 +2162,7 @@ files.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 874 tests, write the coverage reports
+mvn verify                      # build, run the 891 tests, write the coverage reports
 scripts/benchmark.py --runs 5   # the comparison table; --format latex for this report
 scripts/benchmark.py --systems kasp --warm 10   # kasp run ten times in one JVM
 scripts/build-aot-cache.sh      # optional AOT cache for scripts/kasp (JDK 25)
