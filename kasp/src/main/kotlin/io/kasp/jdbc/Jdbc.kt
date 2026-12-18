@@ -54,8 +54,7 @@ private val IDENTIFIER = Regex("[A-Za-z_][A-Za-z0-9_$]*(\\.[A-Za-z_][A-Za-z0-9_$
  * which the rules can use a row become a `WHERE` clause, so only those rows are read; see
  * [AspModule.selectiveSource] for when that is the case. [pushDown] = `false` opts this source
  * out. The answer sets are the same, but a relation that is not shown is read back as only the
- * rows that were read, and the answer-set order can differ; use `output()` for relations read
- * back.
+ * rows that were read; use `output()` for relations read back.
  */
 public fun AspModule.fromTable(
     dataSource: DataSource,
@@ -86,7 +85,7 @@ public fun AspModule.fromTable(dataSource: DataSource, table: String, predicate:
  * Push-down is opt-in: when [AspModule.pushDown] is on (off by default), the conditions under
  * which the rules can use a row are applied to the query as `SELECT * FROM (sql) q WHERE ...`;
  * if the database rejects that statement, the query is run as given. [pushDown] = `false` opts
- * this source out. See [fromTable] for its effects on read-back and answer-set order.
+ * this source out. See [fromTable] for its effect on read-back.
  */
 public fun AspModule.fromQuery(
     dataSource: DataSource,

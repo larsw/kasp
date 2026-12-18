@@ -169,8 +169,7 @@ public fun RdfStore(endpoint: String, updateEndpoint: String = endpoint): RdfSto
  * only the solutions the rules can use are read; see [AspModule.selectiveSource] for when that
  * is the case. If the narrowed query fails, the query is run as given. [pushDown] = `false`
  * opts this source out. The answer sets are the same, but a relation that is not shown is read
- * back as only the solutions that were read, and the answer-set order can differ; use
- * `output()` for relations read back.
+ * back as only the solutions that were read; use `output()` for relations read back.
  *
  * [literals] chooses how literals become terms: [LiteralMapping.Plain] (the default) follows
  * the JDBC conventions and drops datatypes and language tags, [LiteralMapping.Exact] keeps them.
