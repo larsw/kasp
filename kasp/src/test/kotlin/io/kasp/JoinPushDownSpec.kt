@@ -22,7 +22,6 @@ import io.kasp.syntax.Term
 import io.kasp.syntax.parseProgram
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import java.math.BigDecimal
 import java.sql.Types
 
 private val EMP = Signature("emp", 3)
@@ -200,13 +199,13 @@ internal class JoinPushDownSpec : FunSpec({
         fun sql(vararg memberships: ArgumentIn, conditions: List<ArgumentCondition> = emptyList()) =
             pushedQuery("SELECT * FROM t", emptyList(), columns, "\"", Selection.AnyOf(listOf(conditions), listOf(memberships.toList())), Mapper.Default)
 
-        test("an integer column takes the numbers, and IS NULL for null; terms it cannot give are left out") {
+        test("an integer column takes the numbers, as literals, and IS NULL for null; terms it cannot give are left out") {
             sql(ArgumentIn(0, nums(1, 2) + setOf(SALES, NULL_TERM, Term.Str("1")))) shouldBe
-                Some(SqlQuery("SELECT * FROM t WHERE ((\"ID\" IN (?, ?) OR \"ID\" IS NULL))", listOf(1L, 2L)))
+                Some(SqlQuery("SELECT * FROM t WHERE ((\"ID\" IN (1, 2) OR \"ID\" IS NULL))", emptyList()))
             sql(ArgumentIn(0, setOf(SALES))) shouldBe Some(SqlQuery("SELECT * FROM t WHERE (1 = 0)", emptyList()))
         }
 
-        test("a text column takes the one string of each value, and both NULL and 'null' for null") {
+        test("a text column takes the one string of each value as a bind parameter, and both NULL and 'null' for null") {
             sql(ArgumentIn(1, setOf(Term.Num(42), SALES, Term.Str("x y"), NULL_TERM, Term.Fn("f", listOf(Term.Num(1)))))) shouldBe Some(
                 SqlQuery(
                     "SELECT * FROM t WHERE ((\"DEPT\" IN (?, ?, ?) OR \"DEPT\" IS NULL OR \"DEPT\" = ?))",
@@ -218,8 +217,8 @@ internal class JoinPushDownSpec : FunSpec({
         test("decimal and boolean columns take the values they can give") {
             sql(ArgumentIn(2, setOf(Term.Num(7), Term.Str("3.50"), Term.Str("3.5E+1x"), SALES)), ArgumentIn(3, setOf(Term.TRUE, SALES))) shouldBe Some(
                 SqlQuery(
-                    "SELECT * FROM t WHERE (\"AMOUNT\" IN (?, ?) AND \"ACTIVE\" IN (?))",
-                    listOf(BigDecimal.valueOf(7), BigDecimal("3.50"), true),
+                    "SELECT * FROM t WHERE (\"AMOUNT\" IN (7, 3.50) AND \"ACTIVE\" IN (TRUE))",
+                    emptyList(),
                 ),
             )
         }

@@ -126,7 +126,7 @@ internal class JdbcJoinPushDownSpec : FunSpec({
         // Depts has a constant and is read first; Staff gets its ids, NULL included (ASP's null equals null).
         reads.data shouldBe listOf(
             "SELECT * FROM Depts WHERE (\"NAME\" = ?)",
-            "SELECT * FROM Staff WHERE ((\"DEPT\" IN (?, ?) OR \"DEPT\" IS NULL))",
+            "SELECT * FROM Staff WHERE ((\"DEPT\" IN (1, 3) OR \"DEPT\" IS NULL))",
         )
         // 16 staff in department 1, 20 in department 3, and 4 with NULL, which joins the NULL id.
         reads.rows shouldBe 3 + 40
@@ -149,7 +149,7 @@ internal class JdbcJoinPushDownSpec : FunSpec({
         reads.rows shouldBe 2 + 3
     }
 
-    test("in-memory relations join with a table: their values become bind parameters") {
+    test("in-memory relations join with a table: their values go into the statement") {
         val reads = Reads()
         val module = aspModule {
             fromTable(reads.on(db), "Staff")
@@ -159,7 +159,7 @@ internal class JdbcJoinPushDownSpec : FunSpec({
         val plain = answers(module, pushDown = false)
         reads.reset()
         answers(module, pushDown = true) shouldBe plain
-        reads.data shouldBe listOf("SELECT * FROM Staff WHERE (\"DEPT\" IN (?, ?))")
+        reads.data shouldBe listOf("SELECT * FROM Staff WHERE (\"DEPT\" IN (7, 8))")
         reads.rows shouldBe 40
     }
 
@@ -198,6 +198,6 @@ internal class JdbcJoinPushDownSpec : FunSpec({
         reads.reset()
         answers(module(join, depts = false), pushDown = true) shouldBe answers(module(join), pushDown = false)
         reads.data.filter { "Depts" in it && "Staff" !in it }.last() shouldBe "SELECT * FROM Depts"
-        reads.data.first { "Staff" in it } shouldContain "\"DEPT\" IN (?, ?)"
+        reads.data.first { "Staff" in it } shouldContain "\"DEPT\" IN (1, 3)"
     }
 })

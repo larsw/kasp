@@ -37,7 +37,7 @@ import java.sql.Types
  * Any other condition is left to the rules. A collation that ignores case or trailing spaces
  * only keeps more rows, which is safe.
  *
- * A membership (a semi-join, see io.kasp.module.ArgumentIn) becomes `col IN (?, ...)` with the
+ * A membership (a semi-join, see io.kasp.module.ArgumentIn) becomes `col IN (...)` with the
  * column value of every term in the set that the column can give, by the same rules, and
  * `col IS NULL` (also `col = 'null'` for text) when the set has `null`. A term that the column
  * cannot give (a symbol for an integer column) is left out of the list, as no row can match it;
@@ -123,26 +123,27 @@ private fun sqlCondition(column: SqlColumn, quote: String, condition: ArgumentCo
 /**
  * `col IN (...)` for the terms of [membership] that the column can give, with `col IS NULL` when
  * `null` is one of them; [None] when the column could give a term that has no exact SQL value.
+ * Numbers, decimals and booleans are written as literals (kasp renders them from its own
+ * values, so they are safe to inline): some databases, H2 among them, look a list of literals up
+ * in a hash set but compare a row with every bind parameter of a list. Text is always a bind
+ * parameter.
  */
 private fun sqlMembership(column: SqlColumn, quote: String, membership: ArgumentIn): Option<SqlCondition> {
     val name = quoted(column.label, quote).getOrNull() ?: return none()
-    val values = membership.values
-    val hasNull = NULL_TERM in values
-    val others = values - NULL_TERM
+    val hasNull = NULL_TERM in membership.values
+    val others = membership.values - NULL_TERM
+    val isNull = if (hasNull) SqlCondition("$name IS NULL", emptyList()) else null
     return when {
-        column.type in INTEGER_TYPES ->
-            Some(inList(name, others.filterIsInstance<Term.Num>().map { it.value }, if (hasNull) "$name IS NULL" else null))
-        column.type in DECIMAL_TYPES -> Some(inList(name, decimalValues(others), if (hasNull) "$name IS NULL" else null))
-        column.type in CHARACTER_TYPES -> Some(
-            inList(
-                name,
-                others.mapNotNull { characterValue(it).getOrNull() }.distinct(),
-                if (hasNull) "$name IS NULL OR $name = ?" else null,
-                if (hasNull) listOf("null") else emptyList(),
-            ),
-        )
+        column.type in INTEGER_TYPES -> Some(inList(name, others.filterIsInstance<Term.Num>().map { it.value.toString() }, isNull))
+        column.type in DECIMAL_TYPES -> Some(inList(name, decimalValues(others).map { it.toPlainString() }, isNull))
+        column.type in CHARACTER_TYPES -> {
+            val strings = others.mapNotNull { characterValue(it).getOrNull() }.distinct()
+            val list = strings.takeIf { it.isNotEmpty() }?.let { SqlCondition("$name IN (${it.joinToString(", ") { "?" }})", it) }
+            val nulls = if (hasNull) SqlCondition("$name IS NULL OR $name = ?", listOf("null")) else null
+            Some(anyOf(listOfNotNull(list, nulls)))
+        }
         column.type == Types.BOOLEAN ->
-            Some(inList(name, others.mapNotNull { if (it == Term.TRUE) true else if (it == Term.FALSE) false else null }, if (hasNull) "$name IS NULL" else null))
+            Some(inList(name, others.mapNotNull { if (it == Term.TRUE) "TRUE" else if (it == Term.FALSE) "FALSE" else null }, isNull))
         else -> none()
     }
 }
@@ -161,17 +162,15 @@ private fun decimalValues(terms: Set<Term>): List<BigDecimal> = terms.mapNotNull
     }
 }
 
-/** `(col IN (?, ...) OR extra)`, or `1 = 0` when there is neither a value nor an extra condition. */
-private fun inList(name: String, values: List<Any>, extra: String?, extraParameters: List<Any?> = emptyList()): SqlCondition {
-    val parts = listOfNotNull(
-        values.takeIf { it.isNotEmpty() }?.let { SqlCondition("$name IN (${it.joinToString(", ") { "?" }})", it) },
-        extra?.let { SqlCondition(it, extraParameters) },
-    )
-    return when {
-        parts.isEmpty() -> SqlCondition("1 = 0", emptyList())
-        parts.size == 1 && extra == null -> parts.single()
-        else -> SqlCondition(parts.joinToString(" OR ", "(", ")") { it.sql }, parts.flatMap { it.parameters })
-    }
+/** `col IN (literals)`, or with [extra] as an alternative. */
+private fun inList(name: String, literals: List<String>, extra: SqlCondition?): SqlCondition =
+    anyOf(listOfNotNull(literals.takeIf { it.isNotEmpty() }?.let { SqlCondition("$name IN (${it.joinToString(", ")})", emptyList()) }, extra))
+
+/** The disjunction of [conditions]: `1 = 0` for none, the condition itself for one. */
+private fun anyOf(conditions: List<SqlCondition>): SqlCondition = when (conditions.size) {
+    0 -> SqlCondition("1 = 0", emptyList())
+    1 -> conditions.single()
+    else -> SqlCondition(conditions.joinToString(" OR ", "(", ")") { it.sql }, conditions.flatMap { it.parameters })
 }
 
 /** The one string that a character column must hold to give [term], under JASP's toString rule. */
