@@ -9,8 +9,25 @@ Where it does not, it gains nothing (transitive closure, where 2 to 3% of the ti
 whose join yields an instance for nearly every candidate it visits gains nothing either: the calling
 thread grounds a first part itself and does not split the rule if that part shows it, and otherwise
 backs off after a few parts per thread, once these show it (the first part may come from a sparse
-region of the join) or the threads do less of the work than it does. It is tied to the existing
-thread option (`SolveOptions.threads`, `-t N`), and one thread runs the sequential code.
+region of the join) or the threads do less of the work than it does. By default grounding uses as many threads as the solver
+(`SolveOptions.threads`, `-t N`); `SolveOptions.groundingThreads` (`--ground-threads N`) sets the
+grounding threads separately. One grounding thread runs the sequential code.
+
+## Settings
+
+The two thread counts combine as follows:
+
+| `SolveOptions` | command line | grounding | solving | answer sets |
+|---|---|---|---|---|
+| default | | 1 thread | 1 thread | same order on every run |
+| `threads = N` | `-t N` | N threads | portfolio or parallel enumeration | same set (same optimum), order and first answer set can differ |
+| `groundingThreads = N` | `--ground-threads N` | N threads | 1 thread | same as the default, in the same order |
+| `threads = M, groundingThreads = N` | `-t M --ground-threads N` | N threads | M threads | as with `-t M` |
+
+`groundingThreads = 0` (the default) means as many as `threads`. The ground program, and with it
+`kasp --ground`, does not depend on the grounding threads. The solver on one thread is
+deterministic, so the third row gives the answer sets of a sequential run, in the same order. Only
+the time it takes shows that the grounder ran in parallel. `Kasp.ground` always grounds on one thread.
 
 ## Where the time goes
 
@@ -200,6 +217,34 @@ and 17.9 s on 16. Counting instances over all parts, the split ends within the f
 (`17589a2`), `kasp --ground` on coloring took 10.4 s before, 9.5 s on one thread and 3.0 s on eight for n=20000, but
 for n=5000 and queens n=40 the differences were within the noise.
 
+### A second machine
+
+The same programs on an Intel Core Ultra 7 265 (8 fast and 12 slower cores, no SMT) with OpenJDK 25,
+after rebasing onto `081e863`. The grounder was called directly (no parsing or printing) in a warm
+JVM, five rounds in which the thread counts took turns, the first round left out; "before" is
+`081e863` itself, in a JVM of its own. Other jobs shared the machine (load average 8 to 28). The
+single-thread time of one program varied by up to 55% between JVMs, in CPU time as well, depending
+on the cores the thread ran on. The gap between "before" and "1 thread" for coloring n=20000 is
+within that noise: in four alternating JVMs, its median on one thread was 3.9 to 5.7 s before and
+3.6 to 5.6 s after.
+
+| ms | before | 1 thread | 2 threads | 4 threads | 8 threads | 16 threads | 1 → 8 threads |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| closure n=1000 | 740 | 382 | 434 | 455 | 439 | 482 | 0.9 |
+| closure n=2000 | 2,755 | 1,876 | 1,781 | 1,737 | 1,919 | 1,957 | 1.0 |
+| coloring n=5000 | 341 | 369 | 234 | 158 | 118 | 101 | 3.1 |
+| coloring n=20000 | 4,874 | 5,675 | 3,316 | 1,961 | 1,174 | 1,053 | 4.8 |
+| queens n=40 | 106 | 137 | 90 | 79 | 65 | 82 | 2.1 |
+| queens n=80 | 1,646 | 1,604 | 1,057 | 773 | 596 | 530 | 2.7 |
+| dense n=300 | 2,663 | 1,855 | 1,668 | 1,574 | 1,640 | 1,546 | 1.1 |
+
+The picture is the one above: coloring and queens gain, closure and the dense join do not, and
+more than 8 threads adds little. The ground program had the same hash in every run, before and
+after, on every number of threads. From the command line, in a fresh JVM (three runs each),
+`kasp -n 3 --stats -c n=20000 coloring.lp` took 4.2 s (grounding 3.6 s) and with
+`--ground-threads 8` 1.9 s (grounding 1.1 s), and printed the same three answer sets in the same
+order.
+
 ## Alternatives
 
 **Local tables, merged and renumbered** (the idea in the issue). Each thread grounds rules or strata
@@ -255,6 +300,13 @@ every split goes on to the end; with 3, a part holds at most 96 words (two or th
 rules) and the parts ahead at most 160, so that most end early and the calling thread grounds the
 rest; with 8, the split backs off as by default. Larger benchmark programs run with the default
 thresholds, and `--ground -t N` on a program with `#include`.
+
+The answer sets are compared too: for the examples and 400 random programs, solving on one thread
+after grounding on one thread and on 2, 3 and 8 threads, split as described above, gives the same answer sets in the
+same order, each with its atoms in the order of their numbers and the same cost. So does
+`groundingThreads = 2` and `8` through `Kasp.solve` on a coloring instance large enough to be split
+with the default thresholds. `BinaryCompatibilitySpec` checks that code compiled against the 0.3.0
+constructor and `copy` of `SolveOptions` still links, and grounds on as many threads as it solves on.
 
 Regression tests for the problems found in reviews, each of which fails with the version before
 its fix:
