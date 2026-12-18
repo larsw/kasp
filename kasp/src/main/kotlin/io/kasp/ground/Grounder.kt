@@ -307,7 +307,12 @@ internal class Grounder private constructor(
      * Such a rule is instantiated semi-naively too (an instance with no new atom in its body adds
      * no head atom), unless a recursive aggregate may assign a variable: the candidate values of an
      * assignment depend on all the elements found so far, so the rule is instantiated in full
-     * whenever an atom it depends on is added (the last time with the final elements).
+     * whenever an atom it depends on is added (the last time with the final elements). So is a
+     * choice rule when an atom is added to the condition of one of its elements: the new element
+     * may belong to an instance whose body is old. The head atoms made possible must be all those
+     * that the rules emitted at the end have, or the ground dependency graph below misses the
+     * edges of the rules that mention the others. (A rule without recursive aggregates is not
+     * instantiated again for such an atom, so its new elements are lost: issue #25.)
      *
      * Once nothing is added any more, these rules are instantiated once more and emitted. Before,
      * if some of their aggregates are positive and may be recursive, the instances of all of these
@@ -334,7 +339,14 @@ internal class Grounder private constructor(
             delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
             fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
             for (r in plain) for (i in recursiveDeltas(r)) instantiate(r, i)
-            for (r in seminaive) for (i in recursiveDeltas(r)) instantiatePossible(r, i)
+            for (r in seminaive) {
+                // A new atom in the condition of a choice element may add an element to any instance.
+                if (r.choiceConditionSignatures.any { delta[it]?.isEmpty() == false }) {
+                    instantiatePossible(r, -1)
+                } else {
+                    for (i in recursiveDeltas(r)) instantiatePossible(r, i)
+                }
+            }
             for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1)
             previous = now
         }
@@ -542,6 +554,11 @@ internal class Grounder private constructor(
             lits(body)
             if (head is Choice) head.elements.forEach { lits(it.condition) }
         }
+
+        /** The signatures of the positive atoms in the conditions of the choice elements of the head. */
+        val choiceConditionSignatures: Set<Signature> = (head as? Choice)?.elements.orEmpty()
+            .flatMap { e -> e.condition.filterIsInstance<AtomLiteral>().filterNot { it.negated }.map { it.atom.signature } }
+            .toSet()
 
         /** Global variables of each aggregate literal (by body index). */
         val aggregateGlobals: Map<Int, Set<String>> = buildMap {
@@ -1745,7 +1762,7 @@ internal class Grounder private constructor(
         if (groundComponents.isNotEmpty() && em.encodes) instanceHeads = headAtoms(em, b)
         val body = groundBody(em.body, b) ?: return
         if (possibleOnly) return emitPossible(em, b)
-        if (probing) return addDependencies(dependencies!!, headAtoms(em, b), body)
+        if (probing) return probe(em, b, body)
         when (val st = em.statement) {
             is WeakConstraint -> {
                 // Undefined arithmetic (division by zero) drops the instance, as in rules; a defined
@@ -1773,6 +1790,24 @@ internal class Grounder private constructor(
      */
     private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
         for (g in em.heads.flatMap { it.expand(b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
+    }
+
+    /**
+     * Records the positive dependencies of an instance being probed (see [groundComponent]): those
+     * of the rules [emit] would add for it. An atom of a disjunctive head depends on the [body]. A
+     * choice element `{p : c}` is emitted as `{p} :- body, c`, which for stability is the rule
+     * `p :- body, c, not not p` (Ferraris): its atom depends positively on the body and on the
+     * positive atoms of its own condition, not on those of the other elements.
+     */
+    private fun probe(em: Emitter, b: Bindings, body: GBody) {
+        val edges = dependencies!!
+        addDependencies(edges, em.heads.flatMap { h -> h.expand(b).map(::intern) }, body)
+        for (e in em.choices) {
+            execute(e.ops, 0, b) { bb ->
+                val condition = groundBody(e.condition, bb) ?: return@execute
+                addDependencies(edges, e.atom.expand(bb).map(::intern), body + condition)
+            }
+        }
     }
 
     /** The ids of the head atoms of an instance: those of a choice whose conditions are not certainly false. */

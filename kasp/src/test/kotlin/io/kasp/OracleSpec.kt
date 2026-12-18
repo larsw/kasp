@@ -231,6 +231,59 @@ internal class OracleSpec : FunSpec({
         answers("{q(2):s} :- 4 > #min{Y:q(Y)}. q(1). s :- #min{3,e1:q(2)} <= 3.") shouldBe setOf("q(1)")
     }
 
+    test("a choice element's condition is a positive dependency in every shape of the loop (review of #24)") {
+        // Expected answer sets: clingo 5.6.2's.
+        val programs = mapOf(
+            // The rules in the other order: the condition's atom is derived before the choice rule is probed.
+            "s :- #count{x:q} > 0. {q:s} :- #count{x:q} >= 0." to setOf(""),
+            // Not ground.
+            "d(1..2). {q(X):s(X)} :- d(X), #count{Y:q(Y)} >= 0. s(X) :- d(X), #count{Y:q(Y), Y = X} > 0." to setOf("d(1) d(2)"),
+            // The choice rule's own aggregate is negated: the rule is emitted, not probed.
+            "{q:s} :- not #count{x:q} > 5. s :- #count{x:q} > 0." to setOf(""),
+            // The loop closes through a disjunctive head.
+            "{q:s} :- #count{x:q} >= 0. s | t :- #count{x:q} > 0." to setOf(""),
+            // Through two elements of one choice: r needs q (its condition), q needs s, s needs r.
+            "{q:s; r:q} :- #count{x:q;y:r} >= 0. s :- #sum{1,x:r} > 0." to setOf(""),
+            // A negative literal in the condition: no dependency, the positive one still is.
+            "{q:s,not t} :- #count{x:q} >= 0. s :- #count{x:q} > 0. {t}." to setOf("", "t"),
+            // Found by the random programs below (reduced): each element's condition is the other's
+            // atom, and a0 also needs a1 through the #sum; the choice rule's aggregate is negated.
+            "{a0 : a1, not a0; a1 : a0} :- not #sum{0,e0 : a0} > 1. a0 :- #sum{1,e0 : a1} >= 1." to setOf(""),
+            // The loop has external support through u.
+            "{q:s} :- #count{x:q} >= 0. s :- #count{x:q} > 0. s :- u. {u}." to setOf("", "s u", "q s u"),
+        )
+        for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
+    }
+
+    test("random programs with conditional choice elements and recursive aggregates agree with the oracle (review of #24)") {
+        // Missing answer sets that come back when each condition is moved into a body of its own
+        // ({p : c} :- B. as {p} :- B, c.) are issue #25 (an element whose condition is derived after
+        // the rule was instantiated is lost), not fixed yet: such programs are counted, not failed.
+        // Extra answer sets always fail.
+        fun unary(text: String) = text.replace(Regex("\\ba(\\d)"), "a($1)")
+        var issue25 = 0
+        var programs = 0
+        for ((seed, oneAtom) in listOf(66L to false, 67L to true)) {
+            checkAll(fuzz(400, seed), aggregatePrograms(disjunction = true, convex = true, conditionalChoices = true)) { p ->
+                val text = if (oneAtom) unary(p.text) else p.text
+                fun expected(oracle: Set<String>) = if (oneAtom) oracle.mapTo(HashSet(), ::unary) else oracle
+                val oracle = expected(p.oracle())
+                programs++
+                val found = answers(text)
+                withClue(text) {
+                    if (found != oracle && oracle.containsAll(found)) {
+                        val rewritten = p.withoutConditions().text
+                        withClue(rewritten) { answers(if (oneAtom) unary(rewritten) else rewritten) shouldBe oracle }
+                        issue25++
+                    } else {
+                        found shouldBe oracle
+                    }
+                }
+            }
+        }
+        println("conditional choice elements: $programs programs, $issue25 with answer sets missing as in issue #25")
+    }
+
     // Issue #25, not fixed yet.
     xtest("a choice element whose condition is derived later in the same component is kept (found reviewing #24; also on v0.3.0)") {
         // The choice rule has no body, so it is instantiated once, before q is derived (q :- r puts
@@ -705,22 +758,49 @@ private data class AggLiteral(val function: String, val elements: List<AggElemen
         (if (negated) "not " else "") + "$function{ " + elements.joinToString("; ") + " } $op $bound"
 }
 
-private data class AggRule(val kind: Kind, val head: List<Int>, val body: List<BodyLit>, val aggregate: AggLiteral?) {
+/**
+ * A rule; a choice rule's [head] has one atom per element, each with its condition in [conditions]
+ * (none if [conditions] is empty).
+ */
+private data class AggRule(
+    val kind: Kind,
+    val head: List<Int>,
+    val body: List<BodyLit>,
+    val aggregate: AggLiteral?,
+    val conditions: List<List<BodyLit>> = emptyList(),
+) {
+    private fun condition(i: Int): List<BodyLit> = conditions.getOrElse(i) { emptyList() }
+
     fun formula(): PropFormula {
         val body = PropFormula.And(body.map { it.formula() } + listOfNotNull(aggregate?.formula()))
         val head = when (kind) {
             Kind.RULE -> PropFormula.Or(head.map { PropFormula.Var(it) })
-            Kind.CHOICE -> PropFormula.Or(listOf(PropFormula.Var(head.single()), PropFormula.not(PropFormula.Var(head.single()))))
+            // `{p : c}` is `c -> p | not p`, one implication per element.
+            Kind.CHOICE -> PropFormula.And(
+                head.mapIndexed { i, p ->
+                    PropFormula.Implies(
+                        PropFormula.And(condition(i).map { it.formula() }),
+                        PropFormula.Or(listOf(PropFormula.Var(p), PropFormula.not(PropFormula.Var(p)))),
+                    )
+                },
+            )
             Kind.CONSTRAINT -> PropFormula.FALSE
         }
         return PropFormula.Implies(body, head)
     }
 
+    /** The rule without element conditions: `{p : c} :- B.` becomes `{p} :- B, c.`, one rule per element. */
+    fun withoutConditions(): List<AggRule> =
+        if (kind != Kind.CHOICE || conditions.isEmpty()) listOf(this)
+        else head.mapIndexed { i, p -> AggRule(kind, listOf(p), (body + condition(i)).distinct(), aggregate) }
+
     override fun toString(): String {
         val b = (body.map { it.toString() } + listOfNotNull(aggregate?.toString())).joinToString(", ")
         val h = when (kind) {
             Kind.RULE -> head.joinToString(" | ") { "a$it" }
-            Kind.CHOICE -> "{a${head.single()}}"
+            Kind.CHOICE -> head.indices.joinToString("; ", "{", "}") { i ->
+                "a${head[i]}" + if (condition(i).isEmpty()) "" else " : " + condition(i).joinToString(", ")
+            }
             Kind.CONSTRAINT -> ""
         }
         return when {
@@ -735,6 +815,9 @@ private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
     val text: String = rules.joinToString("\n")
 
     override fun toString(): String = text
+
+    /** The program with every choice element's condition moved into the body of a rule of its own. */
+    fun withoutConditions(): AggProgram = AggProgram(atoms, rules.flatMap { it.withoutConditions() })
 
     fun oracle(): Set<String> {
         val program = PropFormula.And(rules.map { it.formula() })
@@ -757,9 +840,16 @@ private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
  * Small programs whose rules have body aggregates over the same atoms they define, so aggregates
  * are often recursive: `#count`, `#sum`, `#min`, `#max` with one to four elements whose conditions
  * are one or two literals, and often several elements with the same tuple. [convex] keeps to
- * non-negative weights and comparisons other than `!=`.
+ * non-negative weights and comparisons other than `!=`. With [conditionalChoices], choice rules are
+ * more frequent and have one to three elements, most with a condition of one or two literals.
  */
-private fun aggregatePrograms(disjunction: Boolean, convex: Boolean, atomCount: IntRange = 2..5, maxRules: Int = 7): Arb<AggProgram> =
+private fun aggregatePrograms(
+    disjunction: Boolean,
+    convex: Boolean,
+    atomCount: IntRange = 2..5,
+    maxRules: Int = 7,
+    conditionalChoices: Boolean = false,
+): Arb<AggProgram> =
     arbitrary { rs ->
         val r: Random = rs.random
         val atoms = r.nextInt(atomCount.first, atomCount.last + 1)
@@ -780,7 +870,7 @@ private fun aggregatePrograms(disjunction: Boolean, convex: Boolean, atomCount: 
         val rules = List(r.nextInt(1, maxRules + 1)) {
             val roll = r.nextInt(100)
             val kind = when {
-                roll < 15 -> Kind.CHOICE
+                roll < (if (conditionalChoices) 35 else 15) -> Kind.CHOICE
                 roll >= 90 -> Kind.CONSTRAINT
                 else -> Kind.RULE
             }
@@ -791,7 +881,14 @@ private fun aggregatePrograms(disjunction: Boolean, convex: Boolean, atomCount: 
             }
             val body = List(r.nextInt(0, 3)) { lit() }.distinct()
             val aggregate = if (r.nextInt(100) < 70 || (kind == Kind.CONSTRAINT && body.isEmpty())) aggregate() else null
-            AggRule(kind, head, body, aggregate)
+            if (conditionalChoices && kind == Kind.CHOICE) {
+                // One to three elements, most with a condition of one or two literals.
+                val atomsOfHead = (0 until atoms).shuffled(r).take(r.nextInt(1, minOf(3, atoms) + 1))
+                val conditions = atomsOfHead.map { if (r.nextInt(100) < 70) List(r.nextInt(1, 3)) { lit() }.distinct() else emptyList() }
+                AggRule(kind, atomsOfHead, body, aggregate, conditions)
+            } else {
+                AggRule(kind, head, body, aggregate)
+            }
         }
         AggProgram(atoms, rules)
     }
