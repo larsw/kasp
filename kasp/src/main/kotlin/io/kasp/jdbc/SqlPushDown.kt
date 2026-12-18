@@ -6,7 +6,9 @@ import arrow.core.Some
 import arrow.core.none
 import arrow.core.toOption
 import io.kasp.mapping.Mapper
+import io.kasp.mapping.NULL_TERM
 import io.kasp.module.ArgumentCondition
+import io.kasp.module.ArgumentIn
 import io.kasp.module.Selection
 import io.kasp.module.pushable
 import io.kasp.syntax.CmpOp
@@ -34,6 +36,14 @@ import java.sql.Types
  *  - BOOLEAN columns give `true`/`false`: `= true` and `= false` are pushed.
  * Any other condition is left to the rules. A collation that ignores case or trailing spaces
  * only keeps more rows, which is safe.
+ *
+ * A membership (a semi-join, see io.kasp.module.ArgumentIn) becomes `col IN (?, ...)` with the
+ * column value of every term in the set that the column can give, by the same rules, and
+ * `col IS NULL` (also `col = 'null'` for text) when the set has `null`. A term that the column
+ * cannot give (a symbol for an integer column) is left out of the list, as no row can match it;
+ * a term that the column could give but that has no exact SQL value leaves the whole membership
+ * to the rules. So a row is kept whenever its term is in the set, whatever SQL's own equality,
+ * type coercion or NULL semantics would say about the two columns.
  */
 
 /** A column of a query result: its label (as reported, not lower-cased) and its java.sql.Types code. */
@@ -73,7 +83,10 @@ internal fun pushedQuery(
     // Duplicate labels would make a column reference ambiguous.
     if (columns.map { it.label.lowercase() }.distinct().size != columns.size) return none()
     return selection
-        .pushable { c -> columns.getOrNull(c.position).toOption().flatMap { column -> sqlCondition(column, quote, c) } }
+        .pushable(
+            { c -> columns.getOrNull(c.position).toOption().flatMap { column -> sqlCondition(column, quote, c) } },
+            { m -> columns.getOrNull(m.position).toOption().flatMap { column -> sqlMembership(column, quote, m) } },
+        )
         .map { alternatives ->
             val where = if (alternatives.isEmpty()) {
                 "1 = 0"
@@ -104,6 +117,60 @@ private fun sqlCondition(column: SqlColumn, quote: String, condition: ArgumentCo
             else -> none()
         }
         else -> none()
+    }
+}
+
+/**
+ * `col IN (...)` for the terms of [membership] that the column can give, with `col IS NULL` when
+ * `null` is one of them; [None] when the column could give a term that has no exact SQL value.
+ */
+private fun sqlMembership(column: SqlColumn, quote: String, membership: ArgumentIn): Option<SqlCondition> {
+    val name = quoted(column.label, quote).getOrNull() ?: return none()
+    val values = membership.values
+    val hasNull = NULL_TERM in values
+    val others = values - NULL_TERM
+    return when {
+        column.type in INTEGER_TYPES ->
+            Some(inList(name, others.filterIsInstance<Term.Num>().map { it.value }, if (hasNull) "$name IS NULL" else null))
+        column.type in DECIMAL_TYPES -> Some(inList(name, decimalValues(others), if (hasNull) "$name IS NULL" else null))
+        column.type in CHARACTER_TYPES -> Some(
+            inList(
+                name,
+                others.mapNotNull { characterValue(it).getOrNull() }.distinct(),
+                if (hasNull) "$name IS NULL OR $name = ?" else null,
+                if (hasNull) listOf("null") else emptyList(),
+            ),
+        )
+        column.type == Types.BOOLEAN ->
+            Some(inList(name, others.mapNotNull { if (it == Term.TRUE) true else if (it == Term.FALSE) false else null }, if (hasNull) "$name IS NULL" else null))
+        else -> none()
+    }
+}
+
+/**
+ * The SQL values of a DECIMAL column that give [terms]: a whole number for a number, and the
+ * decimal itself for a string that is a decimal's toString (the column gives that string for a
+ * value that is not a whole number in the range of Long; equal toStrings mean equal values).
+ * No row gives other terms.
+ */
+private fun decimalValues(terms: Set<Term>): List<BigDecimal> = terms.mapNotNull { term ->
+    when (term) {
+        is Term.Num -> BigDecimal.valueOf(term.value)
+        is Term.Str -> term.value.toBigDecimalOrNull()?.takeIf { it.toString() == term.value }
+        else -> null
+    }
+}
+
+/** `(col IN (?, ...) OR extra)`, or `1 = 0` when there is neither a value nor an extra condition. */
+private fun inList(name: String, values: List<Any>, extra: String?, extraParameters: List<Any?> = emptyList()): SqlCondition {
+    val parts = listOfNotNull(
+        values.takeIf { it.isNotEmpty() }?.let { SqlCondition("$name IN (${it.joinToString(", ") { "?" }})", it) },
+        extra?.let { SqlCondition(it, extraParameters) },
+    )
+    return when {
+        parts.isEmpty() -> SqlCondition("1 = 0", emptyList())
+        parts.size == 1 && extra == null -> parts.single()
+        else -> SqlCondition(parts.joinToString(" OR ", "(", ")") { it.sql }, parts.flatMap { it.parameters })
     }
 }
 
