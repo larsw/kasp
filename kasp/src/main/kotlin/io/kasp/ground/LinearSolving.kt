@@ -81,6 +81,42 @@ internal object LinearSolving {
         }
     }
 
+    /**
+     * Whether one of [unbound], which make [statement] unsafe, occurs where what binds a variable
+     * may not be obvious: in arithmetic in the body (only sums and differences with constants, in
+     * a positive literal, an equality or an aggregate's `=`, are solved for), or in the elements of
+     * an aggregate compared with it by `=` (which then does not assign it). Variables unbound for
+     * other reasons, such as one that only a choice element's condition or an aggregate's
+     * elements bind, keep the plain message.
+     */
+    fun bindingUnclear(statement: Statement, unbound: Set<String>): Boolean {
+        val body = when (statement) {
+            is Rule -> statement.body
+            is WeakConstraint -> statement.body
+            is ShowDirective -> return false
+        }
+        fun inArithmetic(t: Term): Boolean = when (t) {
+            is Term.BinOp, is Term.Minus, is Term.Abs -> t.variables().any { it in unbound }
+            is Term.Fn -> t.args.any(::inArithmetic)
+            is Term.Interval -> inArithmetic(t.from) || inArithmetic(t.to)
+            else -> false
+        }
+        fun inArithmetic(l: Literal): Boolean = when (l) {
+            is AtomLiteral -> l.atom.args.any(::inArithmetic)
+            is Comparison -> inArithmetic(l.left) || inArithmetic(l.right)
+            is AggregateLiteral -> {
+                val a = l.aggregate
+                listOfNotNull(a.lower, a.upper).any { inArithmetic(it.term) } ||
+                    a.elements.any { e -> e.terms.any(::inArithmetic) || e.condition.any(::inArithmetic) }
+            }
+        }
+        fun globalInElements(l: Literal): Boolean = l is AggregateLiteral && !l.negated &&
+            listOfNotNull(l.aggregate.lower, l.aggregate.upper).any { g ->
+                g.op == CmpOp.EQ && g.term.variables().any { it in unbound && it in l.aggregate.elementVariables() }
+            }
+        return body.any { inArithmetic(it) || globalInElements(it) }
+    }
+
     /** The order in which literals are tried for a variable to solve for (see [LinearSolving]). */
     private fun preference(l: Literal): Int = when (l) {
         is Comparison -> 0

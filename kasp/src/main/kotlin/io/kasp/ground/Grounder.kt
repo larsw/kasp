@@ -754,7 +754,7 @@ internal class Grounder private constructor(
 
         fun ensureBound(variables: Set<String>, by: Set<String>) {
             val missing = variables - by
-            ensure(missing.isEmpty()) { KaspError.UnsafeRule(info.text, missing) }
+            ensure(missing.isEmpty()) { unsafe(info, missing) }
         }
 
         val required = HashSet<String>()
@@ -794,10 +794,14 @@ internal class Grounder private constructor(
         }
     }
 
+    /** The rule is unsafe: [variables] are not bound. */
+    private fun unsafe(info: RuleInfo, variables: Set<String>) =
+        KaspError.UnsafeRule(info.text, variables, explained = LinearSolving.bindingUnclear(info.statement, variables))
+
     /** Plans [literals] given the variables in [bound]; a variable left unbound makes the rule unsafe. */
     context(_: Raise<KaspError>)
     private fun planSafely(info: RuleInfo, literals: List<Literal>, bound: Set<String>): PlanResult =
-        withError({ unbound: Set<String> -> KaspError.UnsafeRule(info.text, unbound) }) {
+        withError({ unbound: Set<String> -> unsafe(info, unbound) }) {
             planLiterals(info, literals.withIndex().toList(), bound, -1)
         }
 

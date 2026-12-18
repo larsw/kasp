@@ -19,11 +19,19 @@ public sealed interface KaspError {
     /**
      * A rule contains variables that nothing binds: a positive literal (outside arithmetic, but a
      * sum or difference with constants is solved for its variable), an equality `X = t` whose other
-     * side is bound, or an aggregate `X = #agg{...}` whose elements do not contain X.
+     * side is bound, or an aggregate `X = #agg{...}` whose elements do not contain X. The message
+     * says so if one of the variables occurs in arithmetic, or in the elements of an aggregate
+     * compared with it by `=`, where what binds it may not be obvious (not part of equality).
      */
     public data class UnsafeRule(val rule: String, val variables: Set<String>) : KaspError {
+        private var explained: Boolean = false
+
+        internal constructor(rule: String, variables: Set<String>, explained: Boolean) : this(rule, variables) {
+            this.explained = explained
+        }
+
         override val message: String
-            get() = "unsafe variable(s) ${variables.sorted().joinToString()} in rule: $rule ($BINDING)"
+            get() = "unsafe variable(s) ${variables.sorted().joinToString()} in rule: $rule" + if (explained) " ($BINDING)" else ""
 
         private companion object {
             const val BINDING = "a variable is bound by a positive literal, by an equality X = t whose other side is bound " +

@@ -4,6 +4,8 @@ import arrow.core.raise.either
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kasp.ground.LinearSolving
 import io.kasp.syntax.parseProgram
@@ -76,7 +78,20 @@ internal class LinearSolvingSpec : FunSpec({
             ("X" in error.variables) shouldBe true
             // The rule as written, not as solved.
             error.rule shouldBe kasp { parseProgram(rule) }.statements.single().toString()
+            // X is in arithmetic, or in the elements of an aggregate compared with it by =.
+            error.message shouldContain "(X+c and X-c are solved for X)"
         }
+    }
+
+    test("the message says what binds a variable only if the unsafe variable is in arithmetic or an aggregate's elements") {
+        fun message(text: String) = either { Kasp.solve(text).toList() }.leftOrNull().shouldBeInstanceOf<KaspError.UnsafeRule>().message
+        message("p(X) :- #count{ X : q(X) } = X. q(1).") shouldContain "if X does not occur in its elements"
+        // Scoping: the variable of a choice element bound only by its condition, of an aggregate's
+        // elements, or only in a negative literal (gringo accepts the first, not the others).
+        for (text in listOf("{ p(A,W) : n(A) } :- W = #max{ A : n(A) }, q. n(1). q.", "p(X) :- not q(X). q(1).", "p(Y) :- #count{ X : q(X) } > 0. q(1).")) {
+            withClue(text) { message(text) shouldNotContain "is bound by" }
+        }
+        message("p(X) :- not q(X). q(1).") shouldBe "unsafe variable(s) X in rule: p(X) :- not q(X)."
     }
 })
 
