@@ -310,16 +310,19 @@ internal class Grounder private constructor(
      * whenever an atom it depends on is added (the last time with the final elements).
      *
      * Once nothing is added any more, these rules are instantiated once more and emitted. Before,
-     * if some of their aggregates are positive and may be recursive, their instances are probed for
-     * the positive dependencies between ground atoms: an aggregate that is recursive at the level of
-     * predicates but not in a ground rule (no positive atom of its elements depends on the rule's
-     * head) is an ordinary aggregate there; only the others are encoded (see [RecursiveAggregates]).
+     * if some of their aggregates are positive and may be recursive, the instances of all of these
+     * rules are probed for the positive dependencies between ground atoms, which with the rules
+     * emitted while the component was grounded make up its ground dependency graph: an aggregate
+     * that is recursive at the level of predicates but not in a ground rule (no positive atom of its
+     * elements depends on the rule's head) is an ordinary aggregate there; only the others are
+     * encoded (see [RecursiveAggregates]). Every deferred rule is probed, not only those with such
+     * aggregates: a loop through an encoded aggregate may go through any rule of the component.
      */
     private fun groundComponent(component: Set<Signature>, rules: List<RuleInfo>) {
         val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
         val (assigning, seminaive) = deferred.partition { it.mayAssignDeferred() }
-        val probed = deferred.filter { it.positiveRecursiveAggregates.isNotEmpty() }
-        if (probed.isNotEmpty()) componentRules = ArrayList()
+        val probes = deferred.any { it.positiveRecursiveAggregates.isNotEmpty() }
+        if (probes) componentRules = ArrayList()
         fun sizes() = component.associateWith { relations[it]?.size ?: 0 }
         var previous = sizes()
         delta = emptyMap()
@@ -336,13 +339,13 @@ internal class Grounder private constructor(
             previous = now
         }
         delta = emptyMap()
-        if (probed.isNotEmpty()) {
+        if (probes) {
             val edges = HashMap<Int, IntList>()
             for (r in componentRules.orEmpty()) addDependencies(edges, r.head, r.body)
             dependencies = edges
             probing = true
             try {
-                for (r in probed) instantiate(r, -1)
+                for (r in deferred) instantiate(r, -1)
             } finally {
                 probing = false
             }
@@ -369,10 +372,13 @@ internal class Grounder private constructor(
         }
     }
 
-    /** Adds the positive dependencies of the [heads] on the atoms of [body] (and of its aggregates' elements). */
+    /**
+     * Adds the positive dependencies of the [heads] on the atoms of [body] and of the elements of its
+     * positive aggregates. A negated aggregate is, like a negative literal, true or false in the reduct.
+     */
     private fun addDependencies(edges: HashMap<Int, IntList>, heads: List<Int>, body: GBody) {
         if (heads.isEmpty()) return
-        val atoms = body.pos + body.aggs.flatMap { a -> a.aggregate.elements.flatMap { it.pos } }
+        val atoms = body.pos + body.aggs.filterNot { it.negated }.flatMap { a -> a.aggregate.elements.flatMap { it.pos } }
         if (atoms.isEmpty()) return
         for (h in heads) {
             val out = edges.getOrPut(h) { IntList() }

@@ -194,6 +194,35 @@ internal class OracleSpec : FunSpec({
         (rejected in 1..config.iterations!! * 4 / 5) shouldBe true
     }
 
+    test("a loop through a recursive aggregate may close through a rule whose aggregates are not positive in the loop (issue #24)") {
+        // The rule that closes each loop has an aggregate over the loop's atoms that is not encoded
+        // (negated, or over them negatively only); its positive body still depends on the loop. The
+        // loops are unfounded, so the aggregate that starts them must be encoded. Expected answer
+        // sets: Ferraris' semantics, as clingo computes them.
+        val programs = mapOf(
+            // As found by the re-seeded oracle specs, and reduced.
+            "a1 :- a1. a2 :- not a1, #sum{3,e0:a0} >= 2. a2 | a1 :- a0, not #sum{2,e1:a0; 3,e0:not a2; 2,e1:not a0; 2,e1:a0} > 2. " +
+                "a1 | a0 :- not a1, not #sum{2,e2:a1; 2,e0:a0; 2,e2:a0,a1} >= 0. a0 :- a2, not #max{3,e0:not a1} <= 0. a0 :- a1." to setOf(""),
+            "a2 :- #sum{3,e0:a0} >= 2. a1 :- not #sum{2,e2:a0} >= 0. a0 :- a2, not #max{3,e0:not a1} <= 0." to setOf(""),
+            "a0 | a3 :- a1. a1 :- a0, #count{-1,e0:a2; -1,e2:not a0} >= 0. a3 | a4 :- a4, not a0. {a2}. {a0} :- a2, #sum{3,e0:a1; 2,e2:a1} != 0." to
+                setOf("", "a2"),
+            "a1 :- a0, #count{-1,e2:not a0} >= 0. {a0} :- #sum{2,e2:a1} != 0." to setOf(""),
+            // The same with other aggregates closing the loop.
+            "p :- #count{x:q} >= 1. q :- p, #count{y:not p} < 1." to setOf(""),
+            "p :- #count{x:q} >= 1. q :- p, not #count{y:q} > 1." to setOf(""),
+            "{p} :- #count{x:q} > 0. q :- p, #count{y:not p} >= 0." to setOf(""),
+            "d(1..2). p(X) :- d(X), #count{Y : q(Y), Y = X} >= 1. q(X) :- p(X), not #count{Y : q(Y)} > 5." to setOf("d(1) d(2)"),
+            "d(1..2). {p(X)} :- d(X), #sum{2,Y : q(Y), Y = X} != 0. q(X) :- p(X), #count{Y : d(Y), not p(Y)} >= 0." to setOf("d(1) d(2)"),
+            "d(1..3). r(X) :- d(X), #max{Y : s(Y), Y <= X} >= X. s(X) :- r(X), not #count{Y : s(Y)} >= 9. s(1)." to setOf("d(1) d(2) d(3) r(1) s(1)"),
+        )
+        for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
+    }
+
+    test("the elements of a negated aggregate are not positive dependencies, so they make no aggregate recursive") {
+        // With `b` depending positively on `a`, the #sum with a negative weight would be recursive (an error).
+        answers("b :- not #count{e:a} > 0. a :- #sum{1,x:b; -1,y:c} >= 0. {c}.") shouldBe setOf("a")
+    }
+
     // Metamorphic properties: they need no oracle, so they also cover programs too large to brute-force.
     val larger = programs(disjunction = true, choice = true, aggregates = true, atomCount = 6..12, maxRules = 20)
 

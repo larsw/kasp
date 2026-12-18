@@ -555,11 +555,12 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   conditions are certain to the value with all elements, so `#count{...} != 0` with no certain
   element is `#count{...} > 0`, `!= n` with n distinct tuples is `< n`, and `#sum{ 1 : q; 3 : p }
   != 2` always holds. An aggregate is recursive in a ground rule when a positive atom of its
-  elements depends positively on the rule's head atom, through the ground rules: so
-  `reach(Y) :- d(Y), #count{ X : reach(X), e(X), X < Y } != 0.` is not recursive at all, and an
-  aggregate that is not recursive may have any comparison and weights. Recursion through a
-  positive aggregate with another `!=` (a value strictly inside the range that some subset of the
-  elements reaches) or with a negative `#sum` weight is an error;
+  elements depends positively on the rule's head atom, through the ground rules (any of them,
+  whatever aggregates they have; the elements of a negated aggregate, like a negative literal, are
+  no positive dependency): so `reach(Y) :- d(Y), #count{ X : reach(X), e(X), X < Y } != 0.` is not
+  recursive at all, and an aggregate that is not recursive may have any comparison and weights.
+  Recursion through a positive aggregate with another `!=` (a value strictly inside the range that
+  some subset of the elements reaches) or with a negative `#sum` weight is an error;
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
   `#minimize` / `#maximize`;
 - pools (`p(1;2)`, `p(1,2;3)`, `f(a;b)`), expanded as gringo does: a rule stands for one rule per
