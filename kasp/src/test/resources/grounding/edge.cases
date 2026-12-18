@@ -3,13 +3,20 @@
 % Hand-written corner cases.
 
 ### edge-aggregate-assigned-variable-in-element
-% The variable assigned by an aggregate also occurs inside its elements.
+% A variable compared with = to an aggregate also occurs inside its elements: it is global there,
+% so another literal binds it and each of its values has the elements of its own (issue #26).
 n(1..3). {q(1..3)}.
-c(N) :- N = #count{N : n(N)}.
-d(N) :- N = #count{N : q(N)}.
-s(N) :- n(M), N = #sum{N,M : q(N), N < M}.
+c(N) :- n(N), N = #count{N : n(N)}.
+d(N) :- n(N), N = #count{N : q(N)}.
+s(N) :- n(M), n(N), N = #sum{N,M : q(N), N < M}.
 m(N) :- N = #max{N : q(N)}, n(N).
-k(N) :- #min{N : q(N), N > 1} = N.
+k(N) :- #min{N : q(N), N > 1} = N, n(N).
+a(N) :- n(N), N = #count{M : q(M), M < N}.
+
+### edge-aggregate-assigned-variable-in-element-unsafe
+% Nothing else binds it: the rule is unsafe, as with gringo.
+n(1..3).
+c(N) :- N = #count{N : n(N)}.
 
 ### edge-aggregates
 % Aggregates: plain and assignment, negated, left and right guards, conditions with negation.

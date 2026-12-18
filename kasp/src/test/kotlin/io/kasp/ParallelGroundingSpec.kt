@@ -137,9 +137,12 @@ internal class ParallelGroundingSpec : FunSpec({
     }
 
     test("aggregates that assign a variable before or after the split match") {
-        // The variable also occurs in the elements: the aggregate gives another result once it is bound.
-        check("p(1..9). { q(1..3) }. :- N = #count{ N : q(N) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
-        check("p(1..9). { q(1..3) }. r(X,Y) :- N = #count{ N : q(N) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        check("p(1..9). { q(1..3) }. :- N = #count{ M : q(M) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        check("p(1..9). { q(1..3) }. r(X,Y) :- N = #count{ M : q(M) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        // The variable also occurs in the elements: it is global there, so it does not assign but
+        // compares, with elements of its own for each value (issue #26).
+        check("p(1..9). { q(1..3) }. :- p(N), N = #count{ N : q(N) }, p(X), p(Y), X+Y > N+15.").second shouldBeGreaterThan 0
+        check("p(1..9). { q(1..9) }. r(X,N) :- p(X), p(N), N = #count{ N : q(N); M : q(M), M < X }, X+N > 10.").second shouldBeGreaterThan 0
         // Grounding the elements numbers the atoms d(Z,Z), which no rule has derived yet.
         check("{ r(1..5,1..5) }. d(X,N) :- r(X,Y), N = #count{ Z : r(X,Z), not d(Z,Z) }, N > 1, Y < 3.").second shouldBeGreaterThan 0
         check("{ r(1..5,1..5) }. d(Y,X) :- r(X,Y), N = #count{ Z : r(Z,X), not d(Z,9) }, r(Y,N), not d(N,N).").second shouldBeGreaterThan 0
@@ -153,6 +156,17 @@ internal class ParallelGroundingSpec : FunSpec({
             "d(1..30). {q(X):s(X)} :- d(X), not #count{Y:q(Y)} > 50. s(X) :- d(X), #count{Y:q(Y), Y <= X} > 2.",
             "d(1..30). {q(X):s(X), not t(X); r(X):q(X)} :- d(X), #count{Y:q(Y);Y:r(Y)} >= 0. s(X) :- d(X), #sum{1,Y:r(Y), Y < X} > 0. {t(X)} :- d(X).",
             "d(1..40). p(X,Y) :- d(X), d(Y), X < Y, not #count{Z : s(Z), Z < 3} > 5. s(X) :- p(X,Y), Y = X + 1. s(1) :- t. t :- #count{X : s(X)} > 3.",
+        )
+        for (program in programs) check(program).second shouldBeGreaterThan 0
+    }
+
+    test("aggregates compared with a variable that also occurs in their elements, recursive or not (issue #26)") {
+        val programs = listOf(
+            "d(1..40). {q(X)} :- d(X), X \\ 3 != 0. p(X) :- d(X), X = #count{ a : q(X); Y : q(Y), Y < X, Y > X - 5 }.",
+            "d(1..40). {q(X)} :- d(X). :- d(X), d(Z), X < Z, Z < X + 4, #count{ Y : q(Y), X <= Y, Y <= Z } = Z - X.",
+            "d(1..40). q(1). q(X) :- d(X), #count{ Y : q(Y), Y < X, Y > X - 3; a : q(X) } = 1.",
+            "d(1..30). q(1). {r}. q(X) :- d(X), r, #sum{ Y : q(Y), Y < X; 1,k : q(X) } >= X.",
+            "d(1..30). q(1). {r(X)} :- d(X). q(X) :- d(X), r(X), X - 1 <= #max{ Y : q(Y), Y < X; 0 : q(X) } <= X.",
         )
         for (program in programs) check(program).second shouldBeGreaterThan 0
     }

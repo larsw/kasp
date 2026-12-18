@@ -35,6 +35,7 @@ import io.kasp.syntax.WeakConstraint
 import io.kasp.syntax.cartesian
 import io.kasp.syntax.collectBindable
 import io.kasp.syntax.collectVariables
+import io.kasp.syntax.elementVariables
 import io.kasp.syntax.guardVariables
 import io.kasp.syntax.hasInterval
 import io.kasp.syntax.mapTerms
@@ -388,9 +389,7 @@ internal class Grounder private constructor(
 
     /** Whether a recursive aggregate of the rule may assign a variable (`X = #count{...}`), depending on the plan. */
     private fun RuleInfo.mayAssignDeferred(): Boolean = deferredAggregates.any { i ->
-        val l = body[i] as AggregateLiteral
-        val guards = listOfNotNull(l.aggregate.lower, l.aggregate.upper)
-        !l.negated && guards.any { it.op == CmpOp.EQ && it.term is Term.Var }
+        assignedVariable(body[i] as AggregateLiteral, emptySet()) != null
     }
 
     private fun instantiatePossible(info: RuleInfo, deltaIndex: Int) {
@@ -734,12 +733,19 @@ internal class Grounder private constructor(
         else -> false
     }
 
-    /** The variable assigned by `X = #agg{...}` (or `#agg{...} = X`), if this literal is one. */
+    /**
+     * The variable assigned by `X = #agg{...}` (or `#agg{...} = X`), if this literal is one. A
+     * variable that occurs in the elements too is not: it is global there, so each of its values
+     * has elements of its own, and the aggregate can only be evaluated (as a comparison) once
+     * another literal binds it, as in gringo. (Assigning it grounded the elements with the variable
+     * free, so every value of it got the elements of all the values: issue #26.)
+     */
     private fun assignedVariable(l: AggregateLiteral, bound: Set<String>): String? {
         if (l.negated) return null
+        val inElements = l.aggregate.elementVariables()
         for (g in listOfNotNull(l.aggregate.lower, l.aggregate.upper)) {
             val t = g.term
-            if (g.op == CmpOp.EQ && t is Term.Var && t.name !in bound) return t.name
+            if (g.op == CmpOp.EQ && t is Term.Var && t.name !in bound && t.name !in inElements) return t.name
         }
         return null
     }
