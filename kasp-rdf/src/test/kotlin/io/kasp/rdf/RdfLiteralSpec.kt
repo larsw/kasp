@@ -362,4 +362,34 @@ internal class RdfLiteralSpec : FunSpec({
         val sym = Term.Fn(LANG_STRING, listOf(Term.Sym("chat"), Term.Str("fr")))
         either { sym.toNode() }.shouldBeRight() shouldBe NodeFactory.createLiteralString("lang(chat,\"fr\")")
     }
+
+    test("push-down narrows a read to the literal of a lang or typed constant") {
+        val query = QueryFactory.create("SELECT ?s ?p ?o WHERE { ?s ?p ?o }")
+        val module = aspModule {
+            pushDown = true
+            fromGraph(RdfStore(dataset(pushDownGraph)), literals = LiteralMapping.Exact)
+            +"#show r/1. r(S) :- triple(S, _, lang(\"chat\", \"fr\"))."
+        }
+        val narrowed = narrowed(query, kasp { module.selection("triple", 3) }).shouldBeSome()
+        narrowed.toString() shouldContain "sameTerm(?o, \"chat\"@fr)"
+        answers(module, pushDown = true) shouldBe setOf("r(iri(\"${EX}s0\"))")
+    }
+
+    test("the answer sets are the same with and without push-down, with exact literals") {
+        var narrowedReads = 0
+        val programs = arbitrary {
+            val rules = Arb.list(Arb.of(constants), 1..3).bind().map { "r(S) :- triple(S, _, $it)." }
+            (if (Arb.boolean().bind()) "#show r/1.\n" else "") + rules.joinToString("\n")
+        }
+        checkAll(PropTestConfig(seed = 23, iterations = 150), programs) { program ->
+            val module = aspModule {
+                fromGraph(RdfStore(dataset(pushDownGraph)), literals = LiteralMapping.Exact)
+                +program
+            }
+            module.pushDown = true
+            if (kasp { module.selection("triple", 3) } is Selection.AnyOf) narrowedReads++
+            withClue(program) { answers(module, pushDown = true) shouldBe answers(module, pushDown = false) }
+        }
+        withClue("programs whose reads were narrowed") { narrowedReads shouldBeGreaterThan 30 }
+    }
 })

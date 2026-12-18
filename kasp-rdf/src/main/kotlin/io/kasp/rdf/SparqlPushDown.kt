@@ -3,12 +3,14 @@ package io.kasp.rdf
 import arrow.core.Option
 import arrow.core.Some
 import arrow.core.none
+import arrow.core.raise.either
 import io.kasp.module.ArgumentCondition
 import io.kasp.module.Selection
 import io.kasp.module.pushable
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Term
 import org.apache.jena.datatypes.xsd.XSDDatatype
+import org.apache.jena.graph.Node
 import org.apache.jena.graph.NodeFactory
 import org.apache.jena.query.Query
 import org.apache.jena.sparql.core.Var
@@ -39,6 +41,8 @@ import org.apache.jena.sparql.syntax.ElementSubQuery
  * Only equalities are pushed, each as a filter that keeps every node that toTerm maps to the
  * constant (and possibly more):
  *  - iri("i"): sameTerm(?v, <i>); only that IRI gives the term;
+ *  - lang(...) and typed(...): sameTerm(?v, literal) with the literal the term stands for;
+ *    only LiteralMapping.Exact gives these terms, and only from that literal;
  *  - a string or symbol s: str(?v) = "s"; every literal that gives s, whatever its datatype or
  *    language, has the lexical form s. `true`, `false` and `null` are not pushed (booleans with
  *    the lexical form 1 or 0, and unbound variables, give them too);
@@ -98,7 +102,9 @@ private fun filterFor(variable: Var, condition: ArgumentCondition): Option<Expr>
     if (condition.op != CmpOp.EQ) return none()
     val v = ExprVar(variable)
     return when (val value = condition.value) {
-        is Term.Fn -> Term.iriOf(value).map { E_SameTerm(v, NodeValue.makeNode(NodeFactory.createURI(it))) }
+        is Term.Fn -> Term.iriOf(value)
+            .fold({ literalOf(value) }, { Some(NodeFactory.createURI(it)) })
+            .map { E_SameTerm(v, NodeValue.makeNode(it)) }
         is Term.Str -> Some(lexicalForm(v, value.value))
         is Term.Sym -> if (value.name in UNPUSHED_SYMBOLS) none() else Some(lexicalForm(v, value.name))
         is Term.Num -> Some(
@@ -113,5 +119,13 @@ private fun filterFor(variable: Var, condition: ArgumentCondition): Option<Expr>
         else -> none()
     }
 }
+
+/** The literal that a `lang(...)` or `typed(...)` term stands for. */
+private fun literalOf(term: Term.Fn): Option<Node> =
+    if (term.name == LANG_STRING || term.name == TYPED_LITERAL) {
+        either { term.toNode() }.getOrNone().filter { it.isLiteral }
+    } else {
+        none()
+    }
 
 private fun lexicalForm(v: ExprVar, text: String): Expr = E_Equals(E_Str(v), NodeValue.makeString(text))
