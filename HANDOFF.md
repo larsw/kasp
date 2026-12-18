@@ -12,7 +12,7 @@ State of the project when work stopped on 2026-12-18, and how to continue. Delet
 
 - #26 is merged to main (merge commit after `557d2ad`), pushed, closed, card Done. It took three review rounds; the last was clean (54,000 random programs, 0 regressions, 0 unsound acceptances against clingo 5.6.2, performance equal to main).
 - What it contains: global-variable semantics for aggregate guards (`X = #agg{..}` with X also in the elements is global); pruning of recursive-assignment instances (probe and emit use the same check); caps of 10,000 values for `#count`/`#min`/`#max` assignments; arithmetic solving of a variable from one occurrence (`Y = X+c`, `d(X±c)`, `X-1 = #count{..}`).
-- **A whitepaper update was started on origin branch `whitepaper-26`** (remove #26 from the open-defect lists, add #27/#28/#29, new test and coverage numbers, writing passes). It is not merged. Check `git log origin/whitepaper-26`; review the diff and the build log (0 overfull/underfull, 0 warnings), then merge. If the branch does not exist, redo it: the paper lines to change are the ones mentioning "two known defects", "#26", the Known defects subsection in Risks and Limitations, and Future Work.
+- The whitepaper update for #26 and the open defects (#25, #27-#29) is merged to main (891 tests in 44 specs, 97.6% line and 88.8% branch coverage; 0 overfull/underfull boxes, 0 warnings, 42 pages). Branch `whitepaper-26` can be deleted.
 
 ## Open issues
 
@@ -36,7 +36,7 @@ State of the project when work stopped on 2026-12-18, and how to continue. Delet
 
 ## Release 0.4.0 checklist
 
-1. Merge the `whitepaper-26` branch (above).
+1. (whitepaper already merged.) Re-read the paper once for 0.4.0 wording ("the fourth release").
 2. Release notes: lead with the API and behaviour changes: `Term.Abs` breaks exhaustive `when` over `Term`; answer-set order changed for programs with facts (facts share the solver's constant-true variable, #22); rules like `p(X) :- X = #count{a:q(X)}.` are now rejected as unsafe (#26), and `Y = X+c` / `d(X+c)` now bind X; new opt-in `pushDown`; new `LiteralMapping`; `groundingThreads` / `--ground-threads`; `toGraph` now writes `lang(...)`/`typed(...)` terms as literals.
 3. Set the version to 0.4.0, tag `v0.4.0`, create the GitHub release with the whitepaper PDF and the zip, then bump to `0.5.0-SNAPSHOT`. The v0.3.0 release (`ac06e41`) is the template.
 4. The whitepaper title page and text say "kasp 0.4.0".
