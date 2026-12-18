@@ -110,6 +110,24 @@ internal class AggregateGlobalsSpec : FunSpec({
         sortedAnswers("q(X) :- X = #max{ A : r(A) }, X < #min{ 7; A : q(A) }.") shouldBe emptySet()
     }
 
+    test("a recursive #count assignment beside an aggregate compared with its variable terminates (found reviewing #26)") {
+        // X occurs in the #min's elements, so since the #26 fix the recursive #count assigns X and
+        // the #min is a comparison. kasp keeps the comparison as possibly true for every X (gringo
+        // sees that #min{0 : r(0); X+1} = X fails for X >= 1), derives r(X) as possible for each
+        // count, which raises the count, and grounding never ends. Main assigned X from the #min and
+        // answered. The second program has no #26 shape and does not terminate on main either.
+        // Expected: clingo 5.6.2's (one empty answer set each).
+        // Solved on a daemon thread: the grounder does not stop when interrupted.
+        fun within20s(text: String): Set<String>? {
+            var result: Set<String>? = null
+            val t = Thread { result = sortedAnswers(text) }.apply { isDaemon = true; start() }
+            t.join(20_000)
+            return result
+        }
+        within20s("{ r(X) } :- X = #min{ 0 : r(0); X+1 }, X = #count{ A : r(A) }.") shouldBe setOf("")
+        within20s("{ r(X) } :- X = #count{ A : r(A) }, #min{ 0 : r(0); 5 } = X.") shouldBe setOf("")
+    }
+
     test("a variable of an aggregate's comparison that occurs in its elements and nothing else binds is unsafe, as with gringo") {
         for (text in listOf(
             "p(X) :- X = #count{a : q(X); b : q(X)}. q(1).",
