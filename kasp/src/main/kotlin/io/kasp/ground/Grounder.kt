@@ -19,6 +19,7 @@ import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.Atom
 import io.kasp.syntax.AtomLiteral
 import io.kasp.syntax.Choice
+import io.kasp.syntax.ChoiceElement
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.externalValue
 import io.kasp.syntax.isExternalMarker
@@ -67,6 +68,12 @@ private const val MAX_EXTREME_VALUES = 10_000
  * without end, would make the rounds slower and slower before [MAX_EXTREME_VALUES] is reached.
  */
 private const val PRUNING_BUDGET = 10_000_000L
+
+/**
+ * The size of the memo of aggregate evaluations of the elements of a choice rule in one round (see
+ * [Grounder.memoized]): one for each evaluation, plus the elements of the ground aggregates in it.
+ */
+private const val AGG_MEMO_WEIGHT = 1 shl 14
 
 /** The cost of simplifying a ground rule in the end, in candidates visited by a join (see [GroundParallelism]). */
 private const val WORK_PER_RULE = 50L
@@ -216,6 +223,17 @@ internal class Grounder private constructor(
     private var delta: Map<Signature, IntRange> = emptyMap()
     private val aggResults = HashMap<Int, AggResult>()
 
+    /** Evaluations of the body aggregates of a choice rule whose elements are instantiated for new atoms (see [memoized]). */
+    private val aggMemo = HashMap<Any, Any>()
+
+    /** The [memoWeight] of the evaluations in [aggMemo], at most [AGG_MEMO_WEIGHT]. */
+    private var aggMemoWeight = 0L
+
+    /** The last evaluation of each of these aggregates (by owner), with its key (see [memoized]). */
+    private val aggLast = HashMap<Int, LastEvaluation>()
+
+    private class LastEvaluation(var key: Any, var value: Any)
+
     /**
      * While a component is grounded, rules with recursive aggregates only make their head atoms
      * possible (their aggregates are left out); their ground rules are emitted once the component
@@ -330,9 +348,10 @@ internal class Grounder private constructor(
         defining.forEach { pending += it.headSignatures }
 
         for (component in components) {
-            val rules = defining.filter { info -> info.headSignatures.any { it in component } }
-            for (r in rules) {
-                r.recursive = r.body.indices.filter { i ->
+            val rules = defining.mapNotNull { definingPart(it, component) }
+            for (r in rules.flatMap { listOf(it) + it.elements }) {
+                // New atoms of the body of a choice rule are left to the choice rule (see [groundComponent]).
+                r.recursive = r.body.indices.drop(r.conditionStart.getOrElse { 0 }).filter { i ->
                     val l = r.body[i]
                     l is AtomLiteral && !l.negated && l.atom.signature in component
                 }
@@ -353,12 +372,19 @@ internal class Grounder private constructor(
      * Such a rule is instantiated semi-naively too (an instance with no new atom in its body adds
      * no head atom), unless a recursive aggregate may assign a variable: the candidate values of an
      * assignment depend on all the elements found so far, so the rule is instantiated in full
-     * whenever an atom it depends on is added (the last time with the final elements). So is a
-     * choice rule when an atom is added to the condition of one of its elements: the new element
-     * may belong to an instance whose body is old. The head atoms made possible must be all those
-     * that the rules emitted at the end have, or the ground dependency graph below misses the
-     * edges of the rules that mention the others. (A rule without recursive aggregates is not
-     * instantiated again for such an atom, so its new elements are lost: issue #25.)
+     * whenever an atom it depends on is added (the last time with the final elements). The head
+     * atoms made possible must be all those that the rules emitted at the end have, or the ground
+     * dependency graph below misses the edges of the rules that mention the others.
+     *
+     * A choice rule instantiated in full, or for new atoms of its body, has all the elements whose
+     * conditions hold so far: one pass over its body for all of them. A new atom of the condition of
+     * an element may add an instance of the element to any instance of the body, also an old one
+     * (issue #25). So the elements whose conditions have positive atoms are also rules of their own,
+     * `{p} :- B, c.` (see [splitConditions]), and these are instantiated semi-naively for the new atoms
+     * of `c`, and for those only: every instance of `B` and `c` is in the first, full instantiation of
+     * the choice rule, or has a new atom in `B` (then the choice rule finds it) or in `c` (then the
+     * element's rule does) in the round after its last atom was added. A choice rule that is
+     * instantiated in full for every new atom it mentions needs no more than that.
      *
      * Once nothing is added any more, these rules are instantiated once more and emitted. If some
      * of their aggregates are positive and may be recursive, an aggregate that is recursive at the
@@ -395,17 +421,13 @@ internal class Grounder private constructor(
             if (now == previous) break
             delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
             fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
-            for (r in plain) for (i in recursiveDeltas(r)) instantiate(r, i)
+            for (r in plain) {
+                for (i in recursiveDeltas(r)) instantiate(r, i)
+                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiate(e, i) }
+            }
             for (r in seminaive) {
-                // A new atom in the condition of a choice element may add an element to any instance.
-                // In full: a chain of n rounds through a condition costs n full instantiations
-                // (quadratic). Instantiating each element as {p} :- B, c semi-naively, which would
-                // also fix issue #25 for the other rules, is left to that issue.
-                if (r.choiceConditionSignatures.any { delta[it]?.isEmpty() == false }) {
-                    instantiatePossible(r, -1)
-                } else {
-                    for (i in recursiveDeltas(r)) instantiatePossible(r, i)
-                }
+                for (i in recursiveDeltas(r)) instantiatePossible(r, i)
+                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiatePossible(e, i) }
             }
             for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1, inFull = true)
             previous = now
@@ -435,6 +457,15 @@ internal class Grounder private constructor(
         dependencies = null
         emitAll(probed)
         assertNothingNew(component, previous)
+    }
+
+    /** Runs [block] for the rule of each element of [r] (see [RuleInfo.elements]); they share the evaluations of its body aggregates (see [memoized]). */
+    private inline fun forElements(r: RuleInfo, block: (RuleInfo) -> Unit) {
+        if (r.elements.isEmpty()) return
+        for (e in r.elements) block(e)
+        aggMemo.clear()
+        aggMemoWeight = 0L
+        aggLast.clear()
     }
 
     /** Runs [block] with [prunesDeferred] set to [on]. */
@@ -538,7 +569,7 @@ internal class Grounder private constructor(
     /** Topologically sorted strongly connected components (dependencies first), iterative Tarjan. */
     private fun dependencyOrder(rules: List<RuleInfo>): List<Set<Signature>> {
         val edges = LinkedHashMap<Signature, MutableSet<Signature>>()
-        for (r in rules) for (h in r.headSignatures) {
+        for (r in rules.flatMap { it.parts }) for (h in r.headSignatures) {
             edges.getOrPut(h) { LinkedHashSet() } += r.bodySignatures
             // Atoms of one disjunctive/choice head depend on each other's rules only via bodies.
         }
@@ -614,8 +645,17 @@ internal class Grounder private constructor(
     // Rule compilation and safety
     // ==========================================================================================
 
-    /** A statement to ground; [text] is that of the statement as written, if [statement] solves it for a variable (see [compileStatement]). */
-    private inner class RuleInfo(val statement: Statement, val text: String = statement.toString()) {
+    /** A statement to ground. */
+    private inner class RuleInfo(
+        val statement: Statement,
+        /**
+         * The statement in messages: that as written, if [statement] solves it for a variable (see
+         * [compileStatement]) or is a part of a choice rule (see [splitConditions]).
+         */
+        val text: String = statement.toString(),
+        /** For the rule of an element of a choice rule, the index in [body] where its condition starts (see [splitConditions]). */
+        val conditionStart: Option<Int> = None,
+    ) {
         val head: Head? = (statement as? Rule)?.head
 
         /**
@@ -646,11 +686,6 @@ internal class Grounder private constructor(
             if (head is Choice) head.elements.forEach { lits(it.condition) }
         }
 
-        /** The signatures of the positive atoms in the conditions of the choice elements of the head. */
-        val choiceConditionSignatures: Set<Signature> = (head as? Choice)?.elements.orEmpty()
-            .flatMap { e -> e.condition.filterIsInstance<AtomLiteral>().filterNot { it.negated }.map { it.atom.signature } }
-            .toSet()
-
         /** Global variables of each aggregate literal (by body index). */
         val aggregateGlobals: Map<Int, Set<String>> = buildMap {
             val outside = HashSet<String>()
@@ -673,6 +708,23 @@ internal class Grounder private constructor(
                 if (l is AggregateLiteral) put(i, (l.aggregate.variables() intersect outside) + l.aggregate.guardVariables())
             }
         }
+
+        /** For a choice rule: its elements whose conditions have positive atoms, as rules of their own (see [splitConditions]). */
+        var elements: List<RuleInfo> = emptyList()
+
+        /**
+         * The rules that together define what this one does, for the dependency order only (see
+         * [dependencyOrder]), each with the dependencies of its own head atoms: its [elements], and first
+         * the choice rule of the other elements, if there are any.
+         */
+        var parts: List<RuleInfo> = listOf(this)
+
+        /**
+         * The slots of the global variables of the aggregate at body index [i], by name, if its
+         * evaluations are memoized (see [memoized]): in the rule of an element of a choice rule.
+         */
+        fun memoSlots(i: Int): IntArray? =
+            if (conditionStart.isNone()) null else aggregateGlobals.getValue(i).sorted().map(slot).toIntArray()
 
         val plans = HashMap<Int, List<Step>>()
         var boundByBody: Set<String> = emptySet()
@@ -717,7 +769,7 @@ internal class Grounder private constructor(
     }
 
     private fun compileAll(statements: List<Statement>): List<RuleInfo> =
-        raise.mapOrAccumulate(statements, KaspError::plus) { st -> compileStatement(st) }
+        raise.mapOrAccumulate(statements, KaspError::plus) { st -> compileStatement(st).also { splitConditions(it) } }
 
     /**
      * Compiles a statement. If it is unsafe, but only because a variable occurs in a sum or
@@ -738,10 +790,63 @@ internal class Grounder private constructor(
         return solving(statement, written).getOrElse { written.bind() }
     }
 
+    /**
+     * Sets the [RuleInfo.elements] and [RuleInfo.parts] of a choice rule `{...} :- B.`: each element
+     * `p : c` whose condition has a positive atom is also a rule `{p} :- B, c.` of its own (issue #25).
+     * The grounder emits `{p} :- B, c` for each instance of the element anyway, so the instances of this
+     * rule are ground rules of the choice rule. But an atom of `c` may be derived after the choice rule
+     * was instantiated (in the same component): as a body literal, the condition makes the element be
+     * instantiated for it, semi-naively (see [groundComponent]). Its atom also gets its own place in
+     * the dependency order, which takes its own condition only (see [definingPart]). A condition
+     * without positive atoms loses no element: a negative literal that is not certainly false is kept
+     * in the ground rule, and comparisons are fixed.
+     *
+     * [info] is compiled already, so a rule that the grounder rejects as unsafe stays an error
+     * (`{p(X) : q(X)} :- not r(X).`: `X` occurs in the body, which does not bind it), although its
+     * elements as rules would be safe. Bounds have been rewritten into a constraint of their own by
+     * [CoreRewriter]; a rule that still has them is left as it is.
+     */
+    context(_: Raise<KaspError>)
+    private fun splitConditions(info: RuleInfo) {
+        val rule = info.statement as? Rule ?: return
+        val head = rule.head as? Choice ?: return
+        if (head.lower != null || head.upper != null) return
+        val (split, kept) = head.elements.partition { it.isSplit() }
+        if (split.isEmpty()) return
+        info.elements = split.map { e ->
+            RuleInfo(Rule(Choice(listOf(ChoiceElement(e.atom))), rule.body + e.condition), info.text, Some(rule.body.size))
+        }
+        val rest = if (kept.isEmpty()) emptyList() else listOf(RuleInfo(Rule(Choice(kept), rule.body), info.text))
+        info.parts = rest + info.elements
+        info.elements.forEach { compile(it) }
+    }
+
+    private fun ChoiceElement.isSplit(): Boolean = condition.any { it is AtomLiteral && !it.negated }
+
+    /**
+     * The part of the rule [info] that is grounded with [component], if any: the whole rule if it has a
+     * head atom there, but of a choice rule with [RuleInfo.elements] only the elements whose atoms are
+     * there. The conditions of the others may belong to later components. And an aggregate that is
+     * recursive here is not in a later component, so an element of this component must not be grounded
+     * with that one again: its aggregate would not be encoded there (see [markRecursiveAggregates]), and
+     * the atom could support itself through it.
+     */
+    private fun definingPart(info: RuleInfo, component: Set<Signature>): RuleInfo? {
+        if (info.headSignatures.none { it in component }) return null
+        if (info.elements.isEmpty() || component.containsAll(info.headSignatures)) return info
+        val rule = info.statement as Rule
+        val own = (rule.head as Choice).elements.filter { it.atom.signature in component }
+        return RuleInfo(Rule(Choice(own), rule.body), info.text).also { part ->
+            context(raise) { compile(part) }
+            part.elements = info.elements.filter { e -> e.headSignatures.any { it in component } }
+        }
+    }
+
     /** Builds the evaluation plans of a rule; raises if the rule is unsafe or unsupported. */
     context(_: Raise<KaspError>)
     private fun compile(info: RuleInfo) {
-        info.body.filterIsInstance<AtomLiteral>().forEach { l ->
+        // The condition of an element of a choice rule was not checked there: neither is it here.
+        info.body.take(info.conditionStart.getOrElse { info.body.size }).filterIsInstance<AtomLiteral>().forEach { l ->
             ensure(!l.atom.isNamed && !l.atom.isNavigation) { KaspError.UnknownSchema(l.atom.toString()) }
             ensure(l.atom.args.none { it.hasInterval() }) {
                 KaspError.GroundingError("intervals are only allowed in heads and assignments: ${info.text}")
@@ -1035,7 +1140,8 @@ internal class Grounder private constructor(
     /** Binds [slot] to the value of [value], or to each value of [values] if the term has intervals. */
     private class AssignOp(val slot: Int, val value: Ev, val values: Ex?) : Op
 
-    private class AggAssignOp(val index: Int, val slot: Int, val aggregate: CompiledAggregate) : Op
+    /** Assigns [slot] each value of [aggregate]; [globalSlots]: see [memoized]. */
+    private class AggAssignOp(val index: Int, val slot: Int, val aggregate: CompiledAggregate, val globalSlots: IntArray?) : Op
 
     private class CompiledPlan(val ops: Array<Op>, val bound: Set<String>)
 
@@ -1074,6 +1180,7 @@ internal class Grounder private constructor(
                     info.slot(s.variable),
                     // The elements are grounded before the assigned variable is bound.
                     CompiledAggregate(info, s.index, s.literal, HashSet(bound), s.variable),
+                    info.memoSlots(s.index),
                 ).also { bound += s.variable }
             }
         }
@@ -1151,7 +1258,7 @@ internal class Grounder private constructor(
     /**
      * An aggregate literal, compiled when first grounded (often never: assignments decide most).
      * [deferred] if it is recursive (left out while its component is grounded), [encoded] if its
-     * monotone part is encoded by rules.
+     * monotone part is encoded by rules; [globalSlots]: see [memoized].
      */
     private class AggLit(
         val index: Int,
@@ -1159,6 +1266,7 @@ internal class Grounder private constructor(
         val deferred: Boolean,
         val encoded: Boolean,
         val text: String,
+        val globalSlots: IntArray?,
         aggregate: () -> CompiledAggregate,
     ) : CompiledLiteral {
         val aggregate by lazy(LazyThreadSafetyMode.NONE, aggregate)
@@ -1182,6 +1290,7 @@ internal class Grounder private constructor(
                             deferred = inBody && i in info.deferredAggregates,
                             encoded = inBody && i in info.positiveRecursiveAggregates,
                             text = info.text,
+                            globalSlots = if (inBody) info.memoSlots(i) else null,
                         ) { CompiledAggregate(info, i, l, bound, null) }
                     }
                 }
@@ -1258,6 +1367,72 @@ internal class Grounder private constructor(
         split = null
     }
 
+    /**
+     * [compute], the evaluation of [owner] (an aggregate literal or assignment in the body of a choice
+     * rule) for [b], memoized by the values of [globalSlots], if given: if an element `p : c` of a choice
+     * rule `{...} :- B.` is being instantiated as the rule `{p} :- B, c.`, for new atoms of `c` (see
+     * [groundComponent]). It has an instance for each binding of `B` and `c`, and so have the other
+     * elements of the choice rule, but the aggregates of `B` depend on their global variables only
+     * (their elements are planned from these, and the guards have no others). The evaluations are
+     * shared by the elements of the choice rule in one round (see [forElements]), whose rules have
+     * the same `B`, hence the same [owner]s, with the same global variables: a variable that an
+     * aggregate shares with an element is bound by the rest of `B`, or the choice rule is unsafe.
+     *
+     * A memoized evaluation is the one that [compute] would give at any time while the component is
+     * grounded. These rules are never instantiated in full (the choice rule is), so they neither prune
+     * ([prunesDeferred]) nor spend the [PRUNING_BUDGET], nor are they probed or emitted once the
+     * component is complete. While it is grounded, their [AggLit.deferred] aggregates are left out;
+     * one that may assign a variable is instantiated in full only. The others have all their elements,
+     * which are in lower components.
+     *
+     * The memo is bounded, because an instance that a later literal drops leaves nothing that needs its
+     * aggregates, and a ground aggregate may have many elements: [aggMemo] keeps evaluations until their
+     * [memoWeight] reaches [AGG_MEMO_WEIGHT], and then no more, and [aggLast] keeps the last evaluation of
+     * each aggregate, whatever its weight. One that is not kept is made again. While atoms are only made
+     * possible, only the decision is kept, not the ground aggregate (see [memoizable]). No other thread evaluates
+     * these aggregates: a part of a rule with a head ends before them (see [Split]).
+     */
+    private inline fun memoized(globalSlots: IntArray?, owner: Int, b: Bindings, compute: () -> Any): Any {
+        if (globalSlots == null) return compute()
+        val key: Any = when (globalSlots.size) {
+            0 -> owner
+            1 -> Pair(owner, b[globalSlots[0]])
+            else -> Pair(owner, List(globalSlots.size) { b[globalSlots[it]] })
+        }
+        val last = aggLast[owner]
+        if (last != null && last.key == key) return last.value
+        val value = aggMemo[key] ?: compute().also { v ->
+            val weight = memoWeight(v)
+            if (weight <= AGG_MEMO_WEIGHT - aggMemoWeight) {
+                aggMemo[key] = v
+                aggMemoWeight += weight
+            }
+        }
+        if (last == null) {
+            aggLast[owner] = LastEvaluation(key, value)
+        } else {
+            last.key = key
+            last.value = value
+        }
+        return value
+    }
+
+    /** [result] without its ground aggregate if atoms are only made possible: nothing reads the body then (see [emitPossible]). */
+    private fun memoizable(result: AggResult): AggResult = if (possibleOnly && result is AggResult.Keep) AggResult.Undecided else result
+
+    /**
+     * The weight of a memoized evaluation (see [memoized]): one, plus the elements of the ground aggregates
+     * it holds (a Long: the values of an assignment may share many elements).
+     */
+    private fun memoWeight(v: Any): Long = when (v) {
+        is AggResult.Keep -> 1L + v.aggregate.elements.size
+        is List<*> -> v.sumOf { p -> 1L + (((p as Pair<*, *>).second as? AggResult.Keep)?.aggregate?.elements?.size ?: 0) }
+        else -> 1L
+    }
+
+    /** A memoized evaluation that drops the instance (see [memoized]). */
+    private object Dropped
+
     private fun execute(ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
         // Comparisons only test the bindings: run them in a loop rather than one call deeper each.
         var j = i
@@ -1296,6 +1471,19 @@ internal class Grounder private constructor(
 
     private fun assignAggregate(s: AggAssignOp, ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
         val agg = s.aggregate
+        if (s.globalSlots != null) {
+            @Suppress("UNCHECKED_CAST")
+            val assignments = memoized(s.globalSlots, s.index.inv(), b) { assignments(agg, b) } as List<Pair<Term, AggResult>>
+            for ((v, result) in assignments) {
+                checkStopped()
+                b[s.slot] = v
+                aggResults[s.index] = result
+                execute(ops, i + 1, b, leaf)
+                aggResults.remove(s.index)
+                b[s.slot] = null
+            }
+            return
+        }
         val elements = groundAggregateElements(agg, b)
         val other = guardsOf(agg, b) ?: return
         for (v in candidateValues(agg.function, elements)) {
@@ -1308,6 +1496,17 @@ internal class Grounder private constructor(
                 aggResults.remove(s.index)
             }
             b[s.slot] = null
+        }
+    }
+
+    /** The values of an assignment by [agg] for [b], with the aggregate for each, as [assignAggregate] finds them. */
+    private fun assignments(agg: CompiledAggregate, b: Bindings): List<Pair<Term, AggResult>> {
+        val elements = groundAggregateElements(agg, b)
+        val other = guardsOf(agg, b) ?: return emptyList()
+        return candidateValues(agg.function, elements).mapNotNull { v ->
+            checkStopped()
+            val result = decide(agg.function, elements, other + GGuard(CmpOp.EQ, v))
+            if (result == AggResult.False) null else v to memoizable(result)
         }
     }
 
@@ -2025,18 +2224,7 @@ internal class Grounder private constructor(
                         }
                         continue
                     }
-                    val result = assigned ?: run {
-                        val agg = l.aggregate
-                        val elements = groundAggregateElements(agg, b)
-                        val guards = guardsOf(agg, b) ?: return null
-                        decide(agg.function, elements, guards)
-                    }
-                    // Its elements are complete (it is not recursive, or the component is): one that
-                    // cannot hold never will (see [prunesDeferred]).
-                    if (prunesDeferred && assigned == null && !l.negated && result is AggResult.Keep) {
-                        val g = result.aggregate
-                        if (!mayHold(g.function, g.elements, g.guards)) return null
-                    }
+                    val result = assigned ?: (memoized(l.globalSlots, l.index, b) { evaluate(l, b)?.let(::memoizable) ?: Dropped } as? AggResult ?: return null)
                     when (result) {
                         AggResult.True -> if (l.negated) return null
                         AggResult.False -> if (!l.negated) return null
@@ -2047,6 +2235,7 @@ internal class Grounder private constructor(
                         } else {
                             aggs += GAggLit(result.aggregate, l.negated)
                         }
+                        AggResult.Undecided -> {}
                     }
                 }
             }
@@ -2054,6 +2243,21 @@ internal class Grounder private constructor(
         // While a component is grounded, [emit] only asks whether the body may hold: comparing the
         // aggregates, whose elements may be many, would only cost time.
         return GBody(sortedDistinct(pos), sortedDistinct(neg), if (aggs.size < 2 || possibleOnly) aggs else aggs.distinct())
+    }
+
+    /** The aggregate of [l] for [b], with complete elements; null if the instance is dropped. */
+    private fun evaluate(l: AggLit, b: Bindings): AggResult? {
+        val agg = l.aggregate
+        val elements = groundAggregateElements(agg, b)
+        val guards = guardsOf(agg, b) ?: return null
+        val result = decide(agg.function, elements, guards)
+        // Its elements are complete (it is not recursive, or the component is): one that cannot hold
+        // never will (see [prunesDeferred]).
+        if (prunesDeferred && !l.negated && result is AggResult.Keep) {
+            val g = result.aggregate
+            if (!mayHold(g.function, g.elements, g.guards)) return null
+        }
+        return result
     }
 
     /**
@@ -2084,6 +2288,9 @@ internal class Grounder private constructor(
         data object True : AggResult
         data object False : AggResult
         data class Keep(val aggregate: GAggregate) : AggResult
+
+        /** As [Keep], of an aggregate that is not needed: see [memoizable]. */
+        data object Undecided : AggResult
     }
 
     private fun groundAggregateElements(agg: CompiledAggregate, b: Bindings): List<GAggElement> {

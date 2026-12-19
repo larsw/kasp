@@ -5,7 +5,6 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
@@ -171,7 +170,6 @@ internal class AggregateGlobalsSpec : FunSpec({
     test("random programs with aggregates compared with a global variable agree with the oracle (issue #26)") {
         var programs = 0
         var rejected = 0
-        var issue25 = 0
         for (seed in listOf(261L, 262L, 263L)) {
             checkAll(fuzz(400, seed), globalsPrograms()) { p ->
                 programs++
@@ -183,24 +181,12 @@ internal class AggregateGlobalsSpec : FunSpec({
                             rejected++
                             e.shouldBeInstanceOf<KaspError.GroundingError>().detail shouldContain "is not supported (it is not"
                         },
-                        { found ->
-                            if (found != oracle) {
-                                // Issue #25, not fixed yet: a choice element whose condition is derived
-                                // after its rule was instantiated is lost. Counted, not failed, if the
-                                // program without element conditions has the oracle's answer sets.
-                                val rewritten = p.withoutConditions().text
-                                withClue(rewritten) {
-                                    rewritten shouldNotBe p.text
-                                    sortedAnswers(rewritten) shouldBe oracle
-                                }
-                                issue25++
-                            }
-                        },
+                        { found -> found shouldBe oracle },
                     )
                 }
             }
         }
-        println("aggregates compared with a global variable: $programs programs, $rejected rejected (not convex), $issue25 as in issue #25")
+        println("aggregates compared with a global variable: $programs programs, $rejected rejected (not convex)")
         rejected shouldBeGreaterThan 0
         (rejected < programs / 4) shouldBe true
     }
@@ -286,11 +272,6 @@ private data class GRule(
 ) {
     private fun condition(i: Int) = conditions.getOrElse(i) { emptyList() }
 
-    /** `{p : c} :- B.` as `{p} :- B, c.`, one rule per element. */
-    fun withoutConditions(): List<GRule> =
-        if (kind != Kind.CHOICE || conditions.all { it.isEmpty() }) listOf(this)
-        else head.mapIndexed { i, h -> GRule(kind, listOf(h), body + condition(i), aggregates) }
-
     override fun toString(): String {
         val b = (body.map { it.toString() } + aggregates.map { it.toString() }).joinToString(", ")
         val h = when (kind) {
@@ -332,8 +313,6 @@ private class GlobalsProgram(val domain: Int, val atoms: List<String>, val rules
     val text: String = "dom(1..$domain).\n" + rules.joinToString("\n")
 
     override fun toString(): String = text
-
-    fun withoutConditions(): GlobalsProgram = GlobalsProgram(domain, atoms, rules.flatMap { it.withoutConditions() })
 
     private val index: Map<String, Int> = atoms.withIndex().associate { it.value to it.index }
     private val values = 1..domain
