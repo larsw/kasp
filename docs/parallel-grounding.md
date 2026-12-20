@@ -153,6 +153,8 @@ again in that run. These decisions depend on timing, but the ground program does
   auxiliary atoms and rules, happens when an instance is emitted, hence in order.
 - *Pools* and `#include` are expanded by the parser; the grounder never sees them.
 - `#external` declarations are rules with a head; their values are decided at the end, on one thread.
+  If a rule with an aggregate may matter for that, the rules that the external atoms depend on are
+  grounded for it beforehand, with the same number of threads, and their values are decided first.
 
 ## What stays sequential
 

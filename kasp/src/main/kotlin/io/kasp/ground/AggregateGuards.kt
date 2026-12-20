@@ -1,5 +1,8 @@
 package io.kasp.ground
 
+import arrow.core.None
+import arrow.core.Option
+import arrow.core.Some
 import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Comparison
@@ -25,27 +28,41 @@ import io.kasp.syntax.WeakConstraint
  */
 internal object AggregateGuards {
 
-    fun split(statement: Statement): Statement = when (statement) {
-        is Rule -> statement.copy(body = statement.body.flatMap(::split))
-        is WeakConstraint -> statement.copy(body = statement.body.flatMap(::split))
+    fun split(statement: Statement): Statement = mapBody(statement) { l ->
+        guards(l).fold({ listOf(l) }) { (lower, upper) ->
+            val (s, t) = lower.aggregate.lower!! to upper.aggregate.upper!!
+            when {
+                s.op == CmpOp.EQ && t.op == CmpOp.EQ -> listOf(
+                    lower, upper,
+                    // Tests s = t without binding a variable.
+                    Comparison(s.term, CmpOp.LE, t.term), Comparison(s.term, CmpOp.GE, t.term),
+                )
+                s.op == CmpOp.EQ -> listOf(lower, Comparison(s.term, t.op, t.term))
+                else -> listOf(upper, Comparison(s.term, s.op, t.term))
+            }
+        }
+    }
+
+    /**
+     * The statement with such aggregates written as gringo does, `s = #agg{...}, #agg{...} op t`. That
+     * keeps the instances that the comparisons of [split] drop: they never hold, but whether a rule
+     * defines an external atom must not depend on that (see `ExternalDecisions` in [Grounder]).
+     */
+    fun twice(statement: Statement): Statement = mapBody(statement) { l ->
+        guards(l).fold({ listOf(l) }) { (lower, upper) -> listOf(lower, upper) }
+    }
+
+    private fun mapBody(statement: Statement, f: (Literal) -> List<Literal>): Statement = when (statement) {
+        is Rule -> statement.copy(body = statement.body.flatMap(f))
+        is WeakConstraint -> statement.copy(body = statement.body.flatMap(f))
         is ShowDirective -> statement
     }
 
-    private fun split(l: Literal): List<Literal> {
-        if (l !is AggregateLiteral || l.negated) return listOf(l)
-        val lower = l.aggregate.lower ?: return listOf(l)
-        val upper = l.aggregate.upper ?: return listOf(l)
-        val withLower = l.copy(aggregate = l.aggregate.copy(upper = null))
-        val withUpper = l.copy(aggregate = l.aggregate.copy(lower = null))
-        return when {
-            lower.op == CmpOp.EQ && upper.op == CmpOp.EQ -> listOf(
-                withLower, withUpper,
-                // Tests s = t without binding a variable.
-                Comparison(lower.term, CmpOp.LE, upper.term), Comparison(lower.term, CmpOp.GE, upper.term),
-            )
-            lower.op == CmpOp.EQ -> listOf(withLower, Comparison(lower.term, upper.op, upper.term))
-            upper.op == CmpOp.EQ -> listOf(withUpper, Comparison(lower.term, lower.op, upper.term))
-            else -> listOf(l)
-        }
+    /** The aggregate with its lower and with its upper guard only, if it has two guards and one is `=`. */
+    private fun guards(l: Literal): Option<Pair<AggregateLiteral, AggregateLiteral>> {
+        if (l !is AggregateLiteral || l.negated) return None
+        val ops = listOfNotNull(l.aggregate.lower, l.aggregate.upper).map { it.op }
+        if (ops.size < 2 || CmpOp.EQ !in ops) return None
+        return Some(l.copy(aggregate = l.aggregate.copy(upper = null)) to l.copy(aggregate = l.aggregate.copy(lower = null)))
     }
 }
