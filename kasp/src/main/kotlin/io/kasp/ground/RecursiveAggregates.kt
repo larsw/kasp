@@ -157,8 +157,7 @@ internal class RecursiveAggregates(
         fun valueOf(tuples: Collection<List<Term>>): Term = when (fn) {
             AggFunction.COUNT -> Term.Num(tuples.size.toLong())
             AggFunction.SUM -> Term.Num(tuples.sumOf { weight(it) })
-            AggFunction.MIN -> tuples.minOfOrNull { weight(it) }?.let(Term::Num) ?: Term.Sup
-            AggFunction.MAX -> tuples.maxOfOrNull { weight(it) }?.let(Term::Num) ?: Term.Inf
+            AggFunction.MIN, AggFunction.MAX -> extremeOf(fn, tuples)
         }
         val start = valueOf(certain)
         val end = valueOf(byTuple.keys)
@@ -169,7 +168,7 @@ internal class RecursiveAggregates(
             start == end -> Unequal.Never
             value == start -> Unequal.PastStart
             value == end -> Unequal.BeforeEnd
-            (fn == AggFunction.MIN || fn == AggFunction.MAX) && byTuple.keys.none { Term.Num(weight(it)) == value } -> Unequal.Always
+            (fn == AggFunction.MIN || fn == AggFunction.MAX) && byTuple.keys.none { it.first() == value } -> Unequal.Always
             fn == AggFunction.SUM && !reachable(start, (byTuple.keys - certain).map(::weight), (value as Term.Num).value) -> Unequal.Always
             else -> Unequal.NotConvex
         }
@@ -193,7 +192,7 @@ internal class RecursiveAggregates(
 
     /** `#max{...} >= v` (or `>`), `#min{...} <= v` (or `<`): some element with a qualifying weight. */
     private fun extreme(fn: AggFunction, elements: List<GAggElement>, g: GGuard): Part {
-        val emptyValue = if (fn == AggFunction.MAX) Term.Inf else Term.Sup
+        val emptyValue = extremeOf(fn, emptyList())
         if (g.op.holds(TermOrder.compare(emptyValue, g.value))) return Part.True
         val qualifying = elements.filter { g.op.holds(TermOrder.compare(it.tuple.first(), g.value)) }
         if (qualifying.isEmpty()) return Part.False

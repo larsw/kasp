@@ -154,6 +154,29 @@ internal class OracleSpec : FunSpec({
         }
     }
 
+    test("#min and #max over weights and bounds of every type agree with the oracle, recursive or not (issue #28)") {
+        for ((seed, disjunction) in listOf(68L to false, 69L to true)) {
+            checkAll(fuzz(500, seed), aggregatePrograms(disjunction, convex = true, mixedTerms = true)) { p ->
+                withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+            }
+        }
+        // With `!=`: an error when the aggregate is recursive and the bound is strictly inside its range.
+        var rejected = 0
+        val config = fuzz(500, 70)
+        checkAll(config, aggregatePrograms(disjunction = true, convex = false, mixedTerms = true)) { p ->
+            withClue(p.text) {
+                either { Kasp.solve(p.text).map { it.toString() }.toSet() }.fold(
+                    { e ->
+                        rejected++
+                        e.shouldBeInstanceOf<KaspError.GroundingError>().detail shouldContain "is not supported (it is not"
+                    },
+                    { it shouldBe p.oracle() },
+                )
+            }
+        }
+        (rejected in 1..config.iterations!! * 3 / 4) shouldBe true
+    }
+
     test("non-convex aggregates agree with the oracle unless they are recursive, which is an error") {
         var rejected = 0
         val config = fuzz(400, 64)
@@ -814,21 +837,39 @@ private data class BodyLit(val atom: Int, val positive: Boolean) {
 }
 
 /** An aggregate element `w,e<id> : condition`; elements with the same id have the same tuple. */
-private data class AggElement(val weight: Int, val id: Int, val condition: List<BodyLit>) {
-    override fun toString(): String = "$weight,e$id : " + condition.joinToString(", ")
-}
+private data class AggElement(val weight: Int, val id: Int, val condition: List<BodyLit>)
 
-private data class AggLiteral(val function: String, val elements: List<AggElement>, val op: String, val bound: Int, val negated: Boolean) {
+/** Ground terms of every type in ascending order, as clingo 5.6.2 (and ASP-Core-2) orders them. */
+private val ASCENDING: List<String> = listOf("#inf", "-1", "2", "a", "b", "\"a\"", "\"b\"", "f(1)", "f(a)", "f(\"a\")", "g(0)", "f(0,0)", "#sup")
+
+/** With [terms], a weight or bound `n` (of `#min` or `#max`) stands for `ASCENDING[n]`. */
+private data class AggLiteral(
+    val function: String,
+    val elements: List<AggElement>,
+    val op: String,
+    val bound: Int,
+    val negated: Boolean,
+    val terms: Boolean = false,
+) {
+    private fun text(n: Int): String = if (terms) ASCENDING[n] else "$n"
+
+    /** The place of a weight or bound in the order of terms, with `#inf` and `#sup` at its ends. */
+    private fun rank(n: Int): Long = when {
+        terms && n == 0 -> Long.MIN_VALUE
+        terms && n == ASCENDING.lastIndex -> Long.MAX_VALUE
+        else -> n.toLong()
+    }
+
     /** Does the aggregate hold for the set of tuples `(weight, id)`? */
     fun holdsFor(tuples: Set<Pair<Int, Int>>): Boolean {
         val weights = tuples.map { it.first }
         val value: Long = when (function) {
             "#count" -> tuples.size.toLong()
             "#sum" -> weights.sumOf { it.toLong() }
-            "#max" -> weights.maxOrNull()?.toLong() ?: Long.MIN_VALUE // #inf
-            else -> weights.minOrNull()?.toLong() ?: Long.MAX_VALUE // #sup
+            "#max" -> weights.maxOfOrNull(::rank) ?: Long.MIN_VALUE // #inf
+            else -> weights.minOfOrNull(::rank) ?: Long.MAX_VALUE // #sup
         }
-        val c = value.compareTo(bound.toLong())
+        val c = value.compareTo(rank(bound))
         return when (op) {
             "<" -> c < 0
             "<=" -> c <= 0
@@ -856,7 +897,8 @@ private data class AggLiteral(val function: String, val elements: List<AggElemen
     }
 
     override fun toString(): String =
-        (if (negated) "not " else "") + "$function{ " + elements.joinToString("; ") + " } $op $bound"
+        (if (negated) "not " else "") + "$function{ " +
+            elements.joinToString("; ") { e -> "${text(e.weight)},e${e.id} : " + e.condition.joinToString(", ") } + " } $op ${text(bound)}"
 }
 
 /**
@@ -934,7 +976,8 @@ private class AggProgram(val atoms: Int, val rules: List<AggRule>) {
  * are often recursive: `#count`, `#sum`, `#min`, `#max` with one to four elements whose conditions
  * are one or two literals, and often several elements with the same tuple. [convex] keeps to
  * non-negative weights and comparisons other than `!=`. With [conditionalChoices], choice rules are
- * more frequent and have one to three elements, most with a condition of one or two literals.
+ * more frequent and have one to three elements, most with a condition of one or two literals. With
+ * [mixedTerms], the aggregates are `#min` and `#max` over terms of every type ([ASCENDING]).
  */
 private fun aggregatePrograms(
     disjunction: Boolean,
@@ -942,6 +985,7 @@ private fun aggregatePrograms(
     atomCount: IntRange = 2..5,
     maxRules: Int = 7,
     conditionalChoices: Boolean = false,
+    mixedTerms: Boolean = false,
 ): Arb<AggProgram> =
     arbitrary { rs ->
         val r: Random = rs.random
@@ -949,16 +993,20 @@ private fun aggregatePrograms(
         fun atom() = r.nextInt(atoms)
         fun lit(positive: Boolean = r.nextInt(100) < 80) = BodyLit(atom(), positive)
         fun aggregate(): AggLiteral {
-            val function = listOf("#count", "#sum", "#sum", "#min", "#max").random(r)
+            val function = (if (mixedTerms) listOf("#min", "#max") else listOf("#count", "#sum", "#sum", "#min", "#max")).random(r)
+            fun term() = r.nextInt(ASCENDING.size)
             val elements = List(r.nextInt(1, 5)) {
                 val condition = listOf(lit()) + if (r.nextInt(100) < 25) listOf(lit()) else emptyList()
-                val weight = if (convex) r.nextInt(0, 4) else r.nextInt(-2, 4)
+                val weight = if (mixedTerms) term() else if (convex) r.nextInt(0, 4) else r.nextInt(-2, 4)
                 AggElement(weight, r.nextInt(0, 3), condition.distinct())
             }
             // Elements with the same id share the tuple, so they must have the same weight.
             val shared = elements.map { e -> e.copy(weight = elements.first { it.id == e.id }.weight) }
             val ops = if (convex) listOf("<", "<=", "=", ">=", ">", ">=", ">") else listOf("<", "<=", "=", "!=", ">=", ">")
-            return AggLiteral(function, shared, ops.random(r), r.nextInt(0, 5), negated = r.nextInt(100) < 15)
+            val op = ops.random(r)
+            // Often the weight of an element, where the operators differ.
+            val bound = if (!mixedTerms) r.nextInt(0, 5) else if (r.nextBoolean()) shared.random(r).weight else term()
+            return AggLiteral(function, shared, op, bound, negated = r.nextInt(100) < 15, terms = mixedTerms)
         }
         val rules = List(r.nextInt(1, maxRules + 1)) {
             val roll = r.nextInt(100)

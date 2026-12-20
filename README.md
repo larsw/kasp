@@ -556,6 +556,11 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   with it by `=`. Before 0.4.0, kasp accepted rules like
   `p(X) :- d(X-1), X = #count{ a : q(X) }.` only by taking the aggregate for an assignment of X,
   wrongly, since X occurs in its elements (#26); now `d(X-1)` binds X;
+- comparisons, `#min` and `#max` order all ground terms as ASP-Core-2 and clingo do: `#inf`, integers,
+  constants, strings, function terms and tuples (by arity, then name, then arguments), `#sup`. So
+  `#max{ 7; a; "a"; f(1) }` is `f(1)`, an empty `#max` is `#inf` and an empty `#min` is `#sup`;
+  `#sum` skips tuples whose first term is not an integer. Before 0.4.0, `#min` and `#max` skipped them
+  too and could not be compared with such terms, and strings came after function terms (#28);
 - aggregates `#count`, `#sum`, `#min`, `#max` in rule bodies, including assignments
   (`N = #count{...}`); as with gringo, a variable of the comparison that also occurs in the
   elements is global there and not assigned: another literal binds it, and each of its values has

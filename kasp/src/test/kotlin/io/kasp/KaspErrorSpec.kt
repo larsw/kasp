@@ -193,14 +193,6 @@ internal class KaspErrorSpec : FunSpec({
             .shouldBeInstanceOf<KaspError.GroundingError>().detail shouldBe "too many possible values for #sum assignment"
     }
 
-    test("#min and #max can only be compared with integers, #inf and #sup") {
-        checkAll(200, Arb.of("#min", "#max"), symbols) { fn, s ->
-            val e = either { Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < $s.") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
-            e.message shouldBe "grounding error: unsupported comparison of $fn with non-integer $s"
-            kasp { Kasp.solve("{p(1..3)}. h :- $fn{X : p(X)} < #sup.") }
-        }
-    }
-
     test("a term that does not fit the requested type is a conversion error") {
         checkAll(200, symbols) { s ->
             val answer = kasp { Kasp.solve("p($s).").single() }

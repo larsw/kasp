@@ -2318,7 +2318,11 @@ internal class Grounder private constructor(
         }
         val usable = when (agg.function) {
             AggFunction.COUNT -> out.toList()
-            else -> out.filter { it.tuple.firstOrNull() is Term.Num }
+            AggFunction.SUM -> out.filter { it.tuple.firstOrNull() is Term.Num }
+            // A weight equal to the value without elements (#sup for #min, #inf for #max) changes nothing.
+            AggFunction.MIN, AggFunction.MAX -> extremeOf(agg.function, emptyList()).let { empty ->
+                out.filter { it.tuple.isNotEmpty() && it.tuple.first() != empty }
+            }
         }
         return usable
     }
@@ -2336,22 +2340,16 @@ internal class Grounder private constructor(
         return when (fn) {
             AggFunction.COUNT -> Term.Num(distinct.size.toLong())
             AggFunction.SUM -> Term.Num(distinct.sumOf { (it.first() as Term.Num).value })
-            AggFunction.MIN -> distinct.minOfOrNull { (it.first() as Term.Num).value }?.let(Term::Num) ?: Term.Sup
-            AggFunction.MAX -> distinct.maxOfOrNull { (it.first() as Term.Num).value }?.let(Term::Num) ?: Term.Inf
+            AggFunction.MIN, AggFunction.MAX -> extremeOf(fn, distinct)
         }
     }
 
     private fun decide(fn: AggFunction, elements: List<GAggElement>, guards: List<GGuard>): AggResult {
         val effective = ArrayList<GGuard>()
         for (g in guards) {
-            val v = g.value
-            val numericValueOnly = fn == AggFunction.COUNT || fn == AggFunction.SUM
-            if (v !is Term.Num && (numericValueOnly || (v != Term.Inf && v != Term.Sup))) {
-                if (!numericValueOnly) {
-                    raise.raise(KaspError.GroundingError("unsupported comparison of ${fn.symbol} with non-integer $v"))
-                }
+            if (g.value !is Term.Num && (fn == AggFunction.COUNT || fn == AggFunction.SUM)) {
                 // The aggregate value is an integer; its order w.r.t. a non-integer is fixed.
-                if (!g.op.holds(TermOrder.compare(Term.Num(0), v))) return AggResult.False
+                if (!g.op.holds(TermOrder.compare(Term.Num(0), g.value))) return AggResult.False
                 continue
             }
             effective += g
@@ -2405,16 +2403,10 @@ internal class Grounder private constructor(
      * of the certain ones (above the greatest, for #max), or that weight (#sup or #inf if there is none).
      */
     private fun extremeValues(fn: AggFunction, certainTuples: Set<List<Term>>, uncertainTuples: Set<List<Term>>): List<Term> {
-        fun w(t: List<Term>) = (t.first() as Term.Num).value
-        return if (fn == AggFunction.MIN) {
-            val certainMin = certainTuples.minOfOrNull { w(it) }
-            val values = uncertainTuples.map { w(it) }.filter { certainMin == null || it < certainMin }.toSortedSet()
-            values.map<Long, Term>(Term::Num) + listOf(certainMin?.let(Term::Num) ?: Term.Sup)
-        } else {
-            val certainMax = certainTuples.maxOfOrNull { w(it) }
-            val values = uncertainTuples.map { w(it) }.filter { certainMax == null || it > certainMax }.toSortedSet()
-            values.map<Long, Term>(Term::Num) + listOf(certainMax?.let(Term::Num) ?: Term.Inf)
-        }
+        val certain = extremeOf(fn, certainTuples)
+        val beyond = if (fn == AggFunction.MIN) CmpOp.LT else CmpOp.GT
+        val values = uncertainTuples.map { it.first() }.filter { beyond.holds(TermOrder.compare(it, certain)) }
+        return values.toSortedSet(TermOrder).toList() + certain
     }
 
     private fun tooManyValues(fn: AggFunction): Nothing =

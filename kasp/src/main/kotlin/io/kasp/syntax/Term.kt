@@ -168,15 +168,20 @@ public val Term.isGround: Boolean
         is Term.Var, is Term.BinOp, is Term.Minus, is Term.Abs, is Term.Interval -> false
     }
 
-/** Total order on ground terms: `#inf < integers < constants/functions < strings < #sup`. */
+/**
+ * Total order on ground terms, as in ASP-Core-2 and clingo:
+ * `#inf < integers < constants < strings < function terms and tuples < #sup`. Constants compare by
+ * name and strings by content (by code points), functions by arity, then name, then arguments.
+ */
 public object TermOrder : Comparator<Term> {
     private fun rank(t: Term): Int = when (t) {
         Term.Inf -> 0
         is Term.Num -> 1
-        is Term.Sym, is Term.Fn -> 2
+        is Term.Sym -> 2
+        is Term.Fn -> if (t.args.isEmpty()) 2 else 4 // the empty tuple is a constant without a name
         is Term.Str -> 3
-        Term.Sup -> 4
-        else -> 5
+        Term.Sup -> 5
+        else -> 6
     }
 
     override fun compare(a: Term, b: Term): Int {
@@ -185,10 +190,20 @@ public object TermOrder : Comparator<Term> {
         if (ra != rb) return ra.compareTo(rb)
         return when (a) {
             is Term.Num -> a.value.compareTo((b as Term.Num).value)
-            is Term.Str -> a.value.compareTo((b as Term.Str).value)
+            is Term.Str -> compareText(a.value, (b as Term.Str).value)
             is Term.Sym, is Term.Fn -> compareFunctions(a, b)
             else -> a.toString().compareTo(b.toString())
         }
+    }
+
+    /** By code points: `String.compareTo` puts supplementary characters (surrogate pairs) before U+E000 to U+FFFF. */
+    private fun compareText(a: String, b: String): Int {
+        for (i in 0 until minOf(a.length, b.length)) {
+            val x = a[i]
+            val y = b[i]
+            if (x != y) return if (x.isSurrogate() != y.isSurrogate()) x.isSurrogate().compareTo(y.isSurrogate()) else x.compareTo(y)
+        }
+        return a.length.compareTo(b.length)
     }
 
     private fun compareFunctions(a: Term, b: Term): Int {

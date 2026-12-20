@@ -155,9 +155,9 @@ internal class AggregateGlobalsSpec : FunSpec({
         }
     }
 
-    test("#min and #max take non-integer weights such as #inf, #sup and constants into account (found reviewing #26; also on main)") {
+    test("#min and #max take non-integer weights such as #inf, #sup and constants into account (issue #28, found reviewing #26)") {
         // gringo orders all terms (#inf < integers < constants < ... < #sup) and #min/#max range over
-        // them; kasp drops non-integer weights. Reached in practice by X = #max{...} over an empty
+        // them; kasp dropped non-integer weights. Reached in practice by X = #max{...} over an empty
         // set (X = #inf) feeding another aggregate's elements. Expected: clingo 5.6.2's.
         sortedAnswers("q(#inf). p :- #min{ 7; A : q(A) } < 0.") shouldBe setOf("p q(#inf)")
         sortedAnswers("q(#inf). p(M) :- M = #min{ 7; A : q(A) }.") shouldBe setOf("p(#inf) q(#inf)")

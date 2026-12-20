@@ -247,9 +247,7 @@ cmp(3,f(1)).
 cmp(3,"s").
 cmp(3,f(g(1),2)).
 cmp2(a).
-cmp2(f(1)).
 cmp2("s").
-cmp2(f(g(1),2)).
 inf(1).
 inf(2).
 inf(3).

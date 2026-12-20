@@ -9,6 +9,7 @@ import io.kasp.ground.HeadKind
 import io.kasp.syntax.AggFunction
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Term
+import io.kasp.syntax.TermOrder
 import io.kasp.util.IntList
 
 /** A model: the true atom ids, and the cost per level (highest level first). */
@@ -335,49 +336,33 @@ internal class Engine(
         andLit(agg.guards.map { g -> guardLit(agg.function, tuples, g.op, g.value) })
     }
 
-    private fun weightOf(fn: AggFunction, tuple: List<Term>): Long =
-        if (fn == AggFunction.COUNT) 1L else (tuple.first() as Term.Num).value
-
-    /** Literal for `AGG op value`. */
+    /** Literal for `AGG op value`. A [value] for `#count` or `#sum` is an integer (the grounder decides other guards). */
     private fun guardLit(fn: AggFunction, tuples: List<Pair<List<Term>, Int>>, op: CmpOp, value: Term): Int {
-        val atLeast: (Long) -> Int = when (fn) {
-            AggFunction.COUNT, AggFunction.SUM -> { k -> geq(tuples.map { it.second to weightOf(fn, it.first) }, k) }
-            AggFunction.MIN -> { k -> andLit(tuples.filter { weightOf(fn, it.first) < k }.map { negate(it.second) }) }
-            AggFunction.MAX -> { k -> orLit(tuples.filter { weightOf(fn, it.first) >= k }.map { it.second }) }
+        // The literals of the tuples whose weight w satisfies `w o value`.
+        fun weighing(o: CmpOp) = tuples.filter { o.holds(TermOrder.compare(it.first.first(), value)) }.map { it.second }
+        val (atLeast, above) = when (fn) {
+            AggFunction.COUNT, AggFunction.SUM -> {
+                val weights = tuples.map { (t, lit) -> lit to if (fn == AggFunction.COUNT) 1L else (t.first() as Term.Num).value }
+                val k = (value as Term.Num).value
+                Pair({ geq(weights, k) }, { geq(weights, k + 1) })
+            }
+            // Without true tuples, a #min is #sup, so at least any value, and a #max is #inf, so above none.
+            AggFunction.MIN -> Pair(
+                { andLit(weighing(CmpOp.LT).map(::negate)) },
+                { if (value == Term.Sup) falseLit else andLit(weighing(CmpOp.LE).map(::negate)) },
+            )
+            AggFunction.MAX -> Pair(
+                { if (value == Term.Inf) trueLit else orLit(weighing(CmpOp.GE)) },
+                { orLit(weighing(CmpOp.GT)) },
+            )
         }
-        if (value is Term.Num) {
-            val k = value.value
-            return when (op) {
-                CmpOp.GE -> atLeast(k)
-                CmpOp.GT -> atLeast(k + 1)
-                CmpOp.LE -> negate(atLeast(k + 1))
-                CmpOp.LT -> negate(atLeast(k))
-                CmpOp.EQ -> andLit(listOf(atLeast(k), negate(atLeast(k + 1))))
-                CmpOp.NE -> orLit(listOf(negate(atLeast(k)), atLeast(k + 1)))
-            }
-        }
-        // #inf / #sup guards (only reachable for #min / #max): the empty set has value #sup (#min)
-        // or #inf (#max); every non-empty set has an integer value.
-        val empty = andLit(tuples.map { negate(it.second) })
-        val isSup = value == Term.Sup
-        val emptyValueIsSup = fn == AggFunction.MIN
-        return when {
-            // Comparing with the value the empty set takes.
-            isSup == emptyValueIsSup -> when (op) {
-                CmpOp.EQ -> empty
-                CmpOp.NE -> negate(empty)
-                CmpOp.GE -> if (isSup) empty else trueLit
-                CmpOp.LE -> if (isSup) trueLit else empty
-                CmpOp.GT -> if (isSup) falseLit else negate(empty)
-                CmpOp.LT -> if (isSup) negate(empty) else falseLit
-            }
-            // Comparing with the opposite extreme, which no value equals.
-            else -> when (op) {
-                CmpOp.EQ -> falseLit
-                CmpOp.NE -> trueLit
-                CmpOp.GE, CmpOp.GT -> if (isSup) falseLit else trueLit
-                CmpOp.LE, CmpOp.LT -> if (isSup) trueLit else falseLit
-            }
+        return when (op) {
+            CmpOp.GE -> atLeast()
+            CmpOp.GT -> above()
+            CmpOp.LE -> negate(above())
+            CmpOp.LT -> negate(atLeast())
+            CmpOp.EQ -> andLit(listOf(atLeast(), negate(above())))
+            CmpOp.NE -> orLit(listOf(negate(atLeast()), above()))
         }
     }
 

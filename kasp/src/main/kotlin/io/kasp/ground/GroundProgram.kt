@@ -4,6 +4,7 @@ import io.kasp.syntax.AggFunction
 import io.kasp.syntax.Atom
 import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Term
+import io.kasp.syntax.TermOrder
 
 /** Kind of a ground rule head. */
 internal enum class HeadKind { DISJUNCTIVE, CHOICE, CONSTRAINT }
@@ -58,6 +59,14 @@ internal data class GAggLit(val aggregate: GAggregate, val negated: Boolean)
 internal data class GAggregate(val function: AggFunction, val elements: List<GAggElement>, val guards: List<GGuard>)
 
 internal data class GGuard(val op: CmpOp, val value: Term)
+
+/** The value of a `#min` (or `#max`) whose true elements have the weights of [tuples]: `#sup` (`#inf`) if there are none. */
+internal fun extremeOf(fn: AggFunction, tuples: Collection<List<Term>>): Term =
+    if (fn == AggFunction.MIN) {
+        tuples.minOfWithOrNull(TermOrder) { it.first() } ?: Term.Sup
+    } else {
+        tuples.maxOfWithOrNull(TermOrder) { it.first() } ?: Term.Inf
+    }
 
 internal data class GAggElement(val tuple: List<Term>, val pos: List<Int>, val neg: List<Int>) {
     val isUnconditional: Boolean get() = pos.isEmpty() && neg.isEmpty()
