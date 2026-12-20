@@ -637,12 +637,28 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   body, unless gringo or clasp drop it (its body is false, or contradictory as in `a, not a`, or
   it is a tautology with a head atom in its positive body, or it is a disjunction with a true
   atom). So in `#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).`, `q(1)` is an ordinary
-  atom and `q(2)` is true. Whether a body is false is decided with the well-founded model of the
-  ground program (external atoms unknown); gringo decides it from what it knows while grounding,
-  so in rare programs (a negative literal in a recursive component, or a disjunction gringo writes
-  before it derives one of its atoms) clingo keeps or drops a different rule. When several
-  declarations select an atom, the first one (in program order) gives its value, and any
-  `release` makes it false; clingo resolves conflicting values in its grounding order;
+  atom and `q(2)` is true. A body is false if one of its literals is, each judged on its own with
+  the well-founded model of the ground program (external atoms unknown). An aggregate is false if
+  no value between the least and the greatest one it can take satisfies its guards; the two guards
+  of `s = #agg{...} op t` count as two aggregates, as gringo writes them. So `a :- #count{1:b} > 5.`
+  does not define `a`, but `a :- #max{1:b; 3:b} = 2.` and `a :- 1 = #count{1:b; 2:b} > 1.` do,
+  although their bodies cannot hold either. It makes no difference which instances kasp leaves out
+  of the ground program (if a rule with an aggregate may matter, the rules that the external atoms
+  depend on are grounded once more to find this out). Known differences from clingo:
+  - gringo judges a body with what it knows while grounding, which is less than the well-founded
+    model if the body has a negative literal or an aggregate that is recursive, or if a disjunction
+    is written before one of its atoms is derived; then clingo may keep a rule that kasp drops;
+  - gringo writes some aggregates as literals, and clasp then drops a body with `b, not b`: with
+    `a :- 0 = #count{1:b} > 0.`, clingo does not define `a`, but it does with `1:not b` or
+    `1:b; 2:b` as the elements. kasp treats them alike;
+  - gringo counts a tuple of several elements several times in the greatest value (`#count{1:b; 1:c}`
+    can be 2 for it, but not for kasp);
+  - gringo does not stop where a recursive aggregate assigns ever larger values, as in
+    `p(X) :- X = #count{ Y : p(Y) } < 2.`; kasp does, and looks for instances that define external
+    atoms only up to a limit (more than 20,000).
+
+  When several declarations select an atom, the first one (in program order) gives its value, and
+  any `release` makes it false; clingo resolves conflicting values in its grounding order;
 - `#const` (one value: a pool such as `#const n = (1;2).` is an error, as in clingo), `#show p/n.`,
   `#show.`, comments `%` and `%* ... *%`.
 
