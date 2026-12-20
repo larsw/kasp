@@ -137,10 +137,9 @@ internal class KaspErrorSpec : FunSpec({
         }
     }
 
-    test("intervals in a rule body are a grounding error") {
+    test("an interval in a rule body holds for some of its values") {
         checkAll(200, Arb.int(-5..5), Arb.int(-5..5)) { a, b ->
-            val e = either { Kasp.solve("p(1). h :- p($a..$b).") }.shouldBeLeft().shouldBeInstanceOf<KaspError.GroundingError>()
-            e.message shouldStartWith "grounding error: intervals are only allowed in heads and assignments"
+            answers("p(1). h :- p($a..$b).") shouldBe setOf(if (1 in a..b) "h p(1)" else "p(1)")
         }
     }
 

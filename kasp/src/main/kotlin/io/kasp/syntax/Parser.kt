@@ -277,7 +277,7 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
 
     private fun choice(): Head {
         val lower = if (!at(Tok.LBRACE)) {
-            val t = additive()
+            val t = term()
             Guard(cmpOp() ?: CmpOp.LE, t)
         } else {
             null
@@ -297,9 +297,9 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
 
     private fun upperGuard(): Guard? {
         val op = cmpOp()
-        if (op != null) return Guard(op, additive())
+        if (op != null) return Guard(op, term())
         // `|` after a choice or aggregate can only open an absolute value: `{ a } |X|`.
-        return if (at(Tok.NUMBER) || at(Tok.VARIABLE) || at(Tok.BAR)) Guard(CmpOp.LE, additive()) else null
+        return if (at(Tok.NUMBER) || at(Tok.VARIABLE) || at(Tok.BAR)) Guard(CmpOp.LE, term()) else null
     }
 
     private fun cmpOp(): CmpOp? {
@@ -391,7 +391,7 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
 
     private fun aggregate(): Aggregate {
         val lower = if (!isAggregateDirective(peek)) {
-            val t = additive()
+            val t = term()
             Guard(cmpOp() ?: CmpOp.LE, t)
         } else {
             null

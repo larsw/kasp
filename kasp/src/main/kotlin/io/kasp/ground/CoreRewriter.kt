@@ -25,6 +25,7 @@ internal const val AUX_PREFIX: String = "__"
 
 /**
  * Normalises a parsed program into the fragment the grounder handles directly:
+ *  - intervals become variables bound by an equality beside them (see [Intervals]);
  *  - choice rules with cardinality bounds become unbounded choices plus `#count` constraints;
  *  - anonymous variables under default negation are projected into auxiliary predicates,
  *    so `not p(X,_)` means "there is no `p(X,Y)`";
@@ -36,7 +37,7 @@ internal object CoreRewriter {
         val out = ArrayList<Statement>()
         val projections = Projections()
         for (st in program.statements) {
-            for (s in expandChoiceBounds(st)) out += projections.rewrite(s)
+            for (s in expandChoiceBounds(Intervals.rewrite(st))) out += projections.rewrite(s)
         }
         out += projections.rules
         out += strongNegationConstraints(out)

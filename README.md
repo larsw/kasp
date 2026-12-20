@@ -540,7 +540,7 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
 - disjunctive rules (`a | b`, `a ; b`, `a v b`), constraints, classical negation (`-p`),
   default negation, choice rules with bounds and conditions (`1 { p(X) : q(X) } 2`);
 - arithmetic (`+ - * / \ **`, unary minus, absolute value `|X|`), comparisons, intervals
-  (`p(1..n)`), function terms, strings, `#inf`/`#sup`. An absolute value may also be a choice
+  (`1..n`, see below), function terms, strings, `#inf`/`#sup`. An absolute value may also be a choice
   bound (`|N| { a ; b } |N+1|`): a `|` where a term starts (at the start of a head, after an
   operator, `(`, `,` or an opening `|`) opens an absolute value, and the bar of a disjunctive head
   is one that follows a complete atom (`a | b`);
@@ -592,6 +592,17 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   combination of the alternatives of its head atoms and body literals (so a pool in a fact gives
   several facts, and a pool in a body literal, negated or not, a disjunction of bodies), and an
   element of a choice or aggregate stands for one element per combination;
+- intervals (`p(1..n)`) in every position, with gringo's reading: an interval stands for its values
+  as a pool does for its alternatives, and an empty one for none. A choice or aggregate element with
+  an interval (in its atom, terms or condition) stands for one element per value: `{p : q(1..2)}` is
+  `{p : q(1); p : q(2)}`. Anywhere else (heads, body literals, the bounds of choices and aggregates,
+  weights) the rule stands for one rule per value: `a :- q(1..2).` and `a :- not q(1..2).` hold if one
+  of the literals does, `a :- 1 != 1..2.` holds, `p(1..2) | q.` is the two rules `p(1) | q.` and
+  `p(2) | q.`, and `{a; b} = 1..2.` is unsatisfiable. The bounds of an interval may have variables,
+  which another literal binds (`p(X) :- q(X), r(1..X).`). Before 0.4.0, intervals in body
+  literals were an error, and others were misread without a message (#30): those in the conditions
+  and terms of elements, in weights and in comparisons other than `=` had no value, `1 {p(1..2)} 1.`
+  was unsatisfiable, and `p(1..2) | q.` was the one rule `p(1) | p(2) | q.`;
 - `#include "file".`, resolved relative to the including file (or the working directory for
   standard input); each file is read once, so a file included again, or a cycle of includes, is
   skipped as with clingo. Files are read as UTF-8, malformed bytes becoming replacement

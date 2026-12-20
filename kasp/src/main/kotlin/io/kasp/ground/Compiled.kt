@@ -173,6 +173,16 @@ internal fun Term.compile(slot: (String) -> Int): Ev =
  */
 internal abstract class Ex {
     abstract fun expand(b: Bindings): List<Term>
+
+    /** Whether [value] is one of the values. */
+    open fun contains(value: Term, b: Bindings): Boolean = value in expand(b)
+
+    /** Whether this term and [other] have a value in common. */
+    fun meets(other: Ex, b: Bindings): Boolean = when {
+        this is SingleEx -> expand(b).any { other.contains(it, b) }
+        other is SingleEx -> other.meets(this, b)
+        else -> other.expand(b).toSet().let { values -> expand(b).any { it in values } }
+    }
 }
 
 private class SingleEx(private val ev: Ev) : Ex() {
@@ -184,6 +194,22 @@ private class IntervalEx(private val from: Ev, private val to: Ev) : Ex() {
         val lo = from.eval(b) as? Term.Num
         val hi = to.eval(b) as? Term.Num
         return if (lo == null || hi == null) emptyList() else (lo.value..hi.value).map(Term::Num)
+    }
+
+    override fun contains(value: Term, b: Bindings): Boolean {
+        val lo = from.eval(b) as? Term.Num
+        val hi = to.eval(b) as? Term.Num
+        return value is Term.Num && lo != null && hi != null && value.value in lo.value..hi.value
+    }
+}
+
+/** An interval whose bounds have intervals: `1..(2..3)` has the values of `1..2` and `1..3`. */
+private class NestedIntervalEx(private val from: Ex, private val to: Ex) : Ex() {
+    override fun expand(b: Bindings): List<Term> {
+        val his = to.expand(b)
+        return from.expand(b).flatMap { lo ->
+            his.flatMap { hi -> if (lo is Term.Num && hi is Term.Num) (lo.value..hi.value).map(Term::Num) else emptyList() }
+        }.distinct()
     }
 }
 
@@ -215,7 +241,9 @@ internal fun Term.compileExpansion(slot: (String) -> Int): Ex =
         SingleEx(compile(slot))
     } else {
         when (this) {
-            is Term.Interval -> IntervalEx(from.compile(slot), to.compile(slot))
+            is Term.Interval ->
+                if (from.hasInterval() || to.hasInterval()) NestedIntervalEx(from.compileExpansion(slot), to.compileExpansion(slot))
+                else IntervalEx(from.compile(slot), to.compile(slot))
             is Term.Fn -> FnEx(name, args.map { it.compileExpansion(slot) })
             is Term.BinOp -> ArithEx(op, left.compileExpansion(slot), right.compileExpansion(slot))
             is Term.Minus -> MinusEx(arg.compileExpansion(slot))

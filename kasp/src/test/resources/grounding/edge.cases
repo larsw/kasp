@@ -110,3 +110,10 @@ any(Y) :- big(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,
 {r : q}. q :- r. q :- t. t.
 d(1..3). s(1). { a(X) : s(X); b(X,Y) : d(Y), Y < X, s(Y), not c(Y); e(X) } :- d(X). s(X+1) :- a(X), d(X+1). c(3) :- b(3,2).
 1 { f(Z) : g(Z) } 2. g(1). g(Z+1) :- f(Z), d(Z+1).
+
+### edge-intervals-everywhere
+% Issue #30: an interval is a variable bound to each of its values, in the element or the rule it is in.
+d(1..3). {q(1..3)}. {p(X) : q(1..X), not q(X..3); r(1..2,X)} :- d(X), X < 2..3.
+a(X) :- d(X), not r(1..2,_), #count{ 1..2,Y : q(Y), Y >= 2..X } = 1..2.
+1..2 { s(1..2) : q(1..2) } 2. b(1..2) | c :- q(2..4).
+:~ q(1..2), not q(3). [1..2@1,1..2]

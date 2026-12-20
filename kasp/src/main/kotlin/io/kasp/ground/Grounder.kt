@@ -779,7 +779,7 @@ internal class Grounder private constructor(
      */
     context(_: Raise<KaspError>)
     private fun compileStatement(statement: Statement): RuleInfo {
-        val text = statement.toString()
+        val text = Intervals.written(statement).toString()
         fun compiled(st: Statement): Either<KaspError, RuleInfo> = either { RuleInfo(st, text).also { compile(it) } }
         tailrec fun solving(st: Statement, result: Either<KaspError, RuleInfo>): Either<KaspError, RuleInfo> {
             val unsafe = result.leftOrNull() as? KaspError.UnsafeRule ?: return result
@@ -847,10 +847,7 @@ internal class Grounder private constructor(
     private fun compile(info: RuleInfo) {
         // The condition of an element of a choice rule was not checked there: neither is it here.
         info.body.take(info.conditionStart.getOrElse { info.body.size }).filterIsInstance<AtomLiteral>().forEach { l ->
-            ensure(!l.atom.isNamed && !l.atom.isNavigation) { KaspError.UnknownSchema(l.atom.toString()) }
-            ensure(l.atom.args.none { it.hasInterval() }) {
-                KaspError.GroundingError("intervals are only allowed in heads and assignments: ${info.text}")
-            }
+            ensure(!l.atom.isNamed && !l.atom.isNavigation) { KaspError.UnknownSchema(Intervals.written(l.atom, info.statement).toString()) }
         }
         val main = planSafely(info, info.body, emptySet())
         info.plans[-1] = main.steps
@@ -899,9 +896,11 @@ internal class Grounder private constructor(
         }
     }
 
-    /** The rule is unsafe: [variables] are not bound. */
-    private fun unsafe(info: RuleInfo, variables: Set<String>) =
-        KaspError.UnsafeRule(info.text, variables, explained = LinearSolving.bindingUnclear(info.statement, variables))
+    /** The rule is unsafe: [unbound] are not bound. (A variable of [Intervals] is only unbound if one in its interval is.) */
+    private fun unsafe(info: RuleInfo, unbound: Set<String>): KaspError.UnsafeRule {
+        val variables = unbound.filterNot(Intervals::isFresh).toSet()
+        return KaspError.UnsafeRule(info.text, variables, explained = LinearSolving.bindingUnclear(info.statement, variables))
+    }
 
     /** Plans [literals] given the variables in [bound]; a variable left unbound makes the rule unsafe. */
     context(_: Raise<KaspError>)
@@ -940,14 +939,15 @@ internal class Grounder private constructor(
      * variable that occurs in the elements too is not: it is global there, so each of its values
      * has elements of its own, and the aggregate can only be evaluated (as a comparison) once
      * another literal binds it, as in gringo. (Assigning it grounded the elements with the variable
-     * free, so every value of it got the elements of all the values: issue #26.)
+     * free, so every value of it got the elements of all the values: issue #26.) Nor is a variable of
+     * [Intervals], which its interval binds: `#count{...} = 1..X` tests the values of the interval.
      */
     private fun assignedVariable(l: AggregateLiteral, bound: Set<String>): String? {
         if (l.negated) return null
         val inElements = l.aggregate.elementVariables()
         for (g in listOfNotNull(l.aggregate.lower, l.aggregate.upper)) {
             val t = g.term
-            if (g.op == CmpOp.EQ && t is Term.Var && t.name !in bound && t.name !in inElements) return t.name
+            if (g.op == CmpOp.EQ && t is Term.Var && t.name !in bound && t.name !in inElements && !Intervals.isFresh(t.name)) return t.name
         }
         return null
     }
@@ -1107,6 +1107,7 @@ internal class Grounder private constructor(
         }
     }
 
+    /** A comparison; [leftValues] and [rightValues] are given for `l = r` with intervals: some value of l is one of r. */
     private class FilterOp(val op: CmpOp, val left: Ev, val right: Ev, val leftValues: Ex?, val rightValues: Ex?) : Op {
         // The outcome of the comparison for each order of the operands.
         private val ifLess = op.holds(-1)
@@ -1114,7 +1115,7 @@ internal class Grounder private constructor(
         private val ifGreater = op.holds(1)
 
         fun holds(b: Bindings): Boolean {
-            if (leftValues != null && rightValues != null) return holdsForSome(leftValues, rightValues, b)
+            if (leftValues != null && rightValues != null) return leftValues.meets(rightValues, b)
             val x = left.num(b)
             if (x != NO_NUM) {
                 val y = right.num(b)
@@ -1128,12 +1129,6 @@ internal class Grounder private constructor(
             val r = right.eval(b) ?: return false
             val c = TermOrder.compare(l, r)
             return if (c < 0) ifLess else if (c == 0) ifEqual else ifGreater
-        }
-
-        /** `l = r` with intervals: some value of the left side is a value of the right side. */
-        private fun holdsForSome(l: Ex, r: Ex, b: Bindings): Boolean {
-            val rs = r.expand(b).toSet()
-            return l.expand(b).any { it in rs }
         }
     }
 
