@@ -686,7 +686,10 @@ internal class Grounder private constructor(
             if (head is Choice) head.elements.forEach { lits(it.condition) }
         }
 
-        /** Global variables of each aggregate literal (by body index). */
+        /**
+         * Global variables of each aggregate literal (by body index). Those local to the elements of a
+         * choice head do not occur in the aggregates (see [LocalVariables]).
+         */
         val aggregateGlobals: Map<Int, Set<String>> = buildMap {
             val outside = HashSet<String>()
             head?.let { h ->
@@ -775,7 +778,8 @@ internal class Grounder private constructor(
      * Compiles a statement. If it is unsafe, but only because a variable occurs in a sum or
      * difference that gringo would solve for it (`d(X-1)`, `Y = X+1`), the statement solved for it
      * (see [LinearSolving]) is compiled instead; if that is unsafe too, the error is that of the
-     * statement as written.
+     * statement as written. Before that, the local variables of the statement are renamed apart (see
+     * [LocalVariables]); messages have the names as written.
      */
     context(_: Raise<KaspError>)
     private fun compileStatement(statement: Statement): RuleInfo {
@@ -786,8 +790,9 @@ internal class Grounder private constructor(
             val solved = LinearSolving.solve(st, unsafe.variables).getOrNull() ?: return result
             return solving(solved, compiled(solved))
         }
-        val written = compiled(statement)
-        return solving(statement, written).getOrElse { written.bind() }
+        val scoped = LocalVariables.renameApart(statement)
+        val written = compiled(scoped.statement)
+        return solving(scoped.statement, written).getOrElse { written.mapLeft { it.named(scoped) }.bind() }
     }
 
     /**
@@ -895,6 +900,10 @@ internal class Grounder private constructor(
             }
         }
     }
+
+    /** The error with the names that its variables have in the rule as written. */
+    private fun KaspError.named(scoped: LocalVariables.Scoped): KaspError =
+        if (this is KaspError.UnsafeRule) renamed(scoped.originalNames(variables)) else this
 
     /** The rule is unsafe: [unbound] are not bound. (A variable of [Intervals] is only unbound if one in its interval is.) */
     private fun unsafe(info: RuleInfo, unbound: Set<String>): KaspError.UnsafeRule {

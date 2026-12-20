@@ -86,9 +86,9 @@ internal class LinearSolvingSpec : FunSpec({
     test("the message says what binds a variable only if the unsafe variable is in arithmetic or an aggregate's elements") {
         fun message(text: String) = either { Kasp.solve(text).toList() }.leftOrNull().shouldBeInstanceOf<KaspError.UnsafeRule>().message
         message("p(X) :- #count{ X : q(X) } = X. q(1).") shouldContain "if X does not occur in its elements"
-        // Scoping: the variable of a choice element bound only by its condition, of an aggregate's
-        // elements, or only in a negative literal (gringo accepts the first, not the others).
-        for (text in listOf("{ p(A,W) : n(A) } :- W = #max{ A : n(A) }, q. n(1). q.", "p(X) :- not q(X). q(1).", "p(Y) :- #count{ X : q(X) } > 0. q(1).")) {
+        // Scoping: the variable of a choice element that an aggregate's elements bind (another one, issue
+        // #31), of an aggregate's elements, or only in a negative literal.
+        for (text in listOf("{ p(A,W) : not n(A) } :- W = #max{ A : n(A) }, q. n(1). q.", "p(X) :- not q(X). q(1).", "p(Y) :- #count{ X : q(X) } > 0. q(1).")) {
             withClue(text) { message(text) shouldNotContain "is bound by" }
         }
         message("p(X) :- not q(X). q(1).") shouldBe "unsafe variable(s) X in rule: p(X) :- not q(X)."

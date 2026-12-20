@@ -30,6 +30,8 @@ public sealed interface KaspError {
             this.explained = explained
         }
 
+        internal fun renamed(variables: Set<String>): UnsafeRule = UnsafeRule(rule, variables, explained)
+
         override val message: String
             get() = "unsafe variable(s) ${variables.sorted().joinToString()} in rule: $rule" + if (explained) " ($BINDING)" else ""
 

@@ -583,6 +583,14 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   recursive at all, and an aggregate that is not recursive may have any comparison and weights.
   Recursion through a positive aggregate with another `!=` (a value strictly inside the range that
   some subset of the elements reaches) or with a negative `#sum` weight is an error;
+- variables that occur in a body literal, the head atoms of a rule or disjunction, the weight, level or
+  terms of a weak constraint, or a bound of a choice or aggregate are global to the rule; a variable that occurs only in elements of choices and
+  aggregates is local to each element, with its condition. So `Y` is two variables in
+  `{ p(Y) : q(Y) } :- #count{ Y : r(Y) } >= 1.`, which means `{ p(Y) : q(Y) } :- #count{ Z : r(Z) } >= 1.`
+  clingo does the same, except when the choice has one element (after pools are expanded) and no bounds: clingo 5.6.2 and 5.8.3
+  then move the element's condition to the body first, which makes its variables global. They read
+  this rule as `{ p(Y) } :- q(Y), #count{ Y : r(Y) } >= 1.`, but `0 { p(Y) : q(Y) } :- ...` as kasp
+  does (and accept `{ p(Y) : q(Y) } :- not r(Y).`, which is unsafe in kasp, and in clingo with the `0`);
 - choice bounds count every element whose condition holds, as in ASP-Core-2. clingo 5.6.2 can
   leave an element out of the count when its condition depends on a head atom of the same rule:
   `2 { s(2) : p(1); p(1) }.` has the answer set `{p(1), s(2)}` in kasp and none in clingo;
