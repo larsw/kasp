@@ -278,12 +278,12 @@ internal class Grounder private constructor(
     private var dependencies: HashMap<Int, IntList>? = null
 
     /**
-     * The strongly connected component of each atom in the [dependencies] of the components probed
-     * so far: an aggregate is recursive in a ground rule iff one of the positive atoms of its
-     * elements is in the component of a head atom. Kept for the whole program, since a rule whose
-     * head has atoms of several components is grounded with each of them.
+     * The strongly connected component of each atom in the [dependencies] of the component being
+     * grounded, while its probed rules are emitted: an aggregate is recursive in a ground rule iff
+     * one of the positive atoms of its elements is in the component of a head atom. Only the graph
+     * of its own component has all the dependencies of an atom, so this is never used for another.
      */
-    private val groundComponents = HashMap<Int, Int>()
+    private var groundComponents: Map<Int, Int> = emptyMap()
 
     /** The head atoms of the instance being emitted, while [groundComponents] is in use. */
     private var instanceHeads: List<Int> = emptyList()
@@ -296,8 +296,7 @@ internal class Grounder private constructor(
     )
 
     /**
-     * Adds a ground rule (in a part, charging it), and logs it while a component's rules are logged:
-     * also if it was added before, by a rule whose head has atoms of an earlier component.
+     * Adds a ground rule (in a part, charging it), and logs it while a component's rules are logged.
      */
     private fun addRule(r: GRule) {
         componentRules?.add(r)
@@ -453,9 +452,10 @@ internal class Grounder private constructor(
         } finally {
             probing = false
         }
-        groundComponents += stronglyConnected(edges)
+        groundComponents = stronglyConnected(edges)
         dependencies = null
         emitAll(probed)
+        groundComponents = emptyMap()
         assertNothingNew(component, previous)
     }
 
@@ -829,16 +829,26 @@ internal class Grounder private constructor(
     private fun ChoiceElement.isSplit(): Boolean = condition.any { it is AtomLiteral && !it.negated }
 
     /**
-     * The part of the rule [info] that is grounded with [component], if any: the whole rule if it has a
-     * head atom there, but of a choice rule with [RuleInfo.elements] only the elements whose atoms are
-     * there. The conditions of the others may belong to later components. And an aggregate that is
+     * The part of the rule [info] that is grounded with [component], if any.
+     *
+     * A rule whose head has atoms of several components (`a | q :- B.`) is grounded whole, once, with
+     * the first of them. All its head atoms depend on all of `B`, so `B` has no atoms of later
+     * components: its instances are all found there, and only there are the aggregates that are
+     * recursive in the rule known. Grounding it again with the component of `q` would add the rule
+     * once more, without the encoding of these aggregates, and `a` could support itself through them
+     * (issue #32).
+     *
+     * Of a choice rule with [RuleInfo.elements], only the elements whose atoms are in [component] are
+     * grounded with it. The conditions of the others may belong to later components. And an aggregate that is
      * recursive here is not in a later component, so an element of this component must not be grounded
      * with that one again: its aggregate would not be encoded there (see [markRecursiveAggregates]), and
      * the atom could support itself through it.
      */
     private fun definingPart(info: RuleInfo, component: Set<Signature>): RuleInfo? {
         if (info.headSignatures.none { it in component }) return null
-        if (info.elements.isEmpty() || component.containsAll(info.headSignatures)) return info
+        // Once a component with a head atom is complete, that atom is not pending any more.
+        if (info.elements.isEmpty()) return info.takeIf { pending.containsAll(info.headSignatures) }
+        if (component.containsAll(info.headSignatures)) return info
         val rule = info.statement as Rule
         val own = (rule.head as Choice).elements.filter { it.atom.signature in component }
         return RuleInfo(Rule(Choice(own), rule.body), info.text).also { part ->

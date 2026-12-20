@@ -160,6 +160,14 @@ internal class ParallelGroundingSpec : FunSpec({
         for (program in programs) check(program).second shouldBeGreaterThan 0
     }
 
+    test("rules whose heads have atoms of several components, with recursive aggregates (issue #32)") {
+        val programs = listOf(
+            "d(1..30). a(X) | q(X) :- d(X), #count{Y : b(Y), Y >= X} >= 1. b(X) :- a(X). s(X) :- b(X), #count{Y : s(Y)} >= 1. q(X) :- s(X). {b(7)}.",
+            "d(1..30). {a(X); q(X,Y)} :- d(X), d(Y), Y < X, #sum{Z : b(Z), Z <= Y} > 1. b(X) :- a(X). s(X) :- b(X), #max{Y : s(Y)} >= X. q(X,X) :- s(X). {b(3)}.",
+        )
+        for (program in programs) check(program).second shouldBeGreaterThan 0
+    }
+
     test("aggregates compared with a variable that also occurs in their elements, recursive or not (issue #26)") {
         val programs = listOf(
             "d(1..40). {q(X)} :- d(X), X \\ 3 != 0. p(X) :- d(X), X = #count{ a : q(X); Y : q(Y), Y < X, Y > X - 5 }.",

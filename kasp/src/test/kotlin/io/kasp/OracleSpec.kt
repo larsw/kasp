@@ -218,6 +218,44 @@ internal class OracleSpec : FunSpec({
         for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
     }
 
+    test("a rule whose head has atoms of several components keeps the encoding of its recursive aggregate (issue #32)") {
+        // The rules of a (or r) and q were grounded again with the component of q, whose graph has b only
+        // as a leaf, so that the aggregate was taken as not recursive and a supported itself through it.
+        // Expected answer sets: clingo 5.6.2's.
+        val programs = mapOf(
+            // As reported.
+            "a | q :- #count{ 1 : b } = 1. b :- a. s :- b, #count{ 1 : s } >= 1. q :- s." to setOf(""),
+            "{ r(Y) : d(Y); r(1) } :- #min{ Z : d(Z), r(Z) } <= 2. d(1..3). r(Y) | q(Y) :- Y = #count{ Z : r(Z), Z > 1 }. " +
+                "{ s(V) : r(V); q(Z) } :- Z = #sum{ X+1 : s(X) }, Z < 3." to setOf("d(1) d(2) d(3) q(0)", "d(1) d(2) d(3) r(0)"),
+            // A choice without conditions is grounded whole too.
+            "{ a; q } :- #count{ 1 : b } = 1. b :- a. s :- b, #count{ 1 : s } >= 1. q :- s." to setOf(""),
+            // The loop has external support through c.
+            "a | q :- #count{ 1 : b } = 1. b :- a. b :- c. { c }. s :- b, #count{ 1 : s } >= 1. q :- s." to setOf("", "a b c", "b c q"),
+            // Head atoms of three components, and two of one (not head-cycle-free).
+            "a | q | t :- #max{ 2 : b; 1 : c } >= 1. b :- a. c :- b. s :- c, #sum{ 1 : s } > 0. q :- s. r :- q, #count{ 1 : r } >= 1. t :- r." to
+                setOf(""),
+            "a | c | q :- #min{ 1 : b } <= 1. b :- a, c. a :- c. c :- a. s :- b, #count{ 1 : s } >= 1. q :- s. { b }." to
+                setOf("", "a b c", "b q"),
+            // Recursive in some instances only.
+            "d(1..2). a(X) | q(X) :- d(X), #count{ Y : b(Y), Y >= X } >= 1. b(X) :- a(X). s(X) :- b(X), #count{ Y : s(Y) } >= 1. " +
+                "q(X) :- s(X). { b(2) }." to setOf(
+                "d(1) d(2)", "a(1) a(2) b(1) b(2) d(1) d(2)", "a(1) b(1) b(2) d(1) d(2) q(2)",
+                "a(2) b(2) d(1) d(2) q(1)", "b(2) d(1) d(2) q(1) q(2)",
+            ),
+        )
+        for ((text, expected) in programs) withClue(text) { answers(text) shouldBe expected }
+        // The rule is in the ground program once, encoded.
+        kasp { Kasp.ground(programs.keys.first()) }.lines().count { it.startsWith("a | q") } shouldBe 1
+    }
+
+    test("random programs with recursive aggregates in several components, shared by their rules, agree with the oracle (issue #32)") {
+        for ((seed, tuning) in listOf(68L to SatTuning.DEFAULT, 69L to NO_GLUE)) {
+            checkAll(fuzz(1000, seed), layeredPrograms()) { p ->
+                withClue(p.text) { tunedAnswers(p.text, tuning) shouldBe p.oracle() }
+            }
+        }
+    }
+
     test("the elements of a negated aggregate are not positive dependencies, so they make no aggregate recursive") {
         // With `b` depending positively on `a`, the #sum with a negative weight would be recursive (an error).
         answers("b :- not #count{e:a} > 0. a :- #sum{1,x:b; -1,y:c} >= 0. {c}.") shouldBe setOf("a")
@@ -947,3 +985,39 @@ private fun aggregatePrograms(
         }
         AggProgram(atoms, rules)
     }
+
+/**
+ * Programs whose atoms are in two or three layers: a rule's body has atoms of the layer of one of its
+ * head atoms, or of lower ones, and its other head atoms are often in higher layers, so that the head
+ * has atoms of several components of the dependency graph. Most rules are positive, with an
+ * aggregate that needs some of its elements, so that there are many loops through aggregates.
+ */
+private fun layeredPrograms(): Arb<AggProgram> = arbitrary { rs ->
+    val r: Random = rs.random
+    val layers = List(r.nextInt(2, 4)) { r.nextInt(1, 3) }.flatMapIndexed { layer, size -> List(size) { layer } }
+    val atoms = layers.indices
+    fun atom(layer: Int) = atoms.filter { if (r.nextInt(100) < 80) layers[it] == layer else layers[it] <= layer }.random(r)
+    fun lit(layer: Int) = BodyLit(atom(layer), r.nextInt(100) < 93)
+    fun aggregate(layer: Int): AggLiteral {
+        val function = listOf("#count", "#count", "#sum", "#min", "#max").random(r)
+        val weights = List(3) { r.nextInt(1, 4) }
+        val elements = List(r.nextInt(1, 4)) {
+            val id = r.nextInt(0, 3)
+            AggElement(weights[id], id, List(if (r.nextInt(100) < 25) 2 else 1) { lit(layer) }.distinct())
+        }
+        val op = if (function == "#min") listOf("<", "<=", "=").random(r) else listOf(">", ">=", "=").random(r)
+        return AggLiteral(function, elements, op, r.nextInt(1, 4), negated = false)
+    }
+    val rules = atoms.flatMap { a ->
+        val layer = layers[a]
+        List(r.nextInt(1, 3)) {
+            val higher = atoms.filter { layers[it] > layer }
+            val others = if (r.nextInt(100) < 60) higher.shuffled(r).take(r.nextInt(1, 3)) else emptyList()
+            val aggregate = if (r.nextInt(100) < 70) aggregate(layer) else null
+            val body = if (aggregate == null || r.nextInt(100) < 25) listOf(lit(layer)) else emptyList()
+            AggRule(if (r.nextInt(100) < 25) Kind.CHOICE else Kind.RULE, (others + a).shuffled(r), body, aggregate)
+        }
+    }
+    val start = if (r.nextInt(100) < 60) listOf(AggRule(Kind.CHOICE, listOf(atoms.random(r)), emptyList(), null)) else emptyList()
+    AggProgram(layers.size, (rules + start).shuffled(r))
+}
