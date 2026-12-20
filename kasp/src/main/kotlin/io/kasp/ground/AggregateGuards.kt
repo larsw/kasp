@@ -18,7 +18,8 @@ import io.kasp.syntax.WeakConstraint
  *    comparison needs no second aggregate in the ground program.)
  *  - `s = #agg{...} = t` becomes `s = #agg{...}, #agg{...} = t`: either guard may be the one that
  *    assigns a variable, and neither binds one that occurs in the elements, as `s = t` would
- *    (`1 = #count{a : q(X)} = X` is unsafe).
+ *    (`1 = #count{a : q(X)} = X` is unsafe). `s <= t, s >= t` then drop the
+ *    instances whose two values differ, which the two aggregates alone would keep.
  *
  * A negated aggregate assigns nothing and is left as it is: its guards are one condition.
  */
@@ -37,7 +38,11 @@ internal object AggregateGuards {
         val withLower = l.copy(aggregate = l.aggregate.copy(upper = null))
         val withUpper = l.copy(aggregate = l.aggregate.copy(lower = null))
         return when {
-            lower.op == CmpOp.EQ && upper.op == CmpOp.EQ -> listOf(withLower, withUpper)
+            lower.op == CmpOp.EQ && upper.op == CmpOp.EQ -> listOf(
+                withLower, withUpper,
+                // Tests s = t without binding a variable.
+                Comparison(lower.term, CmpOp.LE, upper.term), Comparison(lower.term, CmpOp.GE, upper.term),
+            )
             lower.op == CmpOp.EQ -> listOf(withLower, Comparison(lower.term, upper.op, upper.term))
             upper.op == CmpOp.EQ -> listOf(withUpper, Comparison(lower.term, lower.op, upper.term))
             else -> listOf(l)
