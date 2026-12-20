@@ -1,10 +1,12 @@
 package io.kasp
 
+import arrow.core.raise.either
 import io.kasp.ground.GroundParallelism
 import io.kasp.syntax.parseProgram
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.bind
 import io.kotest.property.arbitrary.element
@@ -101,13 +103,42 @@ internal class ExternalPruningSpec : FunSpec({
         ) shouldBe setOf("", "g")
     }
 
-    test("the search for external atoms ends where gringo grounds without end") {
-        // The instances define p(5), but not p(100000).
-        answers("#external p(5). [true] p(X) :- X = #count{ Y : p(Y) } < 1.") shouldBe emptySet()
-        answers("#external p(100000). [true] p(X) :- X = #count{ Y : p(Y) } < 1.") shouldBe setOf("p(100000)")
-        answers("#external p(100000). [true] p(1). p(X) :- X = #sum{ Y : p(Y); Y+1,0 : p(Y) } < 1.") shouldBe setOf("p(1) p(100000)")
-        // Here gringo stops.
+    context("if the instances that define external atoms are too many, the solver's ground program decides") {
+        // c never holds, and the solver's ground program has no rule for it.
+        val c = "{b}. c :- 1 = #count{1 : b; 2 : b} > 1."
+
+        test("where gringo does not stop") {
+            answers("#external p(5). [true] p(X) :- X = #count{ Y : p(Y) } < 1.") shouldBe setOf("p(5)")
+            answers("#external p(5). [true] p(1). p(X) :- X = #sum{ Y : p(Y); Y+1,0 : p(Y) } < 1.") shouldBe setOf("p(1) p(5)")
+            answers("$c p(0) :- c. p(X+1) :- p(X). a :- p(5). #external a. [true]") shouldBe setOf("a", "a b")
+            // A join of a later component over the atoms of one that has no end.
+            answers("{p(X)} :- X = #count{Y : p(Y)} < 2. q(X,Y,Z) :- p(X), p(Y), p(Z). a :- q(1,2,3). #external a. [true]") shouldBe setOf("a")
+        }
+        test("where gringo would take long") {
+            answers("$c p(1..1000000000) :- c. a :- p(5). #external a. [true]") shouldBe setOf("a", "a b")
+            answers("$c p(1..40000) :- c. a :- p(X), p(Y), X+Y < 0. #external a. [true]") shouldBe setOf("a", "a b")
+        }
+        test("the rules that encode a recursive aggregate count, and so do the atoms that other instances define") {
+            answers("$c p(0) :- c. p(X+1) :- p(X). a :- not p(3), #count{1 : a; 2 : b} >= 1. #external a. [true]") shouldBe setOf("", "a b")
+        }
+        test("the solver's grounding still reports its own errors") {
+            val error = either { Kasp.solve("{y(1..17)}. s(S) :- S = #sum{2**X : y(X)}, S < 3. #external s(5). [true]") }.leftOrNull()
+            error?.message shouldContain "too many possible values"
+        }
+    }
+
+    test("the limit on the instances leaves room where gringo stops") {
         answers("#external p(2..4). [true] p(X) :- X = #count{ Y : p(Y), Y < 9 } < 2.") shouldBe emptySet()
+        answers("p(0). p(X+1) :- p(X), X < 50000, 1 = #max{1 : b; 2 : b} > 1. {b}. #external p(50000). [true]") shouldBe setOf("p(0)", "b p(0)")
+    }
+
+    test("for a choice, the tautology test is for each head atom") {
+        answers("{b}. {a; c} :- a, b. #external a. [true] #external c. [true]") shouldBe setOf("a", "a b", "a b c")
+        answers("{b}. a | c :- a, b. #external a. [true] #external c. [true]") shouldBe setOf("a c", "a b c")
+    }
+
+    test("a constraint with one literal does not make the body of a rule false: clingo gives a") {
+        answers("{a} :- b. :- b. {b}. #external a. [true]") shouldBe setOf("")
     }
 
     test("property: a program with `s = #agg{...} op t` has the answer sets of the one with two aggregates, whose instances are not pruned") {

@@ -5,13 +5,13 @@ import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import kotlin.time.measureTime
 
-/** Review of issue #29: programs that the base (b44e224) grounds, and the grounding for the external atoms does not. */
+/** Review of issue #29: programs that were grounded before its fix, but not by the first version of it (5b60868). */
 internal class Review29Spec : FunSpec({
 
     test("an assignment with too many values among the instances that are not for the solver is no error") {
         // The rule for c never holds, so the solver's ground program has no y(X) and the sum is 0. The grounding
         // that only decides which atoms are external keeps c and y(1..17): the sum then has 2^17 values, and
-        // the error is raised, although no aggregate of the ground program has more than one. clingo 5.6.2's answer sets.
+        // the error was raised, although no aggregate of the ground program has more than one. clingo 5.6.2's answer sets.
         answers(
             "{b}. c :- 1 = #count{1 : b; 2 : b} > 1. {y(1..17)} :- c. " +
                 "s(S) :- S = #sum{2**X : y(X)}, S < 3. #external s(5). [true]",
@@ -19,7 +19,7 @@ internal class Review29Spec : FunSpec({
     }
 
     test("deciding which atoms are external takes about linear time when atoms are derived through aggregates one after the other") {
-        // Each round of the fixpoint derives one active(X), and computes the sums of all other nodes again:
+        // Each round of the fixpoint derives one active(X), and computed the sums of all other nodes again:
         // 40 s for 20,000 nodes, and 1.5 s without the external alarm (or before the fix).
         val n = 20_000
         val time = measureTime {

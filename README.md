@@ -636,15 +636,17 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   (fact, normal, disjunctive or choice rule) defines the atoms of its head that are not in its
   body, unless gringo or clasp drop it (its body is false, or contradictory as in `a, not a`, or
   it is a tautology with a head atom in its positive body, or it is a disjunction with a true
-  atom). So in `#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).`, `q(1)` is an ordinary
-  atom and `q(2)` is true. A body is false if one of its literals is, each judged on its own with
-  the well-founded model of the ground program (external atoms unknown). An aggregate is false if
-  no value between the least and the greatest one it can take satisfies its guards; the two guards
-  of `s = #agg{...} op t` count as two aggregates, as gringo writes them. So `a :- #count{1:b} > 5.`
-  does not define `a`, but `a :- #max{1:b; 3:b} = 2.` and `a :- 1 = #count{1:b; 2:b} > 1.` do,
-  although their bodies cannot hold either. It makes no difference which instances kasp leaves out
-  of the ground program (if a rule with an aggregate may matter, the rules that the external atoms
-  depend on are grounded once more to find this out). Known differences from clingo:
+  atom). Each atom of a choice is judged as a rule of its own: `{a; c} :- a, b.` defines `c`, but
+  `a | c :- a, b.` defines neither. So in `#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).`,
+  `q(1)` is an ordinary atom and `q(2)` is true. A body is false if one of its literals is, each
+  judged on its own with the well-founded model of the ground program (external atoms unknown). An
+  aggregate is false if no value between the least and the greatest one it can take satisfies its
+  guards; the two guards of `s = #agg{...} op t` count as two aggregates, as gringo writes them. So
+  `a :- #count{1:b} > 5.` does not define `a`, but `a :- #max{1:b; 3:b} = 2.` and
+  `a :- 1 = #count{1:b; 2:b} > 1.` do, although their bodies cannot hold either. kasp leaves more
+  of these instances out of its ground program than gringo does; so that this makes no difference,
+  the rules that the external atoms depend on are grounded once more, with these instances, if a
+  rule with an aggregate may matter. Known differences from clingo:
   - gringo judges a body with what it knows while grounding, which is less than the well-founded
     model if the body has a negative literal or an aggregate that is recursive, or if a disjunction
     is written before one of its atoms is derived; then clingo may keep a rule that kasp drops;
@@ -653,9 +655,17 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
     `1:b; 2:b` as the elements. kasp treats them alike;
   - gringo counts a tuple of several elements several times in the greatest value (`#count{1:b; 1:c}`
     can be 2 for it, but not for kasp);
-  - gringo does not stop where a recursive aggregate assigns ever larger values, as in
-    `p(X) :- X = #count{ Y : p(Y) } < 2.`; kasp does, and looks for instances that define external
-    atoms only up to a limit (more than 20,000).
+  - clasp also drops a rule whose body a constraint with a single literal makes false, so clingo
+    does not define `a` in `{a} :- b. :- b.`; kasp does, as it does not look at constraints for this;
+  - the grounding once more has a limit: it is given up after a fixed amount of work (about half a
+    million rule instances, fewer if they have aggregates or are found by large joins), or when the
+    aggregate of an assignment has too many values. Then the ground program for the solver decides,
+    so an instance that kasp leaves out of it does not define its head. That makes a difference
+    only if such an instance is all that defines an external atom, or an atom that this depends on.
+    It happens where gringo does not stop, as in `p(X) :- X = #count{ Y : p(Y) } < 2.`, but also in
+    large programs that gringo finishes: with `#external p(n). [true]` and
+    `p(0). p(X+1) :- p(X), X < n, 1 = #max{1:b; 2:b} > 1. {b}.`, clingo makes `p(n)` false for every
+    n, and kasp for n = 50,000, but for n = 1,000,000 `p(n)` stays true.
 
   When several declarations select an atom, the first one (in program order) gives its value, and
   any `release` makes it false; clingo resolves conflicting values in its grounding order;
