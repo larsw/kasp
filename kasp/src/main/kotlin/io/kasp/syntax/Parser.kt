@@ -582,6 +582,8 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
                 if (t.text == "_") Term.Var("_${++anonymous}") else Term.Var(t.text)
             }
             Tok.IDENT -> {
+                // Also keeps `not not #count{...}` from reading as a comparison with a constant `not`.
+                if (t.text == "not") fail("'not' is not a valid constant or function name", t)
                 advance()
                 if (accept(Tok.LPAREN)) {
                     if (accept(Tok.RPAREN)) return Term.Sym(t.text)
