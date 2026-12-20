@@ -583,6 +583,9 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   recursive at all, and an aggregate that is not recursive may have any comparison and weights.
   Recursion through a positive aggregate with another `!=` (a value strictly inside the range that
   some subset of the elements reaches) or with a negative `#sum` weight is an error;
+- choice bounds count every element whose condition holds, as in ASP-Core-2. clingo 5.6.2 can
+  leave an element out of the count when its condition depends on a head atom of the same rule:
+  `2 { s(2) : p(1); p(1) }.` has the answer set `{p(1), s(2)}` in kasp and none in clingo;
 - weak constraints `:~ body. [w@l, terms]` with ASP-Core-2 semantics (a tuple is counted once),
   `#minimize` / `#maximize`;
 - pools (`p(1;2)`, `p(1,2;3)`, `f(a;b)`), expanded as gringo does: a rule stands for one rule per
