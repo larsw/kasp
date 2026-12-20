@@ -565,7 +565,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   (`N = #count{...}`); as with gringo, a variable of the comparison that also occurs in the
   elements is global there and not assigned: another literal binds it, and each of its values has
   the elements of its own (`p(X) :- d(X), X = #count{ Y : q(X,Y) }.`; without `d(X)` the rule is
-  unsafe). Of several aggregates that could assign a variable, the first in the body whose other
+  unsafe). The comparison on one side may use the variable that the other side assigns
+  (`X = #count{...} < 2*X`). Of several aggregates that could assign a variable, the first in the body whose other
   variables are bound does, recursive or not. kasp grounds an assignment once per value the
   aggregate may take: at most 100,000 for `#sum`, and 10,000 for `#count`, `#min` and `#max`
   (each value has a ground rule with all the elements); beyond that grounding stops with

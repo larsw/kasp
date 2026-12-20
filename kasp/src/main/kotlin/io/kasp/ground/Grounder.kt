@@ -778,8 +778,9 @@ internal class Grounder private constructor(
      * Compiles a statement. If it is unsafe, but only because a variable occurs in a sum or
      * difference that gringo would solve for it (`d(X-1)`, `Y = X+1`), the statement solved for it
      * (see [LinearSolving]) is compiled instead; if that is unsafe too, the error is that of the
-     * statement as written. Before that, the local variables of the statement are renamed apart (see
-     * [LocalVariables]); messages have the names as written.
+     * statement as written. Before that, the aggregates with two guards are split (see
+     * [AggregateGuards]), and the local variables of the statement are renamed apart (see
+     * [LocalVariables]); messages have the statement and the names as written.
      */
     context(_: Raise<KaspError>)
     private fun compileStatement(statement: Statement): RuleInfo {
@@ -790,7 +791,7 @@ internal class Grounder private constructor(
             val solved = LinearSolving.solve(st, unsafe.variables).getOrNull() ?: return result
             return solving(solved, compiled(solved))
         }
-        val scoped = LocalVariables.renameApart(statement)
+        val scoped = LocalVariables.renameApart(AggregateGuards.split(statement))
         val written = compiled(scoped.statement)
         return solving(scoped.statement, written).getOrElse { written.mapLeft { it.named(scoped) }.bind() }
     }
@@ -1193,7 +1194,7 @@ internal class Grounder private constructor(
                     s.index,
                     info.slot(s.variable),
                     // The elements are grounded before the assigned variable is bound.
-                    CompiledAggregate(info, s.index, s.literal, HashSet(bound), s.variable),
+                    CompiledAggregate(info, s.index, s.literal, HashSet(bound)),
                     info.memoSlots(s.index),
                 ).also { bound += s.variable }
             }
@@ -1305,7 +1306,7 @@ internal class Grounder private constructor(
                             encoded = inBody && i in info.positiveRecursiveAggregates,
                             text = info.text,
                             globalSlots = if (inBody) info.memoSlots(i) else null,
-                        ) { CompiledAggregate(info, i, l, bound, null) }
+                        ) { CompiledAggregate(info, i, l, bound) }
                     }
                 }
             },
@@ -1314,10 +1315,9 @@ internal class Grounder private constructor(
     private class CompiledElement(val ops: Array<Op>, val terms: Array<Ev>, val condition: CompiledBody)
 
     /**
-     * The aggregate literal at body index [index], compiled for the variables in [bound]; the guard
-     * on [skipVariable] (the variable an assignment binds) is left out.
+     * The aggregate literal at body index [index], compiled for the variables in [bound].
      */
-    private inner class CompiledAggregate(info: RuleInfo, index: Int, literal: AggregateLiteral, bound: Set<String>, skipVariable: String?) {
+    private inner class CompiledAggregate(info: RuleInfo, index: Int, literal: AggregateLiteral, bound: Set<String>) {
         val function = literal.aggregate.function
         val elements = literal.aggregate.elements.indices.map { j ->
             val e = literal.aggregate.elements[j]
@@ -1333,11 +1333,10 @@ internal class Grounder private constructor(
             )
         }
 
-        /** The guards as `AGG op value`. */
+        /** The guards as `AGG op value`. An assignment has one, on the variable it binds (see [AggregateGuards]). */
         val guards: List<Pair<CmpOp, Ev>> = buildList {
-            fun skipped(t: Term) = skipVariable != null && t == Term.Var(skipVariable)
-            literal.aggregate.lower?.let { g -> if (!skipped(g.term)) add(g.op.flip() to g.term.compile(info.slot)) }
-            literal.aggregate.upper?.let { g -> if (!skipped(g.term)) add(g.op to g.term.compile(info.slot)) }
+            literal.aggregate.lower?.let { g -> add(g.op.flip() to g.term.compile(info.slot)) }
+            literal.aggregate.upper?.let { g -> add(g.op to g.term.compile(info.slot)) }
         }
     }
 
@@ -1499,11 +1498,10 @@ internal class Grounder private constructor(
             return
         }
         val elements = groundAggregateElements(agg, b)
-        val other = guardsOf(agg, b) ?: return
         for (v in candidateValues(agg.function, elements)) {
             checkStopped()
             b[s.slot] = v
-            val result = decide(agg.function, elements, other + GGuard(CmpOp.EQ, v))
+            val result = decide(agg.function, elements, listOf(GGuard(CmpOp.EQ, v)))
             if (result != AggResult.False) {
                 aggResults[s.index] = result
                 execute(ops, i + 1, b, leaf)
@@ -1516,10 +1514,9 @@ internal class Grounder private constructor(
     /** The values of an assignment by [agg] for [b], with the aggregate for each, as [assignAggregate] finds them. */
     private fun assignments(agg: CompiledAggregate, b: Bindings): List<Pair<Term, AggResult>> {
         val elements = groundAggregateElements(agg, b)
-        val other = guardsOf(agg, b) ?: return emptyList()
         return candidateValues(agg.function, elements).mapNotNull { v ->
             checkStopped()
-            val result = decide(agg.function, elements, other + GGuard(CmpOp.EQ, v))
+            val result = decide(agg.function, elements, listOf(GGuard(CmpOp.EQ, v)))
             if (result == AggResult.False) null else v to memoizable(result)
         }
     }

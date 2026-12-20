@@ -1,6 +1,7 @@
 package io.kasp
 
 import arrow.core.raise.either
+import io.kasp.syntax.parseProgram
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -166,15 +167,101 @@ internal class AggregateGlobalsSpec : FunSpec({
         sortedAnswers("q(X) :- X = #max{ A : r(A) }, X < #min{ 7; A : q(A) }.") shouldBe emptySet()
     }
 
-    test("a variable assigned by one guard and used in the other guard of the same aggregate (found reviewing #26; also on main)") {
+    test("a variable assigned by one guard and used in the other guard of the same aggregate (issue #27)") {
         // X = #agg{...} < t(X): gringo assigns X from the = guard and then checks the other guard
-        // with that value. kasp takes the = guard as an assignment but evaluates the other guard
-        // wrongly: it derives p(1) for `< X` (1 < 1 is false) and nothing for `< X+1` (1 < 2 holds).
-        // X does not occur in the elements, so the #26 fix leaves this path unchanged. Expected: clingo 5.6.2's.
+        // with that value. kasp evaluated the other guard before X had a value, so `< X+1` was
+        // undefined and gave nothing, and it ignored a guard `< X` or `!= X` altogether, so that gave
+        // p(1). Expected: clingo 5.6.2's.
         sortedAnswers("p(X) :- X = #count{ a } < X+1.") shouldBe setOf("p(1)")
         sortedAnswers("p(X) :- d(X), X = #max{ 1 } < X. d(0..2).") shouldBe setOf("d(0) d(1) d(2)")
         sortedAnswers("p(X) :- d(X), X = #max{ 1 } < X+1. d(0..2).") shouldBe setOf("d(0) d(1) d(2) p(1)")
         sortedAnswers("p(X) :- d(X), X = #max{ 1 : q } < X+1. d(0..2). {q}.") shouldBe setOf("d(0) d(1) d(2)", "d(0) d(1) d(2) p(1) q")
+    }
+
+    test("an aggregate with two guards, one of them =, as with gringo (issue #27)") {
+        // Expected answer sets: clingo 5.6.2's (answer sets separated by |, costs after ~).
+        val programs = mapOf(
+            // Every comparison with the variable itself, on either side.
+            "p(X) :- X = #count{a} < X." to "",
+            "p(X) :- X = #count{a} != X." to "",
+            "p(X) :- X = #count{a} > X." to "",
+            "p(X) :- X = #count{a} <= X." to "p(1)",
+            "p(X) :- X = #count{a} >= X." to "p(1)",
+            "p(X) :- X = #count{a} = X." to "p(1)",
+            "p(X) :- X < #count{a} = X." to "",
+            "p(X) :- X <= #count{a} = X." to "p(1)",
+            // Every function, with elements that are not certain.
+            "p(X) :- X = #count{a : q; b} < 2*X-1. {q}." to "|p(2) q",
+            "p(X) :- X = #sum{1 : q; 2} > 5-X. {q}." to "|p(3) q",
+            "p(X) :- X = #min{1 : q; 2} != 3-2*X. {q}." to "p(2)|q",
+            "p(X) :- X-1 <= #max{1 : q; 0} = X. {q}." to "p(0)|p(1) q",
+            // Nothing to count: #inf and #sup have no X+1, but they compare.
+            "p(X) :- X = #max{1 : q} < X+1. {q}." to "|p(1) q",
+            "p(X) :- X = #min{1 : q} > 1. {q}." to "p(#sup)|q",
+            "p(X) :- X = #max{1 : q} < a. {q}." to "p(#inf)|p(1) q",
+            // Arithmetic in the = guard, undefined arithmetic, intervals and pools.
+            "p(X) :- X+1 = #count{a} < X+2." to "p(0)",
+            "p(X) :- X+1 = #count{a} < X." to "",
+            "p(X) :- X = #count{a} < 1/(X-1)." to "",
+            "p(X) :- X = #count{a} < X+1..X+2." to "p(1)",
+            "p(X) :- X = #count{a;b} = 1..X." to "p(2)",
+            "p(X) :- 1..2 = #count{a;b} = X." to "p(2)",
+            "p(X) :- X = #count{a} = (1;2)." to "p(1)",
+            // Two =, either of which may assign.
+            "p(X,Y) :- X = #count{a} = Y." to "p(1,1)",
+            "p(X,Y) :- X+1 = #count{a} = Y+1." to "p(0,0)",
+            "p(X) :- 2*X-1 = #count{a} = X." to "p(1)",
+            "p(X) :- X = #count{a} = 2*X-1." to "p(1)",
+            "p(X) :- X = #count{a} = X+1." to "",
+            "p(X) :- 1 = #count{a : q; b} = X. {q}." to "p(1)|q",
+            // The other guard has a variable that another literal binds, or that occurs in the elements.
+            "p(X,Y) :- X = #count{a} < Y, Y = X+1." to "p(1,2)",
+            "p(X,Y) :- X = #count{Y : q(Y)} < Y, q(Y). q(1..2)." to "p(1,2) q(1) q(2)",
+            "p(X,Y) :- Y = #count{a : q(X)} = X, d(X). q(1). d(1..2)." to "d(1) d(2) p(1,1) q(1)",
+            "p(X) :- X = #count{a : q(X)} = Y, d(X), e(Y). q(1). d(0..1). {e(0..1)}." to
+                "d(0) d(1) q(1)|d(0) d(1) e(0) p(0) q(1)|d(0) d(1) e(0) e(1) p(0) p(1) q(1)|d(0) d(1) e(1) p(1) q(1)",
+            // Negated, it assigns nothing: the two guards are one condition.
+            "p(X) :- not X = #count{a} < X+1, d(X). d(0..2)." to "d(0) d(1) d(2) p(0) p(2)",
+            "p(X) :- not X = #count{a} < X, d(X). d(0..2)." to "d(0) d(1) d(2) p(0) p(1) p(2)",
+            // Other statements: a propositional head, a disjunction, a choice, constraints.
+            "a :- X = #count{a} < X+1." to "a",
+            "p(X) | q(X) :- X = #count{a} < X+1." to "p(1)|q(1)",
+            "{p(X); p(Y) : d(Y), Y > X} :- X = #count{a} < X+1. d(1..2)." to "d(1) d(2)|d(1) d(2) p(1)|d(1) d(2) p(1) p(2)|d(1) d(2) p(2)",
+            ":- X = #sum{1; 2 : q} < 2*X-2. {q}." to "",
+            ":- X = #sum{1; 2 : q} < 2*X-1. {q}." to "",
+            ":- X = #sum{1; 2 : q} >= 2*X-1. {q}." to "q",
+            // Recursive.
+            "r(X+1) :- X = #count{Y : r(Y), Y > 1} < X+1, d(X). d(0..1)." to "d(0) d(1) r(1)",
+            "r(X) :- X = #sum{Y : r(Y)} < 2*X, d(X). {r(1); r(3)}. d(0..3)." to
+                "d(0) d(1) d(2) d(3)|d(0) d(1) d(2) d(3) r(1)|d(0) d(1) d(2) d(3) r(1) r(3)|d(0) d(1) d(2) d(3) r(3)",
+            "{r(X)} :- X = #max{Y : r(Y); 0} > X-1, d(X). {r(1)}. d(0..2)." to "d(0) d(1) d(2)|d(0) d(1) d(2) r(0)|d(0) d(1) d(2) r(1)",
+            "a :- 1 = #count{1 : a; 2 : b} = 1. {b}." to "",
+        )
+        for ((text, expected) in programs) {
+            withClue(text) { sortedAnswers(text) shouldBe expected.split('|').toSet() }
+        }
+    }
+
+    test("a weak constraint whose aggregate has two guards on one variable (issue #27)") {
+        // Costs: clingo 5.6.2's.
+        fun costs(text: String) = costedAnswerList(text, SolveOptions(optimization = Optimization.IGNORE)).toMap()
+        costs(":~ X = #sum{1; 2 : q} < X+1. [X] {q}.") shouldBe mapOf("" to mapOf(0L to 1L), "q" to mapOf(0L to 3L))
+        costs(":~ X = #sum{1; 2 : q} < 2*X-1. [X] {q}.") shouldBe mapOf("" to emptyMap(), "q" to mapOf(0L to 3L))
+    }
+
+    test("two guards bind no more variables than with gringo (issue #27)") {
+        for ((text, variables) in listOf(
+            "p(X) :- 1 = #count{a : q(X)} = X. q(1)." to setOf("X"),
+            "p(X) :- X = #count{a : q(X)} = 1. q(1)." to setOf("X"),
+            "p(X,Y) :- X = #count{a} < Y." to setOf("Y"),
+            "p(X) :- 1 = #count{a} < X." to setOf("X"),
+            "p(X) :- not X = #count{a} < X+1." to setOf("X"),
+        )) withClue(text) {
+            val error = either { Kasp.solve(text).toList() }.leftOrNull().shouldBeInstanceOf<KaspError.UnsafeRule>()
+            error.variables shouldBe variables
+            // The message has the rule as written.
+            error.message shouldContain kasp { parseProgram(text) }.statements.first().toString()
+        }
     }
 
     test("a variable of an aggregate's comparison that occurs in its elements and nothing else binds is unsafe, as with gringo") {
@@ -189,11 +276,12 @@ internal class AggregateGlobalsSpec : FunSpec({
         sortedAnswers("p(X) :- X = #count{a : q(Y); b : q(Y)}. q(1).") shouldBe setOf("p(2) q(1)")
     }
 
-    test("random programs with aggregates compared with a global variable agree with the oracle (issue #26)") {
+    /** Compares random programs of [generator] with the oracle; some are rejected as not convex. */
+    suspend fun agreesWithOracle(name: String, seeds: List<Long>, generator: Arb<GlobalsProgram>) {
         var programs = 0
         var rejected = 0
-        for (seed in listOf(261L, 262L, 263L)) {
-            checkAll(fuzz(400, seed), globalsPrograms()) { p ->
+        for (seed in seeds) {
+            checkAll(fuzz(400, seed), generator) { p ->
                 programs++
                 val oracle = p.oracle()
                 withClue(p.text) {
@@ -208,9 +296,17 @@ internal class AggregateGlobalsSpec : FunSpec({
                 }
             }
         }
-        println("aggregates compared with a global variable: $programs programs, $rejected rejected (not convex)")
+        println("$name: $programs programs, $rejected rejected (not convex)")
         rejected shouldBeGreaterThan 0
         (rejected < programs / 4) shouldBe true
+    }
+
+    test("random programs with aggregates compared with a global variable agree with the oracle (issue #26)") {
+        agreesWithOracle("aggregates compared with a global variable", listOf(261L, 262L, 263L), globalsPrograms())
+    }
+
+    test("random programs with aggregates with two guards, one of them =, agree with the oracle (issue #27)") {
+        agreesWithOracle("aggregates with two guards", listOf(271L, 272L, 273L), globalsPrograms(assigning = true))
     }
 })
 
@@ -422,8 +518,11 @@ private class GlobalsProgram(val domain: Int, val atoms: List<String>, val rules
  * either side or both; their elements mention X (as a tuple term or in the condition) about half
  * of the time, and a local Y bound by its condition in some. X is bound by dom(X) or by an atom
  * that rules derive, so aggregates are often recursive. Some facts and choices make atoms possible.
+ *
+ * With [assigning], every aggregate has two guards, one of them `=`, mostly on X, which the
+ * aggregate then assigns if its elements do not mention X, and the other any comparison.
  */
-private fun globalsPrograms(): Arb<GlobalsProgram> = arbitrary { rs ->
+private fun globalsPrograms(assigning: Boolean = false): Arb<GlobalsProgram> = arbitrary { rs ->
     val r: Random = rs.random
     val domain = if (r.nextInt(100) < 70) 2 else 3
     val preds = if (domain == 2) listOf("p", "q", "s") else listOf("p", "q")
@@ -475,6 +574,11 @@ private fun globalsPrograms(): Arb<GlobalsProgram> = arbitrary { rs ->
         }
         val roll = r.nextInt(100)
         val (lower, upper) = when {
+            assigning -> {
+                val assigned = GGuard("=", if (hasX && r.nextInt(100) < 70) GTerm.X else guardTerm(hasX))
+                val other = GGuard(op(), guardTerm(hasX))
+                if (roll < 50) assigned to other else other to assigned
+            }
             roll < 15 -> GGuard(listOf("<", "<=").random(r), guardTerm(hasX)) to GGuard(listOf("<", "<=").random(r), guardTerm(hasX))
             roll < 55 -> GGuard(op(), guardTerm(hasX)) to null
             else -> null to GGuard(op(), guardTerm(hasX))
