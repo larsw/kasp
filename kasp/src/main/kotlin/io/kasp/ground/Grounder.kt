@@ -71,10 +71,17 @@ private const val MAX_EXTREME_VALUES = 10_000
 private const val PRUNING_BUDGET = 10_000_000L
 
 /**
- * The rule instances that may be found for the external atoms only, in a component, besides ten times
- * those found before (see [Grounder.groundUnpruned]).
+ * The work that the grounding for the external atoms may do (see [Grounder.ExternalDecisions]), in
+ * candidates visited by a join, and what the other steps count as, roughly by the time and the memory
+ * they take. All of it on instances is half a million of them, with one head atom each.
  */
-private const val UNPRUNED_BUDGET = 20_000L
+private const val DEFINITIONS_BUDGET = 100_000_000L
+private const val WORK_PER_HEAD = 200L
+private const val WORK_PER_ELEMENT = 100L
+private const val WORK_PER_VALUE = 5L
+
+/** For each element of an aggregate in a ground rule: the rules for the values of an assignment share the elements. */
+private const val WORK_PER_SHARED_ELEMENT = 3L
 
 /**
  * The size of the memo of aggregate evaluations of the elements of a choice rule in one round (see
@@ -142,9 +149,6 @@ internal class GroundParallelism(
     /** The stack size of the other threads, in bytes; 0 for the JVM's default (see `-Xss`). */
     val stackSize: Long = 0,
 ) {
-    /** The same settings for another grounder, with counters of its own. */
-    fun fresh(): GroundParallelism = GroundParallelism(threads, minWork, partWork, partBudget, budget, adaptive, stackSize)
-
     /** The matches split so far. */
     var splits: Int = 0
 
@@ -237,17 +241,22 @@ internal class Grounder private constructor(
      * decide which atoms are external, with the README's rule for when an aggregate is false in place
      * of the pruning, and then for the solver, with these atoms in the domain.
      *
+     * The instances that are kept only for this may be many more than the solver's, or have no end (like
+     * `p(X+1) :- p(X).`, if only a pruned instance gives a first p(X), or `p(X) :- X = #count{ Y : p(Y) } < 2.`,
+     * on which gringo does not stop either). So the first grounding has a budget for all of its work
+     * ([DEFINITIONS_BUDGET]). If it exceeds that or any other limit, it is given up, and which atoms are
+     * external is decided from the solver's ground program, by the same rule: the pruned instances
+     * then define nothing. An error of the first grounding is never reported: the solver's grounding
+     * reports it, if it has the same.
+     *
      * The rule: an aggregate is false if no value between the least and the greatest one it can
      * take (see [AggRange]) satisfies its guards. The guards of `s = #agg{...} op t` count one by
      * one, as if they were two aggregates (see [AggregateGuards.twice]). So in
      * `a :- 1 = #count{1 : b; 2 : b} > 1.` the rule defines `a`, although its body never holds.
-     *
-     * The pruning also makes the grounding of a recursive aggregate that assigns a variable stop, where
-     * gringo goes on without end (`p(X) :- X = #count{ Y : p(Y) } < 2.`); see [groundUnpruned].
      */
     private class ExternalDecisions(val values: Map<Atom, String>)
 
-    /** The decisions made beforehand, if an aggregate takes part in them. */
+    /** The decisions made beforehand, if an aggregate takes part in them and the budget was enough. */
     private var decisions: Option<ExternalDecisions> = None
 
     /** The predicates that the external atoms with a value other than `false` depend on (see [externalCone]). */
@@ -304,9 +313,6 @@ internal class Grounder private constructor(
      */
     private var prunesDeferred = false
 
-    /** With [definitions]: whether [prunesDeferred] drops the same instances as for the solver (see [groundUnpruned]). */
-    private var prunesAsForSolver = false
-
     /** The elements grounded for [prunesDeferred] in the current component, up to [PRUNING_BUDGET]. */
     private var pruningWork = 0L
 
@@ -344,6 +350,7 @@ internal class Grounder private constructor(
      * Adds a ground rule (in a part, charging it), and logs it while a component's rules are logged.
      */
     private fun addRule(r: GRule) {
+        if (definitions) for (a in r.body.aggs) spend(WORK_PER_SHARED_ELEMENT * a.aggregate.elements.size)
         componentRules?.add(r)
         if (groundRules.add(r) && memory != null) charge(words(r).toLong())
     }
@@ -394,25 +401,40 @@ internal class Grounder private constructor(
         val inCone = defining.filter { r -> r.headSignatures.any { it in cone } }
         if (inCone.any { r -> r.body.any { it is AggregateLiteral } }) {
             val relevant = statements.filterIndexed { i, _ -> infos[i].headSignatures.any { it in cone } }
-            val decided = Grounder(raise, null, parallelism.fresh(), definitions = true)
-                .runDefinitions(relevant, facts.filter { it.signature in cone }, cone)
-            decisions = Some(decided)
+            decisions = decideBeforehand(relevant, facts.filter { it.signature in cone }, cone)
+        }
+        decisions.fold({ groundDefining(defining) }) { decided ->
             decided.values.keys.forEach { addPossible(it) }
             groundDefining(defining.filter { it.external.isNone() })
-        } else {
-            groundDefining(defining)
         }
         for (info in checking) instantiate(info, -1)
 
         return finish(program.statements.filterIsInstance<ShowDirective>())
     }
 
-    /** Grounds the [rules] (those with heads in [cone]) to decide which atoms are external. */
-    private fun runDefinitions(rules: List<Statement>, facts: Collection<Atom>, cone: Set<Signature>): ExternalDecisions = withTasks {
+    /**
+     * Grounds the [rules] (those with heads in [cone]) to decide which atoms are external; none if that
+     * fails, for whatever reason (see [ExternalDecisions]). On one thread, so that whether the budget is
+     * enough does not depend on their number; the budget also limits the time this takes.
+     */
+    private fun decideBeforehand(rules: List<Statement>, facts: Collection<Atom>, cone: Set<Signature>): Option<ExternalDecisions> =
+        either<KaspError, ExternalDecisions> { Grounder(this, null, GroundParallelism(), definitions = true).runDefinitions(rules, facts, cone) }.getOrNone()
+
+    private fun runDefinitions(rules: List<Statement>, facts: Collection<Atom>, cone: Set<Signature>): ExternalDecisions {
         this.cone = cone
         for (f in facts) certain.set(addPossible(f))
         groundDefining(compileAll(rules))
-        ExternalDecisions(decideExternals().mapKeys { (id, _) -> atomList[id] })
+        return ExternalDecisions(decideExternals().mapKeys { (id, _) -> atomList[id] })
+    }
+
+    /** The work done with [definitions] (see [DEFINITIONS_BUDGET]). */
+    private var work = 0L
+
+    /** With [definitions], counts [amount] as work done, or about to be done, and ends the grounding if that is too much. */
+    private fun spend(amount: Long) {
+        if (!definitions) return
+        work = saturatedSum(work, amount)
+        if (work > DEFINITIONS_BUDGET) raise.raise(KaspError.GroundingError("too much work to decide which atoms are external"))
     }
 
     /**
@@ -444,7 +466,7 @@ internal class Grounder private constructor(
 
         for (component in components) {
             val rules = defining.mapNotNull { definingPart(it, component) }
-            for (r in rules.flatMap { listOf(it, it.strict) }.distinct().flatMap { listOf(it) + it.elements }) {
+            for (r in rules.flatMap { listOf(it) + it.elements }) {
                 // New atoms of the body of a choice rule are left to the choice rule (see [groundComponent]).
                 r.recursive = r.body.indices.drop(r.conditionStart.getOrElse { 0 }).filter { i ->
                     val l = r.body[i]
@@ -497,15 +519,37 @@ internal class Grounder private constructor(
      * encoded aggregate depends, through its auxiliary atoms, on the same atoms of its elements.
      * Probing every deferred rule instead would instantiate the others twice.
      *
-     * With [definitions], see [groundUnpruned].
+     * With [definitions], no aggregate is encoded, so there is nothing to probe: the bounds on the atoms
+     * are founded on what the elements of an aggregate derive (see [Bounds]).
      */
     private fun groundComponent(component: Set<Signature>, rules: List<RuleInfo>) {
-        if (definitions) return groundUnpruned(component, rules)
         val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
-        val assigning = deferred.filter { it.mayAssignDeferred() }
-        val probes = deferred.any { it.positiveRecursiveAggregates.isNotEmpty() }
+        val (assigning, seminaive) = deferred.partition { it.mayAssignDeferred() }
+        val probes = !definitions && deferred.any { it.positiveRecursiveAggregates.isNotEmpty() }
         if (probes) componentRules = ArrayList()
-        val previous = fixpoint(component, rules, component.associateWith { relations[it]?.size ?: 0 })
+        fun sizes() = component.associateWith { relations[it]?.size ?: 0 }
+        pruningWork = 0
+        var previous = sizes()
+        delta = emptyMap()
+        for (r in plain) instantiate(r, -1)
+        for (r in deferred) instantiatePossible(r, -1, inFull = r in assigning)
+        while (true) {
+            val now = sizes()
+            if (now == previous) break
+            delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
+            fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
+            for (r in plain) {
+                for (i in recursiveDeltas(r)) instantiate(r, i)
+                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiate(e, i) }
+            }
+            for (r in seminaive) {
+                for (i in recursiveDeltas(r)) instantiatePossible(r, i)
+                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiatePossible(e, i) }
+            }
+            for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1, inFull = true)
+            previous = now
+        }
+        delta = emptyMap()
         fun emitAll(rs: List<RuleInfo>) {
             for (r in rs) pruning(r in assigning) { instantiate(r, -1) }
         }
@@ -531,75 +575,6 @@ internal class Grounder private constructor(
         emitAll(probed)
         groundComponents = emptyMap()
         assertNothingNew(component, previous)
-    }
-
-    /**
-     * Instantiates the [rules] of [component] until they add no atom: in full first (those that have
-     * new instances, see [isNew]), and for the atoms beyond [before] (the sizes of the relations) as they
-     * are added. The deferred ones only make atoms possible. Ends early once [emitted] exceeds [limit].
-     * Returns the sizes of the relations at the end.
-     */
-    private fun fixpoint(
-        component: Set<Signature>,
-        rules: List<RuleInfo>,
-        before: Map<Signature, Int>,
-        limit: Long = Long.MAX_VALUE,
-        isNew: (RuleInfo) -> Boolean = { true },
-    ): Map<Signature, Int> {
-        val (deferred, plain) = rules.partition { it.deferredAggregates.isNotEmpty() }
-        val (assigning, seminaive) = deferred.partition { it.mayAssignDeferred() }
-        pruningWork = 0
-        var previous = before
-        delta = emptyMap()
-        for (r in plain) if (isNew(r)) instantiate(r, -1)
-        for (r in deferred) if (isNew(r)) instantiatePossible(r, -1, inFull = r in assigning)
-        while (emitted <= limit) {
-            val now = component.associateWith { relations[it]?.size ?: 0 }
-            if (now == previous) break
-            delta = component.associateWith { (previous[it] ?: 0) until (now[it] ?: 0) }
-            fun recursiveDeltas(r: RuleInfo) = r.recursive.filter { i -> !delta.getValue((r.body[i] as AtomLiteral).atom.signature).isEmpty() }
-            for (r in plain) {
-                for (i in recursiveDeltas(r)) instantiate(r, i)
-                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiate(e, i) }
-            }
-            for (r in seminaive) {
-                for (i in recursiveDeltas(r)) instantiatePossible(r, i)
-                forElements(r) { e -> for (i in recursiveDeltas(e)) instantiatePossible(e, i) }
-            }
-            for (r in assigning) if (r.bodySignatures.any { delta[it]?.isEmpty() == false }) instantiatePossible(r, -1, inFull = true)
-            previous = now
-        }
-        delta = emptyMap()
-        return previous
-    }
-
-    /**
-     * Grounds the rules of a component with [definitions]: with all the instances that the rule of
-     * [ExternalDecisions] keeps, as gringo does. First the component is grounded as it is for the solver,
-     * with the [RuleInfo.strict] form of the rules, which stops if that grounding stops. Then the other
-     * instances are added, and what follows from them. That may go on without end, and then gringo does
-     * not stop either; so it ends when the instances are many more than those found before, or an
-     * assignment has too many values (atoms defined only by instances after that count as external). The
-     * deferred rules are emitted last, but no dependencies are needed, since no aggregate is encoded.
-     */
-    private fun groundUnpruned(component: Set<Signature>, rules: List<RuleInfo>) {
-        prunesAsForSolver = true
-        val sizes = fixpoint(component, rules.map { it.strict }, component.associateWith { relations[it]?.size ?: 0 })
-        prunesAsForSolver = false
-        untilTooManyValues {
-            fixpoint(component, rules, sizes, 11 * emitted + UNPRUNED_BUDGET) { it.strict !== it || it.mayAssignDeferred() }
-        }
-        for (r in rules) if (r.deferredAggregates.isNotEmpty()) untilTooManyValues { instantiate(r, -1) }
-    }
-
-    /** Runs [block] until an assignment has too many values (see [tooManyValues]). */
-    private inline fun untilTooManyValues(block: () -> Unit) {
-        try {
-            block()
-        } catch (_: EndPart) {
-            delta = emptyMap()
-            clearMemo()
-        }
     }
 
     /** Runs [block] for the rule of each element of [r] (see [RuleInfo.elements]); they share the evaluations of its body aggregates (see [memoized]). */
@@ -859,12 +834,6 @@ internal class Grounder private constructor(
             }
         }
 
-        /**
-         * For [definitions]: the rule as it is grounded for the solver, whose instances are fewer (see
-         * [AggregateGuards]), if this is another form of it; otherwise the rule itself.
-         */
-        var strict: RuleInfo = this
-
         /** For a choice rule: its elements whose conditions have positive atoms, as rules of their own (see [splitConditions]). */
         var elements: List<RuleInfo> = emptyList()
 
@@ -926,11 +895,7 @@ internal class Grounder private constructor(
 
     private fun compileAll(statements: List<Statement>): List<RuleInfo> =
         raise.mapOrAccumulate(statements, KaspError::plus) { st ->
-            val split = AggregateGuards.split(st)
-            val twice = if (definitions) AggregateGuards.twice(st) else split
-            val info = compileStatement(st, twice).also { splitConditions(it) }
-            if (twice != split) info.strict = compileStatement(st, split).also { splitConditions(it) }
-            info
+            compileStatement(st, if (definitions) AggregateGuards.twice(st) else AggregateGuards.split(st)).also { splitConditions(it) }
         }
 
     /**
@@ -1005,12 +970,6 @@ internal class Grounder private constructor(
      * the atom could support itself through it.
      */
     private fun definingPart(info: RuleInfo, component: Set<Signature>): RuleInfo? {
-        val part = partOf(info, component) ?: return null
-        if (info.strict !== info) part.strict = partOf(info.strict, component) ?: error("two forms of ${info.text} have the same heads")
-        return part
-    }
-
-    private fun partOf(info: RuleInfo, component: Set<Signature>): RuleInfo? {
         if (info.headSignatures.none { it in component }) return null
         // Once a component with a head atom is complete, that atom is not pending any more.
         if (info.elements.isEmpty()) return info.takeIf { pending.containsAll(info.headSignatures) }
@@ -1424,6 +1383,9 @@ internal class Grounder private constructor(
             return Atom(predicate, out)
         }
 
+        /** The number of ground atoms that [expand] gives, or more. */
+        fun count(b: Bindings): Long = values?.fold(1L) { n, v -> saturatedProduct(n, v.count(b)) } ?: 1L
+
         /** The ground atoms of a head atom: several if it has intervals. */
         fun expand(b: Bindings): List<Atom> =
             if (values == null) listOfNotNull(instantiate(b)) else cartesian(values.map { it.expand(b) }).map { Atom(predicate, it) }
@@ -1638,6 +1600,7 @@ internal class Grounder private constructor(
             execute(ops, i + 1, b, leaf)
             b[s.slot] = null
         } else {
+            if (definitions) spend(saturatedProduct(WORK_PER_VALUE, s.values.count(b)))
             for (v in s.values.expand(b)) {
                 checkStopped()
                 b[s.slot] = v
@@ -1690,6 +1653,7 @@ internal class Grounder private constructor(
 
     private fun match(s: MatchOp, ops: Array<Op>, b: Bindings, leaf: (Bindings) -> Unit) {
         visits++
+        if (definitions) spend(1)
         val rel = s.relation ?: (relations[s.signature] ?: return).also { s.relation = it }
         // Atoms added while the match runs (by its own rule instances) are not visited.
         val from: Int
@@ -1779,7 +1743,9 @@ internal class Grounder private constructor(
         b: Bindings,
         leaf: (Bindings) -> Unit,
     ) {
-        visits += if (hits == null) until - from else endHit - firstHit
+        val candidates = if (hits == null) until - from else endHit - firstHit
+        visits += candidates
+        if (definitions) spend(candidates.toLong())
         val slots = s.bindsOnly
         if (slots != null) {
             val at = s.patternAt
@@ -1959,7 +1925,7 @@ internal class Grounder private constructor(
         }
     }
 
-    /** Ends a part (or [groundUnpruned]) early, without a stack trace. */
+    /** Ends a part early, without a stack trace. */
     private class EndPart : RuntimeException(null, null, false, false)
 
     /** The steps of a split plan, compiled for one grounder: matching uses buffers inside the steps. */
@@ -2274,8 +2240,8 @@ internal class Grounder private constructor(
             }
             is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else addRule(GRule(HeadKind.CONSTRAINT, emptyList(), body))
-                is Disjunction -> emitDisjunction(em.heads, body, b)
-                is Choice -> emitChoice(em.choices, body, b)
+                is Disjunction -> emitDisjunction(em, body, b)
+                is Choice -> emitChoice(em, body, b)
             }
             is ShowDirective -> Unit
         }
@@ -2287,7 +2253,7 @@ internal class Grounder private constructor(
      * a rule may still define it, and the conditions may still turn out false (see [keepExternals]).
      */
     private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
-        for (g in em.heads.flatMap { it.expand(b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
+        for (g in em.heads.flatMap { expand(em, it, b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
     }
 
     /**
@@ -2320,20 +2286,30 @@ internal class Grounder private constructor(
 
     /** Makes the head atoms of an instance possible, without emitting a rule (see [groundComponent]). */
     private fun emitPossible(em: Emitter, b: Bindings) {
-        for (h in em.heads) for (g in h.expand(b)) addPossible(g)
+        for (h in em.heads) for (g in expand(em, h, b)) addPossible(g)
         for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
-                if (groundBody(e.condition, bb) != null) for (g in e.atom.expand(bb)) addPossible(g)
+                if (groundBody(e.condition, bb) != null) for (g in expand(em, e.atom, bb)) addPossible(g)
             }
         }
     }
 
-    private fun emitDisjunction(atoms: List<CompiledAtom>, body: GBody, b: Bindings) {
+    /**
+     * The ground atoms of [atom] in the head of [em]'s rule. With [definitions], they count as work, unless
+     * the rule has no body (the solver's grounding has the same atoms then, however many they are).
+     */
+    private fun expand(em: Emitter, atom: CompiledAtom, b: Bindings): List<Atom> {
+        if (definitions && em.body.literals.isNotEmpty()) spend(saturatedProduct(WORK_PER_HEAD, atom.count(b)))
+        return atom.expand(b)
+    }
+
+    private fun emitDisjunction(em: Emitter, body: GBody, b: Bindings) {
+        val atoms = em.heads
         if (atoms.size == 1) {
-            for (g in atoms.single().expand(b)) addNormal(g, body)
+            for (g in expand(em, atoms.single(), b)) addNormal(g, body)
             return
         }
-        val heads = atoms.flatMap { it.expand(b) }.distinct()
+        val heads = atoms.flatMap { expand(em, it, b) }.distinct()
         if (heads.isEmpty()) return
         if (heads.size == 1) {
             addNormal(heads.single(), body); return
@@ -2355,12 +2331,12 @@ internal class Grounder private constructor(
         }
     }
 
-    private fun emitChoice(elements: List<CompiledChoice>, body: GBody, b: Bindings) {
-        for (e in elements) {
+    private fun emitChoice(em: Emitter, body: GBody, b: Bindings) {
+        for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
                 val cond = groundBody(e.condition, bb) ?: return@execute
                 val full = body + cond
-                for (g in e.atom.expand(bb)) {
+                for (g in expand(em, e.atom, bb)) {
                     val id = intern(g)
                     if (certain[id]) continue
                     addPossible(g)
@@ -2478,6 +2454,7 @@ internal class Grounder private constructor(
                 val tuple = e.terms.map { it.eval(bb) ?: return@execute }
                 val cond = groundBody(e.condition, bb) ?: return@execute
                 out += GAggElement(tuple, cond.pos, cond.neg)
+                spend(WORK_PER_ELEMENT)
             }
         }
         val usable = when (agg.function) {
@@ -2540,26 +2517,51 @@ internal class Grounder private constructor(
      * and those for which [isCertain] must.
      */
     private inline fun rangeOf(fn: AggFunction, elements: List<GAggElement>, isCertain: (GAggElement) -> Boolean): AggRange {
-        val certainTuples = HashSet<List<Term>>()
-        val tuples = HashSet<List<Term>>()
-        for (e in elements) {
-            tuples += e.tuple
-            if (isCertain(e)) certainTuples += e.tuple
-        }
-        return when (fn) {
-            AggFunction.COUNT -> AggRange(Term.Num(certainTuples.size.toLong()), Term.Num(tuples.size.toLong()))
-            AggFunction.SUM -> {
-                val base = certainTuples.sumOf { (it.first() as Term.Num).value }
-                val weights = (tuples - certainTuples).map { (it.first() as Term.Num).value }
-                AggRange(Term.Num(base + weights.sumOf { minOf(it, 0) }), Term.Num(base + weights.sumOf { maxOf(it, 0) }))
-            }
-            AggFunction.MIN -> AggRange(extremeOf(fn, tuples), extremeOf(fn, certainTuples))
-            AggFunction.MAX -> AggRange(extremeOf(fn, certainTuples), extremeOf(fn, tuples))
-        }
+        val range = AggRange(fn)
+        for (e in elements) range.add(e.tuple, isCertain(e))
+        return range
     }
 
-    /** See [rangeOf]. */
-    private class AggRange(private val least: Term, private val greatest: Term) {
+    /** See [rangeOf]: the range for the elements [add]ed so far. */
+    private class AggRange(private val fn: AggFunction) {
+        private var least: Term = when (fn) {
+            AggFunction.COUNT, AggFunction.SUM -> Term.Num(0)
+            AggFunction.MIN, AggFunction.MAX -> extremeOf(fn, emptyList())
+        }
+        private var greatest: Term = least
+
+        /** For #count and #sum, which count a tuple once: the tuples added, and whether each is certain. */
+        private val tuples = HashMap<List<Term>, Boolean>()
+
+        /** Adds an element with this [tuple], which may hold, or must if [certain]; returns whether the range is another now. */
+        fun add(tuple: List<Term>, certain: Boolean): Boolean {
+            val low: Term
+            val high: Term
+            when (fn) {
+                AggFunction.COUNT, AggFunction.SUM -> {
+                    val known = tuples[tuple]
+                    if (known == true || known == certain) return false
+                    tuples[tuple] = certain
+                    // An uncertain tuple adds its weight or nothing; one that was uncertain adds its weight now.
+                    val weight = if (fn == AggFunction.COUNT) 1L else (tuple.first() as Term.Num).value
+                    val less = minOf(weight, 0)
+                    val more = maxOf(weight, 0)
+                    low = Term.Num((least as Term.Num).value + (if (certain) weight else less) - (if (known == null) 0 else less))
+                    high = Term.Num((greatest as Term.Num).value + (if (certain) weight else more) - (if (known == null) 0 else more))
+                }
+                AggFunction.MIN, AggFunction.MAX -> {
+                    val weight = tuple.first()
+                    val beyond = if (fn == AggFunction.MIN) CmpOp.LT else CmpOp.GT
+                    fun extreme(t: Term) = if (beyond.holds(TermOrder.compare(weight, t))) weight else t
+                    low = if (fn == AggFunction.MIN || certain) extreme(least) else least
+                    high = if (fn == AggFunction.MAX || certain) extreme(greatest) else greatest
+                }
+            }
+            if (low == least && high == greatest) return false
+            least = low
+            greatest = high
+            return true
+        }
 
         /**
          * Whether the [guards] hold for every value of the range (true), for none (false), or neither. They
@@ -2606,7 +2608,7 @@ internal class Grounder private constructor(
 
     /** Whether an instance with this aggregate is dropped (see [prunesDeferred]). */
     private fun cannotHold(fn: AggFunction, elements: List<GAggElement>, guards: List<GGuard>): Boolean =
-        if (definitions && !prunesAsForSolver) {
+        if (definitions) {
             rangeOf(fn, elements) { it.isUnconditional }.satisfies(guards) == Some(false)
         } else {
             !mayHold(fn, elements, guards)
@@ -2659,11 +2661,8 @@ internal class Grounder private constructor(
         return values.toSortedSet(TermOrder).toList() + certain
     }
 
-    /** The grounding fails, unless only the instances that are not for the solver have too many values (see [groundUnpruned]). */
-    private fun tooManyValues(fn: AggFunction): Nothing {
-        if (definitions && !prunesAsForSolver) throw EndPart()
+    private fun tooManyValues(fn: AggFunction): Nothing =
         raise.raise(KaspError.GroundingError("too many possible values for ${fn.symbol} assignment"))
-    }
 
     private fun candidateValues(fn: AggFunction, elements: List<GAggElement>): List<Term> {
         if (elements.all { it.isUnconditional }) return listOf(exactValue(fn, elements))
@@ -2680,6 +2679,7 @@ internal class Grounder private constructor(
                 var sums = hashSetOf(certainTuples.sumOf { w(it) })
                 for (t in uncertainTuples) {
                     val next = HashSet<Long>(sums)
+                    spend(WORK_PER_VALUE * sums.size)
                     for (s in sums) next += s + w(t)
                     sums = next
                     if (sums.size > MAX_AGGREGATE_VALUES) tooManyValues(fn)
@@ -2757,11 +2757,12 @@ internal class Grounder private constructor(
      * Whether a body is false is decided with the well-founded model of the ground program (see
      * [Bounds]): more precisely than the grounder above, whose dependencies are between predicates,
      * and in rare programs more precisely than gringo, which decides it while grounding. The ground
-     * program is not the solver's if that could depend on its pruning (see [ExternalDecisions]).
+     * program is not the solver's if that could depend on its pruning, unless it is too large without the
+     * pruning (see [ExternalDecisions]); only the solver's has auxiliary atoms, for encoded aggregates.
      */
     private fun decideExternals(): Map<Int, String> {
         if (externals.isEmpty() || cone.isEmpty()) return emptyMap()
-        val rules = groundRules.filter { r -> r.head.any { atomList[it].signature in cone } }
+        val rules = groundRules.filter { r -> r.head.any { atomList[it].signature in cone || atomList[it].predicate.startsWith(AUX_PREFIX) } }
         val bounds = Bounds(rules)
         val defined = BitSet()
         defined.or(certain)
@@ -2792,8 +2793,8 @@ internal class Grounder private constructor(
             atLeast.or(certain)
             atMost.set(0, atomList.size)
             while (true) {
-                val most = derive(rules.filter { r -> r.body.neg.none { atLeast[it] } }, ::possibly)
-                val least = derive(normal.filter { r -> r.body.neg.none { most[it] } }) { certainly() }
+                val most = derive(rules.filter { r -> r.body.neg.none { atLeast[it] } }, possibly = true)
+                val least = derive(normal.filter { r -> r.body.neg.none { most[it] } }, possibly = false)
                 val before = atLeast.cardinality() - atMost.cardinality()
                 atMost.and(most)
                 atLeast.or(least)
@@ -2801,79 +2802,127 @@ internal class Grounder private constructor(
             }
         }
 
-        /** A test of whether an aggregate literal may hold, if the atoms of [derived] may be true. */
-        private fun possibly(derived: BitSet): (GAggLit) -> Boolean {
-            val positive = Ranges(derived)
-            // A negated aggregate is not founded on what is derived, so it is judged by the last bound.
-            val negated = Ranges(atMost)
-            return { l -> (if (l.negated) negated else positive).holds(l).getOrElse { true } }
-        }
-
-        /** A test of whether an aggregate literal holds for certain. */
-        private fun certainly(): (GAggLit) -> Boolean {
-            val ranges = Ranges(atMost)
-            return { l -> ranges.holds(l).getOrElse { false } }
-        }
-
         /**
-         * The ranges of aggregates, when at most the atoms of [possible] are true, while the bounds stay the
-         * same. (The negative literals of the elements are judged by [atMost], the last bound.) The values
-         * of an assignment share the list of its elements, so each range is computed once for them.
-         * (Other aggregates do not share one: an aggregate without elements is never kept.)
+         * The ranges of aggregates, when at most the atoms of [atMost] are true, while the bounds stay the
+         * same. The values of an assignment share the list of its elements, so each range is computed once
+         * for them. (Other aggregates do not share one: an aggregate without elements is never kept.)
          */
-        private inner class Ranges(private val possible: BitSet) {
+        private inner class Ranges {
             private val known = IdentityHashMap<List<GAggElement>, AggRange>()
 
             /** Whether the aggregate literal [l] holds, if its range tells. */
             fun holds(l: GAggLit): Option<Boolean> {
                 val (fn, elements, guards) = l.aggregate
                 val range = known.getOrPut(elements) {
-                    val open = elements.filter { e -> e.pos.all { possible[it] } && e.neg.none { atLeast[it] } }
-                    rangeOf(fn, open) { e -> e.pos.all { atLeast[it] } && e.neg.none { atMost[it] } }
+                    rangeOf(fn, elements.filter { e -> e.pos.all { atMost[it] } && e.neg.none { atLeast[it] } }, ::isCertain)
                 }
                 return range.satisfies(guards).map { it != l.negated }
             }
         }
 
+        private fun isCertain(e: GAggElement): Boolean = e.pos.all { atLeast[it] } && e.neg.none { atMost[it] }
+
         /**
-         * The atoms derivable from [certain] by [rules], ignoring their negative literals; [aggregates] gives
-         * a test of whether an aggregate literal may be used, for the atoms derived so far.
+         * The range of a positive aggregate whose elements need atoms that are being derived: an element is added
+         * once they are. [users] are the rules whose aggregates have these elements (see [Ranges]).
          */
-        private fun derive(rules: List<GRule>, aggregates: (BitSet) -> (GAggLit) -> Boolean): BitSet {
+        private inner class GrowingRange(fn: AggFunction) {
+            val range = AggRange(fn)
+            val users = IntList()
+            var changed = false
+        }
+
+        /**
+         * The atoms derivable from [certain] by [rules], ignoring their negative literals, if a rule is used when
+         * its aggregates may hold ([possibly]), or when they hold for certain. The elements of a positive aggregate
+         * are [possibly] founded on the atoms derived so far; all others are judged by the last bounds
+         * (a negated aggregate is not founded on what is derived).
+         *
+         * The rules with aggregates are judged in rounds, when nothing follows from the others any more, but
+         * only those that were not judged yet or have an aggregate whose range has changed since. Every
+         * element is added to a range once, so all rounds together take no longer than the size of the rules, even if
+         * each round derives a single atom.
+         */
+        private fun derive(rules: List<GRule>, possibly: Boolean): BitSet {
             val out = BitSet().apply { or(certain) }
-            val missing = IntArray(rules.size)
-            val waiting = HashMap<Int, IntList>()
             val queue = ArrayDeque<Int>()
             fun add(atom: Int) {
                 if (!out[atom]) {
                     out.set(atom); queue.addLast(atom)
                 }
             }
-            rules.forEachIndexed { i, r ->
-                val open = r.body.pos.filterNot { out[it] }
-                missing[i] = open.size
-                open.forEach { waiting.getOrPut(it) { IntList() }.add(i) }
+            val fixed = Ranges()
+            val growing = IdentityHashMap<List<GAggElement>, GrowingRange>()
+            fun holds(l: GAggLit): Boolean {
+                val range = if (l.negated) null else growing[l.aggregate.elements]
+                return (if (range == null) fixed.holds(l) else range.range.satisfies(l.aggregate.guards)).getOrElse { possibly }
             }
-            rules.forEachIndexed { i, r -> if (missing[i] == 0 && r.body.aggs.isEmpty()) r.head.forEach(::add) }
-            var withAggregates = rules.indices.filter { rules[it].body.aggs.isNotEmpty() }
-            while (true) {
-                while (queue.isNotEmpty()) {
-                    val rs = waiting[queue.removeFirst()] ?: continue
-                    for (j in 0 until rs.size) {
-                        val i = rs[j]
-                        if (--missing[i] == 0 && rules[i].body.aggs.isEmpty()) rules[i].head.forEach(::add)
+
+            // What waits for atoms: the rules, and after them the elements of the growing ranges.
+            val elements = ArrayList<Pair<GAggElement, GrowingRange>>()
+            if (possibly) rules.forEachIndexed { i, r ->
+                for (l in r.body.aggs) if (!l.negated) {
+                    val range = growing.getOrPut(l.aggregate.elements) {
+                        GrowingRange(l.aggregate.function).also { g ->
+                            for (e in l.aggregate.elements) if (e.neg.none { atLeast[it] }) elements += e to g
+                        }
+                    }
+                    range.users.add(i)
+                }
+            }
+            val missing = IntArray(rules.size + elements.size)
+            val waiting = HashMap<Int, IntList>()
+            fun wait(i: Int, atoms: List<Int>) {
+                for (a in atoms) if (!out[a]) {
+                    missing[i]++
+                    waiting.getOrPut(a) { IntList() }.add(i)
+                }
+            }
+
+            // The rules with aggregates to judge in the next round (each once), and the ranges that changed since the last.
+            var toJudge = IntList()
+            val judging = BitSet()
+            val used = BitSet()
+            val changed = ArrayList<GrowingRange>()
+            fun judge(rule: Int) {
+                if (missing[rule] == 0 && !used[rule] && !judging[rule]) {
+                    judging.set(rule); toJudge.add(rule)
+                }
+            }
+            fun ready(i: Int) {
+                if (i < rules.size) {
+                    if (rules[i].body.aggs.isEmpty()) rules[i].head.forEach(::add) else judge(i)
+                } else {
+                    val (e, g) = elements[i - rules.size]
+                    if (g.range.add(e.tuple, isCertain(e)) && !g.changed) {
+                        g.changed = true; changed += g
                     }
                 }
-                if (withAggregates.isEmpty()) return out
-                val holds = aggregates(out)
-                val (used, rest) = withAggregates.partition { i -> missing[i] == 0 && rules[i].body.aggs.all(holds) }
-                if (used.isEmpty()) return out
-                for (i in used) rules[i].head.forEach(::add)
-                withAggregates = rest
+            }
+            rules.forEachIndexed { i, r -> wait(i, r.body.pos) }
+            elements.forEachIndexed { j, (e, _) -> wait(rules.size + j, e.pos) }
+            for (i in missing.indices) if (missing[i] == 0) ready(i)
+            while (true) {
+                while (queue.isNotEmpty()) {
+                    val waited = waiting[queue.removeFirst()] ?: continue
+                    for (j in 0 until waited.size) if (--missing[waited[j]] == 0) ready(waited[j])
+                }
+                for (g in changed) {
+                    g.changed = false
+                    for (j in 0 until g.users.size) judge(g.users[j])
+                }
+                changed.clear()
+                if (toJudge.isEmpty()) return out
+                val round = toJudge
+                toJudge = IntList()
+                judging.clear()
+                // All are judged before any is used: the atoms derived by one must not depend on the order.
+                for (j in 0 until round.size) if (rules[round[j]].body.aggs.all(::holds)) used.set(round[j])
+                for (j in 0 until round.size) if (used[round[j]]) rules[round[j]].head.forEach(::add)
             }
         }
 
-        private val ranges = Ranges(atMost)
+        private val ranges = Ranges()
 
         fun isTrue(atom: Int): Boolean = atLeast[atom]
 

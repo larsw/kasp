@@ -174,6 +174,9 @@ internal fun Term.compile(slot: (String) -> Int): Ev =
 internal abstract class Ex {
     abstract fun expand(b: Bindings): List<Term>
 
+    /** The number of values that [expand] gives, or more (some may be equal, or undefined). */
+    abstract fun count(b: Bindings): Long
+
     /** Whether [value] is one of the values. */
     open fun contains(value: Term, b: Bindings): Boolean = value in expand(b)
 
@@ -185,8 +188,21 @@ internal abstract class Ex {
     }
 }
 
+/** The number of values of the interval `lo..hi`. */
+private fun size(lo: Term?, hi: Term?): Long = when {
+    lo !is Term.Num || hi !is Term.Num || lo.value > hi.value -> 0L
+    else -> (hi.value - lo.value + 1).let { if (it > 0) it else Long.MAX_VALUE }
+}
+
+/** Sum and product of numbers that are not negative, at most [Long.MAX_VALUE]. */
+internal fun saturatedSum(a: Long, b: Long): Long = (a + b).let { if (it < 0) Long.MAX_VALUE else it }
+
+internal fun saturatedProduct(a: Long, b: Long): Long = if (a != 0L && b > Long.MAX_VALUE / a) Long.MAX_VALUE else a * b
+
 private class SingleEx(private val ev: Ev) : Ex() {
     override fun expand(b: Bindings): List<Term> = listOfNotNull(ev.eval(b))
+
+    override fun count(b: Bindings): Long = 1
 }
 
 private class IntervalEx(private val from: Ev, private val to: Ev) : Ex() {
@@ -201,6 +217,8 @@ private class IntervalEx(private val from: Ev, private val to: Ev) : Ex() {
         val hi = to.eval(b) as? Term.Num
         return value is Term.Num && lo != null && hi != null && value.value in lo.value..hi.value
     }
+
+    override fun count(b: Bindings): Long = size(from.eval(b), to.eval(b))
 }
 
 /** An interval whose bounds have intervals: `1..(2..3)` has the values of `1..2` and `1..3`. */
@@ -211,10 +229,17 @@ private class NestedIntervalEx(private val from: Ex, private val to: Ex) : Ex() 
             his.flatMap { hi -> if (lo is Term.Num && hi is Term.Num) (lo.value..hi.value).map(Term::Num) else emptyList() }
         }.distinct()
     }
+
+    override fun count(b: Bindings): Long {
+        val his = to.expand(b)
+        return from.expand(b).fold(0L) { n, lo -> his.fold(n) { m, hi -> saturatedSum(m, size(lo, hi)) } }
+    }
 }
 
 private class FnEx(private val name: String, private val args: List<Ex>) : Ex() {
     override fun expand(b: Bindings): List<Term> = cartesian(args.map { it.expand(b) }).map { Term.Fn(name, it) }
+
+    override fun count(b: Bindings): Long = args.fold(1L) { n, a -> saturatedProduct(n, a.count(b)) }
 }
 
 private class ArithEx(private val op: ArithOp, private val left: Ex, private val right: Ex) : Ex() {
@@ -225,15 +250,21 @@ private class ArithEx(private val op: ArithOp, private val left: Ex, private val
             rs.mapNotNull { r -> if (l is Term.Num && r is Term.Num) op.apply(l.value, r.value)?.let(Term::Num) else null }
         }
     }
+
+    override fun count(b: Bindings): Long = saturatedProduct(left.count(b), right.count(b))
 }
 
 private class MinusEx(private val arg: Ex) : Ex() {
     override fun expand(b: Bindings): List<Term> = arg.expand(b).mapNotNull { (it as? Term.Num)?.let { n -> Term.Num(-n.value) } }
+
+    override fun count(b: Bindings): Long = arg.count(b)
 }
 
 private class AbsEx(private val arg: Ex) : Ex() {
     override fun expand(b: Bindings): List<Term> =
         arg.expand(b).mapNotNull { (it as? Term.Num)?.let { n -> Term.Num(kotlin.math.abs(n.value)) } }
+
+    override fun count(b: Bindings): Long = arg.count(b)
 }
 
 internal fun Term.compileExpansion(slot: (String) -> Int): Ex =
