@@ -169,10 +169,19 @@ private suspend fun SequenceScope<Model>.enumerate(engine: Engine, models: Int) 
  * exclude the answer sets already found do not, so an iteration uses the shared engine for its first
  * answer set only. When it is asked for a second one, it takes the engine over, and the next run makes a
  * new one; if another run has used the engine meanwhile, the iteration makes one of its own.
+ *
+ * The engine also survives when the program grows, if all it has derived holds for the larger one ([grownTo]).
  */
-internal class KeptProgram(val gp: GroundProgram, private val tuning: SatTuning) {
-    /** The shared engine, unless there is none yet, or an iteration has taken it over. */
-    private var engine: Engine? = null
+internal class KeptProgram private constructor(
+    val gp: GroundProgram,
+    private val tuning: SatTuning,
+    /** The shared engine, unless there is none yet, or an iteration or a larger program has taken it over. */
+    private var engine: Engine?,
+) {
+    constructor(gp: GroundProgram, tuning: SatTuning) : this(gp, tuning, null)
+
+    /** Whether the next run on one thread goes on with what earlier ones have learnt. */
+    val hasEngine: Boolean get() = engine != null
 
     /** The searches of the shared engine so far; the last one is that of the answer set it holds. */
     private var searches = 0L
@@ -191,20 +200,33 @@ internal class KeptProgram(val gp: GroundProgram, private val tuning: SatTuning)
             answerSets(gp.assuming(assumed), models, optimization, strategy, tuning, counters, threads)
         }
 
+    /**
+     * [next], a larger program, for several runs. It gets the shared engine if this program is a bottom of it
+     * (see [GroundProgram.continuing]); runs of this program that go on then make engines of their own. The
+     * engine is extended when it is next used, so additions without a run in between cost one extension.
+     */
+    fun grownTo(next: GroundProgram): KeptProgram {
+        val continued = (if (engine == null) null else next.continuing(gp)) ?: return KeptProgram(next, tuning)
+        return KeptProgram(continued, tuning, engine).also { engine = null }
+    }
+
     private fun sharing(assumed: IntArray, models: Int, counters: SolverCounters): Sequence<Model> = sequence {
         val shared = engine ?: plainEngine(counters)
-        // Not kept while it searches: if that fails (out of memory, say), its state is unknown.
+        // Not kept while it is extended and searches: if that fails (out of memory, say), its state is unknown.
         engine = null
         val search = ++searches
         shared.sat.counters = counters
-        val found = timed(counters) { shared.sat.solve(shared.literals(assumed)) }
+        val found = timed(counters) {
+            shared.extendTo(gp)
+            shared.sat.solve(shared.literals(assumed))
+        }
         engine = shared
         counters.sizes(shared)
         if (!found) return@sequence
         val first = shared.model()
         yield(first)
         if (models == 1) return@sequence
-        val own = if (search == searches) shared.also { engine = null } else plainEngine(counters)
+        val own = if (engine === shared && search == searches) shared.also { engine = null } else plainEngine(counters)
         val more = timed(counters) {
             (if (own === shared) own.sat.blockDecisions() else own.exclude(first)) && own.assert(assumed)
         }
@@ -254,7 +276,7 @@ private fun timedEngine(
  *    for [CoreGuided] optimisation.
  */
 internal class Engine(
-    private val gp: GroundProgram,
+    private var gp: GroundProgram,
     var bound: LongArray?,
     private val strict: Boolean,
     useCosts: Boolean,
@@ -265,8 +287,8 @@ internal class Engine(
     private val shared: SharedBound? = null,
 ) : Theory {
     val sat = SatSolver(tuning, counters).also { it.cancellation = cancellation }
-    private val n = gp.size
-    private val atomVar = IntArray(n)
+    private val n: Int get() = gp.size
+    private var atomVar = IntArray(n)
     private val trueLit: Int
     private val falseLit: Int
 
@@ -274,8 +296,8 @@ internal class Engine(
     private val aggCache = HashMap<GAggregate, Int>()
     private val geqCache = HashMap<Pair<List<Pair<Int, Long>>, Long>, Int>()
 
-    private val ruleBody = IntArray(gp.rules.size)
-    private val ruleSupports = arrayOfNulls<IntArray>(gp.rules.size)
+    private var ruleBody = IntArray(gp.rules.size)
+    private var ruleSupports = arrayOfNulls<IntArray>(gp.rules.size)
 
     // Weak constraints
     private val costLits = IntList()
@@ -285,8 +307,8 @@ internal class Engine(
     private val offsets: LongArray
 
     // Unfounded set checking
-    private val componentOf = IntArray(n) { -1 }
-    private val localIndex = IntArray(n)
+    private var componentOf = IntArray(n) { -1 }
+    private var localIndex = IntArray(n)
     private val hcf = ArrayList<LoopComponent>()
     private val nonHcf = ArrayList<NonHcfComponent>()
 
@@ -295,18 +317,33 @@ internal class Engine(
         trueLit = posLit(t)
         falseLit = negLit(t)
         sat.addClause(intArrayOf(trueLit))
-        if (gp.inconsistent) sat.addClause(intArrayOf())
-        // Certain atoms (facts) are the constant true: they get no variable of their own, so the
-        // search does not depend on how many facts there are. Removing facts that no rule uses
-        // (as the push-down does) then gives the same SAT problem and the same answer-set order.
-        for (i in 0 until n) atomVar[i] = if (gp.certain[i]) t else sat.newVar(preferFalse = true)
-        translateRules()
+        translateRules(0, 0)
         val weakLevels = if (useCosts) translateWeak() else emptyList()
         levels = weakLevels.toLongArray()
         offsets = LongArray(levels.size)
         if (useCosts) computeOffsets()
-        buildComponents()
+        buildComponents(0)
         sat.theory = this
+    }
+
+    /**
+     * Goes on with [program], of which the program so far is a bottom (see [GroundProgram.continuing]): all
+     * clauses, learnt ones included, and loop nogoods stay, and those of the new atoms and rules are added.
+     * Not for an engine with a cost bound or clauses that exclude answer sets.
+     */
+    fun extendTo(program: GroundProgram) {
+        if (program === gp) return
+        val atoms = n
+        val rules = gp.rules.size
+        sat.backtrackToRoot()
+        gp = program
+        atomVar = atomVar.copyOf(n)
+        localIndex = localIndex.copyOf(n)
+        componentOf = componentOf.copyOf(n).also { it.fill(-1, atoms) }
+        ruleBody = ruleBody.copyOf(gp.rules.size)
+        ruleSupports = ruleSupports.copyOf(gp.rules.size)
+        translateRules(atoms, rules)
+        buildComponents(rules)
     }
 
     // ==========================================================================================
@@ -358,11 +395,17 @@ internal class Engine(
     // Rules and completion
     // ==========================================================================================
 
-    private fun translateRules() {
-        val supports = Array(n) { IntList(2) }
+    /** Translates the atoms from [firstAtom] and the rules from [firstRule] on; no such rule has an earlier atom in its head. */
+    private fun translateRules(firstAtom: Int, firstRule: Int) {
+        if (gp.inconsistent) sat.addClause(intArrayOf())
+        // Certain atoms (facts) are the constant true: they get no variable of their own, so the
+        // search does not depend on how many facts there are. Removing facts that no rule uses
+        // (as the push-down does) then gives the same SAT problem and the same answer-set order.
+        for (i in firstAtom until n) atomVar[i] = if (gp.certain[i]) varOf(trueLit) else sat.newVar(preferFalse = true)
+        val supports = Array(n - firstAtom) { IntList(2) }
         // Constraints first: the atoms they force (such as `:- not reached(X).`) are then known when
         // the other bodies are translated, which keeps those bodies short ([andLit]).
-        val order = gp.rules.indices.sortedBy { if (gp.rules[it].kind == HeadKind.CONSTRAINT) 0 else 1 }
+        val order = (firstRule until gp.rules.size).sortedBy { if (gp.rules[it].kind == HeadKind.CONSTRAINT) 0 else 1 }
         for (r in order) {
             val rule = gp.rules[r]
             val beta = bodyLit(rule.body)
@@ -371,7 +414,7 @@ internal class Engine(
                 HeadKind.CONSTRAINT -> sat.addClause(intArrayOf(negate(beta)))
                 HeadKind.CHOICE -> {
                     val h = rule.head.single()
-                    supports[h].add(beta)
+                    supports[h - firstAtom].add(beta)
                     ruleSupports[r] = intArrayOf(beta)
                 }
                 HeadKind.DISJUNCTIVE -> {
@@ -384,13 +427,13 @@ internal class Engine(
                         }
                     }
                     ruleSupports[r] = sup
-                    rule.head.forEachIndexed { i, h -> supports[h].add(sup[i]) }
+                    rule.head.forEachIndexed { i, h -> supports[h - firstAtom].add(sup[i]) }
                 }
             }
         }
-        for (a in 0 until n) {
+        for (a in firstAtom until n) {
             if (gp.certain[a]) continue
-            val s = supports[a].toIntArray()
+            val s = supports[a - firstAtom].toIntArray()
             if (trueLit in s) continue
             sat.addClause(s.filter { it != falseLit }.toIntArray() + negate(atomLit(a)))
         }
@@ -579,11 +622,13 @@ internal class Engine(
 
     private class NonHcfComponent(val id: Int, val atoms: IntArray, val rules: IntArray)
 
-    private fun buildComponents() {
+    /** Finds the loops through the rules from [firstRule] on: none of them goes through an earlier rule. */
+    private fun buildComponents(firstRule: Int) {
         val successors = arrayOfNulls<IntList>(n)
         val selfLoop = BooleanArray(n)
-        gp.rules.forEach { rule ->
-            if (rule.kind == HeadKind.CONSTRAINT) return@forEach
+        for (r in firstRule until gp.rules.size) {
+            val rule = gp.rules[r]
+            if (rule.kind == HeadKind.CONSTRAINT) continue
             // Facts are founded unconditionally: they never take part in loops.
             for (h in rule.head) for (b in rule.body.pos) {
                 if (gp.certain[h] || gp.certain[b]) continue
@@ -592,7 +637,8 @@ internal class Engine(
             }
         }
         val components = stronglyConnectedComponents(n) { successors[it] }
-        var nextId = 0
+        val firstId = hcf.size + nonHcf.size
+        var nextId = firstId
         val nonTrivial = ArrayList<IntArray>()
         for (c in components) {
             if (c.size == 1 && !selfLoop[c[0]]) continue
@@ -604,16 +650,18 @@ internal class Engine(
 
         val rulesOf = Array(nonTrivial.size) { IntList() }
         val headCycle = BooleanArray(nonTrivial.size)
-        gp.rules.forEachIndexed { r, rule ->
-            if (rule.kind == HeadKind.CONSTRAINT) return@forEachIndexed
-            val comps = rule.head.map { componentOf[it] }.filter { it >= 0 }
+        for (r in firstRule until gp.rules.size) {
+            val rule = gp.rules[r]
+            if (rule.kind == HeadKind.CONSTRAINT) continue
+            val comps = rule.head.map { componentOf[it] - firstId }.filter { it >= 0 }
             comps.distinct().forEach { rulesOf[it].add(r) }
             if (comps.size != comps.distinct().size) comps.groupingBy { it }.eachCount().forEach { (c, k) -> if (k > 1) headCycle[c] = true }
         }
 
-        for ((id, atoms) in nonTrivial.withIndex()) {
-            val rules = rulesOf[id].toIntArray()
-            if (headCycle[id]) {
+        for ((k, atoms) in nonTrivial.withIndex()) {
+            val id = firstId + k
+            val rules = rulesOf[k].toIntArray()
+            if (headCycle[k]) {
                 nonHcf += NonHcfComponent(id, atoms, rules)
                 continue
             }
