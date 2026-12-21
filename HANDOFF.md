@@ -4,7 +4,7 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 
 ## Where things stand
 
-- `main` has all the fixes below, pushed. POMs say `0.4.0-SNAPSHOT`. **0.4.0 is not tagged or released.** The whitepaper already calls it the fourth release.
+- **0.4.0 is released** (tag `v0.4.0`, GitHub release with the whitepaper PDF and the zip). POMs say `0.5.0-SNAPSHOT`.
 - Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding), #33 (undefined arithmetic in heads and choice bounds), #34 (choices that gringo treats as loops, for external atoms).
 - `mvn -q clean verify` is green on main: 972 tests in 57 specs, 97.7% line and 89.1% branch coverage.
 - The whitepaper is up to date with these (0 overfull or underfull boxes, 0 warnings, 43 pages). Its timings were measured at `1c77c9f`; the ground programs of all 22 benchmark cases are unchanged since.
@@ -28,19 +28,12 @@ Three attempts used a second grounding pass that only decides which external ato
 
 - Besides `main`, only `review-29-tests`, `review-29b-tests` and `review-29c-tests` (failing tests for #29). Keep them while #29 is open.
 
-## Release 0.4.0 checklist
+## How to release
 
-1. Re-read the paper once for 0.4.0 wording ("the fourth release").
-2. Release notes: lead with the API and behaviour changes.
-   - `Term.Abs` is new, which breaks exhaustive `when`.
-   - Answer-set order changed for programs with facts (#22) and can change for conditional choices (#25).
-   - Rules like `p(X) :- X = #count{a:q(X)}.` are now rejected as unsafe (#26); `Y = X+c` and `d(X+c)` now bind X.
-   - Intervals follow gringo (#30); local variables of choice and aggregate elements are scoped per element (#31).
-   - Strings order before function terms and `#min`/`#max` take every term (#28); `not` is rejected as a constant or function name.
-   - An undefined term in a head atom or choice bound drops the whole instance (#33); some choices now define `true`/`free` external atoms (#34).
-   - Some programs are now rejected as recursion through a non-convex aggregate, or reach a value limit.
-   - New: opt-in `pushDown`, `LiteralMapping`, `groundingThreads` / `--ground-threads`; `toGraph` writes `lang(...)`/`typed(...)` terms as literals.
-3. Set the version to 0.4.0, tag `v0.4.0`, create the GitHub release with the whitepaper PDF and the zip, then bump to `0.5.0-SNAPSHOT`. The v0.3.0 release (`ac06e41`) is the template.
+1. Re-read the whitepaper for the version wording, and measure again what has changed.
+2. Set the version in the three POMs, run `mvn clean verify` and `scripts/build-whitepaper.sh --clean`, commit `Release X.Y.Z`, tag `vX.Y.Z` (annotated, "kasp X.Y.Z"), push both.
+3. Create the GitHub release with `kasp-X.Y.Z-whitepaper.pdf` and `kasp-X.Y.Z.zip` (`git archive --format=zip --prefix=kasp-X.Y.Z/ vX.Y.Z`). The notes lead with API and behaviour changes.
+4. **Always** move the POMs to the next `-SNAPSHOT` version straight after the release, commit and push.
 
 ## Facts worth knowing
 
