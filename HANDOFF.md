@@ -28,8 +28,7 @@ Three attempts used a second grounding pass that only decides which external ato
 
 ## Branches on origin
 
-- Safe to delete: `review-26-tests` and `review-27-tests` (their tests are on main, one test of the latter was dropped on purpose), `whitepaper-26`.
-- Keep while #29 is open: the three `review-29*-tests` branches.
+- Besides `main`, only `review-29-tests`, `review-29b-tests` and `review-29c-tests` (failing tests for #29). Keep them while #29 is open.
 
 ## Release 0.4.0 checklist
 
