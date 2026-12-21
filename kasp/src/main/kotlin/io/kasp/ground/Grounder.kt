@@ -223,10 +223,10 @@ internal class Grounder private constructor(
      * does not define its head atom, but would if it had that atom for a body (see [keepExternals]). If the
      * choice had bounds, [bounds] is the constraint for them, and [values] those of its [boundVariables].
      */
-    private class OwnBodyInstance(val rule: GRule, val bounds: Option<RuleInfo>, val values: List<Any?>)
+    private data class OwnBodyInstance(val rule: GRule, val bounds: Option<RuleInfo>, val values: List<Any?>)
 
-    /** Only of rules for external atoms with the value true or free (see [CoreProgram.ownBodies]). */
-    private val ownBodyInstances = ArrayList<OwnBodyInstance>()
+    /** Only of rules for external atoms with the value true or free (see [CoreProgram.ownBodies]). A set, since many body instances give the same ground rule. */
+    private val ownBodyInstances = LinkedHashSet<OwnBodyInstance>()
     private var groundWeak: MutableCollection<GWeak> = LinkedHashSet()
     private var inconsistent = false
 
