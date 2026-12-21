@@ -272,10 +272,7 @@ private class Run(private val counters: SolverCounters, val threads: Int) {
     }
 
     /** The engines of a run are about equally large, so any of them may report its size. */
-    private fun sized(engine: Engine) {
-        counters.satVariables = engine.sat.variableCount.toLong()
-        counters.satClauses = engine.sat.clauseCount.toLong()
-    }
+    private fun sized(engine: Engine) = counters.sizes(engine)
 
     // ------------------------------------------------------------------------------------------
     // Portfolio: one answer set
@@ -397,8 +394,7 @@ private class Run(private val counters: SolverCounters, val threads: Int) {
                 cubes@ while (!stop.requested) {
                     val c = nextCube.getAndIncrement()
                     if (c >= cubes.size) break
-                    val cube = cubes[c]
-                    val assumptions = IntArray(cube.size) { k -> engine.atomLiteral(cube[k] ushr 1).let { if (cube[k] and 1 == 1) negate(it) else it } }
+                    val assumptions = engine.literals(cubes[c])
                     // A blocking clause contains the negated assumptions, so it excludes one answer
                     // set of this cube only and stays valid for the cubes this engine takes later.
                     var found = sat.solve(assumptions)

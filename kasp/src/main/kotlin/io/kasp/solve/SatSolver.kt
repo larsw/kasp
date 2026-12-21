@@ -172,8 +172,8 @@ internal data class SatTuning(
  */
 internal class SatSolver(
     private val tuning: SatTuning = SatTuning.DEFAULT,
-    /** Plain counters, bumped on the search paths. */
-    val counters: SolverCounters = SolverCounters(),
+    /** Plain counters, bumped on the search paths; replaced when a kept solver starts another run. */
+    var counters: SolverCounters = SolverCounters(),
 ) {
     private var numVars: Int = 0
 

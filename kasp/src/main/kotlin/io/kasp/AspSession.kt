@@ -1,0 +1,248 @@
+package io.kasp
+
+import arrow.core.Option
+import arrow.core.raise.Raise
+import arrow.core.raise.context.raise
+import arrow.core.toOption
+import io.kasp.ground.CoreRewriter
+import io.kasp.ground.GroundParallelism
+import io.kasp.ground.GroundProgram
+import io.kasp.ground.Grounder.Companion.ground
+import io.kasp.mapping.FactWriter
+import io.kasp.module.SchemaRewriter
+import io.kasp.solve.KeptProgram
+import io.kasp.solve.ModelSequence
+import io.kasp.solve.SatTuning
+import io.kasp.solve.SolverCounters
+import io.kasp.syntax.Atom
+import io.kasp.syntax.AtomLiteral
+import io.kasp.syntax.IncludeResolver
+import io.kasp.syntax.Literal
+import io.kasp.syntax.ParseUnit
+import io.kasp.syntax.Program
+import io.kasp.syntax.ProgramSource
+import io.kasp.syntax.Rule
+import io.kasp.syntax.Term
+import io.kasp.syntax.evaluate
+
+/**
+ * A program that can be solved repeatedly, under different assumptions, and grow in between (multi-shot
+ * solving). Made by [AspModule.session] or [Kasp.session]:
+ *
+ * ```
+ * val session = kasp { Kasp.session("{ a; b }. c :- a, b.") }
+ * kasp {
+ *     session.solve("a, not c").toList()   // the answer sets that contain a, but not c
+ *     session.add(":- b, not a.")          // from now on
+ *     session.solve().toList()
+ * }
+ * ```
+ *
+ * [solve] gives the answer sets that the whole program, with everything added so far, has when it is
+ * solved from scratch; the order, and so which one comes first, can differ. The session is faster because
+ * the program is ground once for all calls between two additions, and because on one thread and without
+ * weak constraints the solver keeps what it has learnt from call to call. The same calls in the same order
+ * give the same results on one thread.
+ *
+ * Only [add] changes the program, and nothing can be removed from it. What must be switched on and off is
+ * a choice with an assumption: `{ closed(R) } :- road(R).` and `solve("closed(a), not closed(b)")`.
+ *
+ * The solver is kept only while a call asks for one answer set. Once a second one is asked for, as `toList()`
+ * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver. For a yes or no
+ * question, use [isSatisfiable].
+ *
+ * A session, together with the answer sets it returns, is for one thread at a time.
+ */
+public class AspSession private constructor(
+    private var state: State,
+    private val options: SolveOptions,
+    private val tuning: SatTuning,
+    private val parallelism: GroundParallelism,
+) {
+    /** The time spent on grounding that no [solve] has reported yet. */
+    private var groundNanos = 0L
+
+    /** Set while [extend] runs: an addition made by a source it reads would be overwritten. */
+    private var extending = false
+
+    /** Everything the session was given, and its ground program. Never changed: [add] replaces it as a whole. */
+    private class State(
+        val source: ParseUnit,
+        /** The constants and schemas so far, without rules or data. */
+        val declarations: AspModule,
+        val facts: Set<Atom>,
+        val objects: ObjectContext,
+        val program: KeptProgram,
+        /** For assumptions, so that a call does not collect the schemas again. */
+        val rewriter: () -> SchemaRewriter,
+    ) {
+        /** The id of each atom of the ground program. */
+        val ids: Map<Atom, Int> by lazy { program.gp.atoms.withIndex().associate { (id, atom) -> atom to id } }
+    }
+
+    /** Adds rules, as [add] with a module increment does. */
+    context(_: Raise<KaspError>)
+    public fun add(rules: String): Unit = extend(AspModule().rules(rules))
+
+    /**
+     * Adds what [increment] declares: rules, inputs, facts, sources, outputs, schemas and constants, as if
+     * the module of this session had had them from the start. A `#const` also applies to the rules that
+     * are already there.
+     *
+     * The additions take effect at once: they are read and ground now, and if that raises an error, the
+     * session stays as it was. So every statement must be complete, and several additions are cheaper in
+     * one call. Inputs and sources are read once, now, and whole ([AspModule.pushDown] has no effect).
+     *
+     * Answer sets that an earlier [solve] returned stay valid. They are those of the program at that time.
+     */
+    context(_: Raise<KaspError>)
+    public fun add(increment: AspModule.() -> Unit): Unit =
+        extend(AspModule(state.declarations.name, state.declarations.mapper).apply(increment))
+
+    /**
+     * The answer sets in which the literals [assuming] hold, a comma-separated list such as
+     * `"col(oslo,red), not col(bergen,blue)"`; all answer sets if it is empty. The assumptions hold for
+     * this call only.
+     *
+     * Assuming `a, not b` is the same as adding the constraints `:- not a.` and `:- b.` An assumption gives
+     * its atom no support: if no rule derives `a`, there is no answer set. With weak constraints, the
+     * optimal answer sets are the best of those in which the assumptions hold.
+     *
+     * Every literal must be a ground atom or its negation, after constants are replaced and arithmetic is
+     * evaluated. Named notation needs all columns.
+     *
+     * The search happens while the result is read, see [AnswerSets]. [options] are those given when the
+     * session was made, unless others are given here. The constants and grounding threads were fixed then:
+     * here they must be left unset or be the same. If a [SolveOptions.monitor] is given, it observes this
+     * call, with the time spent on grounding since the previous call.
+     *
+     * @throws IllegalArgumentException if [options] have constants or [SolveOptions.groundingThreads] other
+     * than those of the session.
+     */
+    context(_: Raise<KaspError>)
+    public fun solve(assuming: String = "", options: SolveOptions = this.options): AnswerSets =
+        search(state.source.body(assuming, constantsWith(state.declarations)), options)
+
+    /** Like [solve] with text, for literals that are already terms: constants are not replaced in them. */
+    context(_: Raise<KaspError>)
+    public fun solve(assuming: Collection<AtomLiteral>, options: SolveOptions = this.options): AnswerSets =
+        search(assuming.toList(), options)
+
+    /**
+     * Whether there is an answer set in which the literals [assuming] hold; see [solve]. Asks for one answer
+     * set and ignores weak constraints, so it keeps the solver for the next call.
+     */
+    context(_: Raise<KaspError>)
+    public fun isSatisfiable(assuming: String = "", options: SolveOptions = this.options): Boolean =
+        solve(assuming, options.toDecide()).any()
+
+    /** Like [isSatisfiable] with text, for literals that are already terms. */
+    context(_: Raise<KaspError>)
+    public fun isSatisfiable(assuming: Collection<AtomLiteral>, options: SolveOptions = this.options): Boolean =
+        solve(assuming, options.toDecide()).any()
+
+    private fun SolveOptions.toDecide(): SolveOptions = copy(models = 1, optimization = Optimization.IGNORE)
+
+    /**
+     * Objects of [relation] in the first answer set in which the literals [assuming] hold, or
+     * [arrow.core.None] if there is no such answer set; see [solve] and [AspModule.first].
+     */
+    context(_: Raise<KaspError>)
+    public fun <T : Any> first(relation: Relation<T>, assuming: String = "", options: SolveOptions = this.options): Option<Set<T>> =
+        solve(assuming, options.copy(models = 1)).firstOrNull().toOption().map { it[relation] }
+
+    context(_: Raise<KaspError>)
+    private fun search(assuming: List<Literal>, options: SolveOptions): AnswerSets {
+        require(options.constants.isEmpty() || options.constants == this.options.constants) {
+            "the constants of a session are fixed when it is made: ${this.options.constants}, not ${options.constants}"
+        }
+        require(options.groundingThreads == 0 || options.groundingThreads == this.options.groundingThreadCount) {
+            "the grounding threads of a session are fixed when it is made: " +
+                "${this.options.groundingThreadCount}, not ${options.groundingThreads}"
+        }
+        val state = state
+        val atoms = assumptions(assuming)
+        val counters = SolverCounters()
+        options.monitor?.attach(counters)
+        counters.grounded(state.program.gp, groundNanos)
+        groundNanos = 0
+        val assumed = atoms.mapNotNull { (atom, negated) -> state.ids[atom]?.let { if (negated) it * 2 + 1 else it * 2 } }
+        // An atom that the ground program does not have is false in every answer set.
+        val models = if (atoms.any { !it.negated && it.atom !in state.ids }) {
+            ModelSequence.of(emptySequence())
+        } else {
+            state.program.answerSets(
+                assumed.distinct().toIntArray(), options.models, options.optimization, options.optimizationStrategy, counters, options.threads,
+            )
+        }
+        return toAnswerSets(state.program.gp, models, state.objects)
+    }
+
+    /** The [literals] with positional arguments and without arithmetic; an error unless all are ground (negated) atoms. */
+    context(_: Raise<KaspError>)
+    private fun assumptions(literals: List<Literal>): List<AtomLiteral> {
+        fun fail(literal: Literal, detail: String): Nothing = raise(KaspError.ConversionError(literal.toString(), "an assumption", detail))
+        if (literals.isEmpty()) return emptyList()
+        for (l in literals) {
+            if (l !is AtomLiteral) fail(l, "only atoms and negated atoms can be assumed")
+            if (l.atom.isNavigation) fail(l, "define an atom for the navigation in a rule, and assume that")
+        }
+        val rewritten = state.rewriter().rewrite(Program(listOf(Rule(null, literals)))).statements.single() as Rule
+        return rewritten.body.zip(literals) { literal, given ->
+            val (atom, negated) = literal as AtomLiteral
+            val args = atom.args.map { it.evaluate(emptyMap()) ?: fail(given, "every argument must have a value") }
+            AtomLiteral(Atom(atom.predicate, args), negated)
+        }
+    }
+
+    /** Reads and grounds [increment]. Nothing changes before all of that has succeeded. */
+    context(_: Raise<KaspError>)
+    private fun extend(increment: AspModule) {
+        check(!extending) { "add was called while another add of this session was reading its inputs" }
+        extending = true
+        try {
+            replaceState(increment)
+        } finally {
+            extending = false
+        }
+    }
+
+    context(_: Raise<KaspError>)
+    private fun replaceState(increment: AspModule) {
+        val source = state.source.copy().also { it.read(ProgramSource(increment.programText)) }
+        val declarations = state.declarations.declarationsWith(increment)
+        val rewriter = declarations.rewriters()
+        val program = rewriter().rewrite(source.program(constantsWith(declarations)))
+        val writer = FactWriter(declarations.mapper, HashMap(state.objects.identity))
+        val facts = state.facts + increment.readInputs(writer)
+        val start = System.nanoTime()
+        val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
+        groundNanos += System.nanoTime() - start
+        state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), KeptProgram(gp, tuning), rewriter)
+    }
+
+    private fun constantsWith(declarations: AspModule): Map<String, Term> = declarations.definedConstants + options.constants
+
+    override fun toString(): String = "AspSession(${state.declarations.name})"
+
+    internal companion object {
+        private val EMPTY = GroundProgram(emptyList(), BooleanArray(0), BooleanArray(0), emptyList(), emptyList(), inconsistent = false)
+
+        /** A session with [module]; the tests choose [tuning] and [parallelism]. */
+        context(_: Raise<KaspError>)
+        fun open(
+            module: AspModule,
+            options: SolveOptions,
+            tuning: SatTuning = SatTuning.DEFAULT,
+            parallelism: GroundParallelism = GroundParallelism(options.groundingThreadCount),
+        ): AspSession {
+            val nothing = State(
+                ParseUnit(IncludeResolver.NONE), AspModule(module.name, module.mapper), emptySet(),
+                ObjectContext(module.mapper, emptyMap()), KeptProgram(EMPTY, tuning),
+                // Replaced by `extend` below before any assumption can be read.
+                { SchemaRewriter(emptyMap(), emptyMap(), module.mapper) },
+            )
+            return AspSession(nothing, options, tuning, parallelism).also { it.extend(module) }
+        }
+    }
+}

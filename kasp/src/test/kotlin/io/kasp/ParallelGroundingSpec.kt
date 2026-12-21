@@ -496,7 +496,7 @@ internal class ParallelGroundingSpec : FunSpec({
  * arithmetic in recursive heads is taken modulo a constant, function terms only go to a predicate that
  * no body uses, and so does the value of an aggregate over atoms that may be recursive.
  */
-private class RandomProgram(private val r: Random) {
+internal class RandomProgram(private val r: Random) {
     private val size = r.nextInt(3, 8)
     private val arity = List(6) { r.nextInt(1, 3) }
     private val variables = listOf("X", "Y", "Z", "W")

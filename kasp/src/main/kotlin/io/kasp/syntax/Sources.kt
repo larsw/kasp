@@ -53,6 +53,14 @@ internal class ParseUnit(private val includes: IncludeResolver) {
     private val files = HashSet<Path>()
     private var pooled = false
 
+    /** A copy that can read further sources without changing this one. */
+    fun copy(): ParseUnit = ParseUnit(includes).also {
+        it.statements += statements
+        it.constants += constants
+        it.files += files
+        it.pooled = pooled
+    }
+
     /** Reads [source] and, after it, the files it includes, each at the position of its directive. */
     context(raise: Raise<KaspError>)
     fun read(source: ProgramSource) {
@@ -77,10 +85,18 @@ internal class ParseUnit(private val includes: IncludeResolver) {
     /** The program, with [overrides] taking precedence over the `#const` declarations read. */
     fun program(overrides: Map<String, Term>): Program {
         val all = constants + overrides
-        val substitute: (Term) -> Term = { t -> if (t is Term.Sym) all[t.name] ?: t else t }
-        val substituted = if (all.isEmpty()) statements else statements.map { it.mapTerms(substitute) }
+        val substituted = if (all.isEmpty()) statements else statements.map { it.mapTerms(substitution(all)) }
         return Program(if (pooled) substituted.flatMap { it.unpool() } else substituted)
     }
+
+    /** The literals of [text], a rule body or nothing, with the constants that [program] would use. */
+    context(raise: Raise<KaspError>)
+    fun body(text: String, overrides: Map<String, Term>): List<Literal> {
+        val literals = Parser(Lexer(text, raise).tokenize(), raise).singleBody()
+        return literals.map { it.mapTerms(substitution(constants + overrides)) }
+    }
+
+    private fun substitution(values: Map<String, Term>): (Term) -> Term = { t -> if (t is Term.Sym) values[t.name] ?: t else t }
 
     /** A parse error in a file says which file it is in. */
     private fun KaspError.locatedIn(source: ProgramSource): KaspError = when {
