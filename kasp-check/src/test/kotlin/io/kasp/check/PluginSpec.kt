@@ -129,7 +129,10 @@ class PluginSpec : FunSpec({
     }
 
     // Without -Xreport-all-warnings, K2 reports no warnings when there are errors.
-    val diagnostics = Compiler.compile(mapOf("Positions.kt" to positions, "Open.kt" to open), listOf("-Xreport-all-warnings"))
+    // Open.kt in a compilation of its own: a text that ends inside a statement switches the checks off for the
+    // whole compilation.
+    val diagnostics = Compiler.compile(mapOf("Positions.kt" to positions), listOf("-Xreport-all-warnings")) +
+        Compiler.compile(mapOf("Open.kt" to open), listOf("-Xreport-all-warnings"))
 
     fun found(file: String) = diagnostics.filter { File(it.file).name == file }.map { Triple(it.name, it.line, it.column) }
 
@@ -169,12 +172,24 @@ class PluginSpec : FunSpec({
         )
     }
 
-    test("a text that ends inside a statement is a warning, and then no other text of the file is checked") {
+    test("a text that ends inside a statement is a warning, and then no other text of the compilation is checked") {
         found("Open.kt") shouldContainExactlyInAnyOrder expect(
             open,
             Triple("KASP_INCOMPLETE", "p(X) :- q(X),", 0),
         )
         diagnostics.single { it.name == "KASP_INCOMPLETE" }.severity shouldBe CompilerMessageSeverity.WARNING
+    }
+
+    test("a call that does not resolve is no text: rules(5) neither warns nor switches the checks off") {
+        val header = "package snippets\n\nimport io.kasp.aspModule\n\n"
+        val found = Compiler.compile(
+            mapOf(
+                "Typo.kt" to header + "fun typo() = aspModule { rules(5) }\n",
+                "Unsafe.kt" to header + "fun unsafe() = aspModule { +\"p(X) :- q(Y).\" }\n",
+            ),
+            listOf("-Xreport-all-warnings"),
+        )
+        found.mapNotNull { it.name } shouldBe listOf("KASP_UNSAFE_RULE")
     }
 
     test("the messages name the diagnostic and say what kasp would say") {

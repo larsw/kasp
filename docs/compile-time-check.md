@@ -507,21 +507,28 @@ differs from the design above:
   `session`, `AspSession.add` and assumption strings are not checked.
 - **Diagnostics.** `KASP_SYNTAX`, `KASP_UNSAFE_RULE`, `KASP_GROUNDING` (an aggregate without a comparison),
   `KASP_NAVIGATION` (a navigation atom in a head), and two warnings: `KASP_INCOMPLETE` for a text that ends
-  inside a statement, and `KASP_CHECK_FAILED` if the plug-in throws on a text (a bug, or a compiler it does
-  not fit), so that it never fails a compilation by itself. A nested aggregate and `#include` are syntax
+  inside a statement, and `KASP_CHECK_FAILED` if the plug-in throws on a text (a bug, a compiler it does
+  not fit, or a `StackOverflowError` of kasp's parser on a term nested hundreds deep), so that it never
+  fails a compilation by itself. A call that resolves with an error (`rules(5)`) is not a text. A nested aggregate and `#include` are syntax
   errors in kasp's parser, so they come as `KASP_SYNTAX`. K2 drops warnings from a file with errors unless
   `-Xreport-all-warnings` is given.
 - **Constants with variables.** kasp accepts `#const n = X.`, and then `p(X) :- q(n).` is safe in the
   module although it is unsafe alone. A statement is therefore not reported as unsafe if a constant occurs
   where it could bind a variable: in a positive atom, an equality or an aggregate or choice condition.
   The "independent of constants" assumption above was wrong for this case.
-- **Split statements.** Instead of module scopes (not built before stage 2), the unit is the file: if any
-  module text in a file ends inside a statement, string or comment, that text gets the `KASP_INCOMPLETE`
-  warning and no other text in the file is checked. Checking all but the first statement of the other texts,
-  as planned, gave false errors in the differential test: a text that continues another may start inside
-  a string, a comment or a navigation path, so where its statements end is unknown too. A text that ends
-  inside a statement is always a warning, also when the next text completes the statement, and its last
-  statement is not checked.
+- **Split statements.** Instead of module scopes (not built before stage 2), the unit is the compilation:
+  if any module text in any file of it ends inside a statement, string or comment, that text gets the
+  `KASP_INCOMPLETE` warning and no other text of the compilation is checked. A module can be passed to a
+  function in another file, so a file is not enough (review finding). Checking all but the first statement
+  of the other texts, as planned, gave false errors in the differential test: a text that continues another
+  may start inside a string, a comment or a navigation path, so where its statements end is unknown too.
+  A text that ends inside a statement is always a warning, also when the next text completes the statement,
+  and its last statement is not checked. `@Suppress("KASP_INCOMPLETE")` hides the warning but the checks
+  stay off. After a hole that is not numeric, the known rest of the text is read alone for this:
+  `"$s p(X) :- q(X),"` ends inside a statement. Not seen, and left to the contract: a text that ends with
+  such a hole, and a hole whose value leaves a string, comment or bracket open. The files are found through
+  the session's `FirProvider` (`getFirFilesByPackage` for every package name), read once per compilation.
+  Main and test sources are separate compilations, and so are the modules of a multiplatform project.
 - **Statement boundaries.** A `.` ends a statement only outside square brackets (navigation paths) and
   outside a dotted column name (`address.city:`). Where the splitter is unsure it keeps two statements
   together, which still parse as in the whole text. The weight of a weak constraint and the `[true]` value of
@@ -530,13 +537,18 @@ differs from the design above:
 - **Look-ahead at holes.** kasp's lexer reads one character ahead (`#` before `show`, `.` before `.`,
   `!` before `=`), so a statement or a rejected character right before a hole or at the end of a truncated
   text is not checked either.
-- **Text model.** `trimIndent`, `trim`, `trimStart` and `trimEnd` only change white space, which ASP
-  ignores outside strings, so they are passed over; `trimMargin` with a constant prefix is applied exactly
-  (with a map of offsets), and with a hole in the text it makes the whole text unknown. Constant `Char`,
-  `Boolean`, integer and `null` values in templates are folded.
+- **Text model.** `trimIndent`, `trimMargin` (with a constant prefix), `trim`, `trimStart` and `trimEnd` are
+  applied as the standard library does, with a map of offsets. They are not neutral: when more text follows,
+  dropping the last line break lets a `%` comment run into it, and dropping white space can join tokens
+  (`"d(1. ".trim() + ".2)."` is `d(1..2).`); trimIndent also turns a lone `\r` into a line break (review
+  finding; the first version passed over all but `trimMargin`). A numeric hole stands for one non-white
+  character, which its text always is to these functions; a hole that is not numeric makes the result
+  unknown. Constant `Char`, `Boolean`, integer and `null` values in templates are folded.
 - **Options.** `kotlin-maven-plugin` passes `<pluginOptions>` only to plug-ins that ship a Maven extension,
-  which kasp-check does not; the severity option is given as `<args>` with `-P
-  plugin:io.kasp.check:severity=warning`.
+  which kasp-check does not; the options are given as `<args>` with `-P
+  plugin:io.kasp.check:severity=warning`. A second option, `versionWarning=false`, leaves out the
+  switch-off warning under another Kotlin version, which has no place in the source for `@Suppress`; with
+  `-Werror` that warning, `KASP_INCOMPLETE` and `KASP_CHECK_FAILED` fail the build.
 - **Version guard.** The registrar compares `KotlinCompilerVersion.VERSION` with the version kasp-check was
   built for (a filtered resource) before it loads any FIR class. Verified with Kotlin 2.4.21: one warning,
   no check, the build succeeds. Kotlin 2.3.21 cannot compile against kasp itself (its `kotlin-reflect`
@@ -552,7 +564,11 @@ differs from the design above:
   kasp's and kasp-rdf's tests, `examples/` and the README must give no finding, except three in tests that
   expect kasp to reject them (`CorpusSpec`); and random modules split into texts, forms and templates, where
   every reported error must be an error at run time and a syntax error a parse error (`DifferentialSpec`,
-  400 modules per build, more with `-Dkasp.fuzz.factor=N -Dkasp.fuzz.seedOffset=K`).
+  400 modules per build, more with `-Dkasp.fuzz.factor=N -Dkasp.fuzz.seedOffset=K`). Its texts include
+  trimmed parts followed by more text, and half its modules are mostly valid. It compiles all cases
+  together (where only `KASP_INCOMPLETE` may come), then those without such a text. `Review18Spec` holds
+  the review's cases; the trimming functions are compared with the standard library over random strings
+  with `\r`, tabs, unicode white space and holes.
 
 ## Prototypes
 

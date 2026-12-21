@@ -252,8 +252,10 @@ would reject whatever else the module holds:
 | `KASP_GROUNDING` | an aggregate without a comparison |
 | `KASP_NAVIGATION` | a navigation atom in a rule head |
 | `KASP_INCOMPLETE` (warning) | a text that ends inside a statement, string or comment |
+| `KASP_CHECK_FAILED` (warning) | the plug-in could not check a text (for example a term nested hundreds deep) |
 
-Text is followed through string literals, raw strings, `trimIndent`, `trimMargin`, `+` and `const val`s.
+Text is followed through string literals, raw strings, `+`, `const val`s, and `trimIndent`, `trimMargin`,
+`trim`, `trimStart` and `trimEnd`, which the plug-in applies as Kotlin does.
 A statement with a template hole (`${x}`) is not checked, nor anything after a hole whose type is not a
 number or `Boolean`, nor text the compiler does not know (a variable, a function result). Predicates that
 nothing defines are not errors in ASP and are not reported. `Kasp.solve(text)`, sessions and assumptions
@@ -262,7 +264,11 @@ are not checked yet.
 The check relies on a rule kasp itself does not enforce: **each text given to `rules`, `+=` or `+` holds
 whole statements.** kasp joins a module's texts with line breaks, so a statement split over two texts
 still runs, but the plug-in would check the parts alone. It warns about a text that ends inside a
-statement, and then checks no other text in that file.
+statement, and then checks no other text in the same compilation (the main or the test sources of a
+Maven module), since a module can be passed anywhere; it stays so if you `@Suppress("KASP_INCOMPLETE")`
+the warning. A text whose end the compiler does not know (`"p(X) :- $rest"`) is taken to be whole, and
+so is one whose template value leaves a string or comment open; split statements there go unnoticed and
+may give false errors.
 
 `@Suppress("KASP_UNSAFE_RULE")` (or another name from the table) on a declaration silences that kind there.
 To make every finding a warning, pass an option to the compiler:
@@ -277,8 +283,11 @@ To make every finding a warning, pass an option to the compiler:
 ```
 
 The plug-in is built for the Kotlin version of its kasp release (2.5.0 for this one). Under another
-Kotlin version it gives one warning and checks nothing; the build goes on. IntelliJ does not run it
-while you type.
+Kotlin version it gives one warning and checks nothing; the build goes on, unless warnings are errors
+(`-Werror`, `<arg>-Werror</arg>`). That warning has no place in the source, so `@Suppress` cannot reach it;
+`<arg>plugin:io.kasp.check:versionWarning=false</arg>` (after `<arg>-P</arg>`) leaves it out.
+`-Werror` also fails the build on `KASP_INCOMPLETE` and `KASP_CHECK_FAILED`, which `@Suppress` can
+silence. IntelliJ does not run the plug-in while you type.
 
 ### Solving repeatedly
 

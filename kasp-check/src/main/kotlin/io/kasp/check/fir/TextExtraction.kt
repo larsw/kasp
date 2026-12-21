@@ -2,6 +2,8 @@ package io.kasp.check.fir
 
 import io.kasp.check.AspText
 import io.kasp.check.Piece
+import io.kasp.check.trim
+import io.kasp.check.trimIndent
 import io.kasp.check.trimMargin
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.fir.FirSession
@@ -24,9 +26,10 @@ import org.jetbrains.kotlin.types.ConstantValueKind
  * The text of a String expression as far as the compiler knows it: string literals with the source offset of
  * each character (inside raw and escaped strings), constants (`const val`, literals of other types, and
  * concatenations of them) at the place they are used, and holes for the rest, numeric if their type is a
- * non-null `Int`, `Long`, `Short`, `Byte` or `Boolean`. `trimIndent()` and `trim()` are ignored: they change
- * only white space at the start and end of lines, which ASP ignores (but for the text of an ASP string that
- * spans lines, which no check reads). `trimMargin()` is applied.
+ * non-null `Int`, `Long`, `Short`, `Byte` or `Boolean`. `trimIndent()`, `trimMargin()`, `trim()`, `trimStart()`
+ * and `trimEnd()` are applied as the standard library does; they are not neutral, since the text may go on
+ * after them (a '%' comment that loses its line break runs into the next text). With a hole in the text that
+ * is not numeric, their result is one hole.
  */
 internal class TextExtraction(private val session: FirSession) {
     fun text(e: FirExpression, depth: Int = 0): AspText {
@@ -60,7 +63,15 @@ internal class TextExtraction(private val session: FirSession) {
         val args = e.arguments
         return when {
             id.classId == null && id.packageName.asString() == "kotlin.text" && args.isEmpty() &&
-                name in setOf("trimIndent", "trim", "trimStart", "trimEnd") && receiver.isString() -> text(receiver, depth + 1)
+                name in TRIMS && receiver.isString() -> {
+                    val text = text(receiver, depth + 1)
+                    when (name) {
+                        "trimIndent" -> text.trimIndent()
+                        "trimStart" -> text.trim(end = false)
+                        "trimEnd" -> text.trim(start = false)
+                        else -> text.trim()
+                    } ?: hole(e)
+                }
             id.classId == null && id.packageName.asString() == "kotlin.text" && name == "trimMargin" && receiver.isString() -> {
                 val prefix = if (args.isEmpty()) "|" else args.singleOrNull()?.let { constant(it, depth + 1) } ?: return hole(e)
                 text(receiver, depth + 1).trimMargin(prefix) ?: hole(e)
@@ -71,7 +82,7 @@ internal class TextExtraction(private val session: FirSession) {
         }
     }
 
-    private fun FirExpression.isString(): Boolean =
+    fun FirExpression.isString(): Boolean =
         (resolvedType.fullyExpandedType(session) as? ConeClassLikeType)?.let {
             !it.isMarkedNullable && it.lookupTag.classId.asString() == "kotlin/String"
         } == true
@@ -163,6 +174,7 @@ internal class TextExtraction(private val session: FirSession) {
 
     private companion object {
         const val MAX_DEPTH = 32
+        val TRIMS = setOf("trimIndent", "trim", "trimStart", "trimEnd")
         val NUMERIC = setOf("kotlin/Int", "kotlin/Long", "kotlin/Short", "kotlin/Byte", "kotlin/Boolean")
     }
 }

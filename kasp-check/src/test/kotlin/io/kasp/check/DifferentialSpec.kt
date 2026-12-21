@@ -27,10 +27,17 @@ class DifferentialSpec : FunSpec({
     test("every module the plug-in reports an error for fails when solved ($cases modules)") {
         val random = Random(seed)
         val modules = (0 until cases).map { Generator(random).module(it) }
-        val diagnostics = Compiler.compile(modules.associate { "Case${it.index}.kt" to it.kotlin() }, listOf("-Xreport-all-warnings"))
+        fun compile(cases: List<Module>) = Compiler.compile(cases.associate { "Case${it.index}.kt" to it.kotlin() }, listOf("-Xreport-all-warnings"))
         fun case(d: Diagnostic) = File(d.file).name.removePrefix("Case").removeSuffix(".kt").toInt()
-        diagnostics.filter { it.isError && it.name == null }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
-        val byCase = diagnostics.filter { it.name != null }.groupBy { case(it) }
+        // All cases in one compilation: some text ends inside a statement, so only KASP_INCOMPLETE warnings come.
+        val all = compile(modules)
+        all.filter { it.isError && it.name == null }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
+        all.filter { it.name != null && it.name != "KASP_INCOMPLETE" }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
+        val open = all.filter { it.name == "KASP_INCOMPLETE" }.map { case(it) }.toSet()
+        // Then the cases without such a text, together: they are checked.
+        val diagnostics = compile(modules.filter { it.index !in open })
+        diagnostics.filter { it.isError && it.name == null || it.name == "KASP_CHECK_FAILED" }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
+        val byCase = diagnostics.filter { it.name != null }.groupBy { case(it) } + all.filter { it.name != null }.groupBy { case(it) }
 
         val wrong = ArrayList<String>()
         var failing = 0
@@ -63,20 +70,41 @@ private sealed interface Part {
     data class StringHole(val value: String) : Part
 }
 
-private enum class Form { PLUS, RAW, INDENT, MARGIN, RULES, ASSIGN, CONCAT, CONST }
+/**
+ * How a text is written in Kotlin. TRIM and INDENT_PLUS are a trimmed text followed by more text:
+ * `+(" a ".trim() + "b")` and `+("""..a..""".trimIndent() + "b")`, where trimming changes what the two
+ * parts make together.
+ */
+private enum class Form { PLUS, RAW, INDENT, MARGIN, RULES, ASSIGN, CONCAT, CONST, TRIM, INDENT_PLUS }
 
-private class Fragment(val parts: List<Part>, val form: Form) {
-    val value: String get() = parts.joinToString("") { p -> when (p) { is Part.Text -> p.text; is Part.IntHole -> p.value.toString(); is Part.StringHole -> p.value } }
+private val TRIMS = listOf("trim", "trimStart", "trimEnd")
+
+/** A text: [parts], and for TRIM and INDENT_PLUS the [tail] after the trimmed parts, the white space [pad] around them and which [trim]. */
+private class Fragment(val parts: List<Part>, val form: Form, val tail: List<Part> = emptyList(), val pad: String = "", val trim: String = "trim") {
+    val all: List<Part> get() = parts + tail
+    val value: String get() = valueOf(all)
+    val head: String get() = valueOf(parts)
+    val rest: String get() = valueOf(tail)
+
+    private fun valueOf(ps: List<Part>) = ps.joinToString("") { p -> when (p) { is Part.Text -> p.text; is Part.IntHole -> p.value.toString(); is Part.StringHole -> p.value } }
 }
 
 private class Module(val index: Int, val schemas: List<List<String>>, val fragments: List<Fragment>) {
-    private val holes = fragments.flatMap { f -> f.parts.filter { it !is Part.Text } }
+    private val holes = fragments.flatMap { f -> f.all.filter { it !is Part.Text } }
 
     /** The texts as the module gets them at run time. */
     fun texts(): List<String> = fragments.map { f ->
         when (f.form) {
             Form.INDENT -> indented(f.value).trimIndent()
             Form.MARGIN -> margined(f.value).trimMargin()
+            Form.TRIM -> (f.pad + f.head + f.pad).let {
+                when (f.trim) {
+                    "trimStart" -> it.trimStart()
+                    "trimEnd" -> it.trimEnd()
+                    else -> it.trim()
+                }
+            } + f.rest
+            Form.INDENT_PLUS -> indented(f.head).trimIndent() + f.rest
             else -> f.value
         }
     }
@@ -104,7 +132,7 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
         for (s in schemas) appendLine("    schema(${s.joinToString(", ") { "\"$it\"" }})")
         var hole = 0
         for ((i, f) in fragments.withIndex()) {
-            fun template(raw: Boolean, text: (String) -> String = { it }) = f.parts.joinToString("") { p ->
+            fun template(raw: Boolean, parts: List<Part> = f.parts, text: (String) -> String = { it }) = parts.joinToString("") { p ->
                 when (p) {
                     is Part.Text -> if (raw) text(p.text) else escaped(p.text)
                     else -> "\${p${hole++}}"
@@ -123,6 +151,14 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
                     "+(\"${all.substring(0, cut)}\" + \"${all.substring(cut)}\")"
                 }
                 Form.CONST -> "+C${index}_$i"
+                Form.TRIM -> {
+                    val head = escaped(f.pad) + template(false) + escaped(f.pad)
+                    "+(\"$head\".${f.trim}() + \"${template(false, f.tail)}\")"
+                }
+                Form.INDENT_PLUS -> {
+                    val head = indented(template(true))
+                    "+(\"\"\"$head\"\"\".trimIndent() + \"${template(false, f.tail)}\")"
+                }
             }
             appendLine("    $line")
         }
@@ -153,6 +189,7 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
                 '$' -> append("\\$")
                 '\n' -> append("\\n")
                 '\t' -> append("\\t")
+                '\r' -> append("\\r")
                 else -> append(c)
             }
         }
@@ -275,7 +312,14 @@ private class Generator(val random: Random) {
         val fragments = texts.mapIndexed { j, t ->
             val form = Form.entries[random.nextInt(Form.entries.size)]
             val constant = form == Form.CONST || form == Form.MARGIN || split
-            Fragment(if (constant) listOf(Part.Text(t)) else templated(t), form)
+            fun parts(x: String) = if (constant) listOf(Part.Text(x)) else templated(x)
+            if (form == Form.TRIM || form == Form.INDENT_PLUS) {
+                val at = random.nextInt(t.length + 1)
+                val pad = if (form == Form.TRIM) pick(listOf(" ", "\n", "\r", "\t", "  \n  ", "\r\n")) else ""
+                Fragment(parts(t.substring(0, at)), form, parts(t.substring(at)), pad, pick(TRIMS))
+            } else {
+                Fragment(parts(t), form)
+            }
         }
         return Module(index, listOf(listOf("person", "name", "age")), fragments)
     }

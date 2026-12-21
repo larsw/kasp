@@ -36,7 +36,7 @@ private class KaspFirRegistrar(private val diagnostics: KaspDiagnostics) : FirEx
 
 private class KaspCheckers(session: FirSession, diagnostics: KaspDiagnostics) : FirAdditionalCheckersExtension(session) {
     override val expressionCheckers: ExpressionCheckers = object : ExpressionCheckers() {
-        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(ModuleTextChecker(diagnostics))
+        override val functionCallCheckers: Set<FirFunctionCallChecker> = setOf(ModuleTextChecker(session, diagnostics))
     }
 }
 

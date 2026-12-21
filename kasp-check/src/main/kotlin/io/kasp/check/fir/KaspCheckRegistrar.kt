@@ -18,6 +18,8 @@ internal const val PLUGIN_ID: String = "io.kasp.check"
 
 internal val SEVERITY: CompilerConfigurationKey<String> = CompilerConfigurationKey.create("kasp-check severity")
 
+internal val VERSION_WARNING: CompilerConfigurationKey<String> = CompilerConfigurationKey.create("kasp-check versionWarning")
+
 /**
  * The entry point of kasp-check, found by the compiler through `META-INF/services`. It registers the checks
  * only under the Kotlin version it was built for: the compiler's API for plug-ins changes between releases,
@@ -35,6 +37,7 @@ public class KaspCheckRegistrar : CompilerPluginRegistrar() {
         val running = KotlinCompilerVersion.VERSION
         val built = builtFor()
         if (running != built) {
+            if (configuration.get(VERSION_WARNING) == "false") return
             warn(configuration, "kasp-check $KASP_VERSION is built for Kotlin $built and is switched off under Kotlin $running: ASP text is not checked")
             return
         }
@@ -80,13 +83,18 @@ public class KaspCheckRegistrar : CompilerPluginRegistrar() {
     }
 }
 
-/** The options of kasp-check: `severity=warning` reports every finding as a warning instead of an error. */
+/**
+ * The options of kasp-check: `severity=warning` reports every finding as a warning instead of an error, and
+ * `versionWarning=false` switches the plug-in off without a warning under a Kotlin version it was not built
+ * for (that warning has no place in the source, so `@Suppress` cannot reach it).
+ */
 @OptIn(ExperimentalCompilerApi::class)
 public class KaspCheckCommandLineProcessor : CommandLineProcessor {
     override val pluginId: String get() = PLUGIN_ID
 
     override val pluginOptions: Collection<AbstractCliOption> = listOf(
         CliOption("severity", "error|warning", "Report the findings as errors (the default) or as warnings", required = false),
+        CliOption("versionWarning", "true|false", "Warn when switched off under another Kotlin version (the default)", required = false),
     )
 
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
@@ -94,6 +102,10 @@ public class KaspCheckCommandLineProcessor : CommandLineProcessor {
             "severity" -> {
                 if (value != "error" && value != "warning") throw CliOptionProcessingException("kasp-check: severity must be error or warning, not '$value'")
                 configuration.put(SEVERITY, value)
+            }
+            "versionWarning" -> {
+                if (value != "true" && value != "false") throw CliOptionProcessingException("kasp-check: versionWarning must be true or false, not '$value'")
+                configuration.put(VERSION_WARNING, value)
             }
             else -> throw CliOptionProcessingException("kasp-check: unknown option ${option.optionName}")
         }

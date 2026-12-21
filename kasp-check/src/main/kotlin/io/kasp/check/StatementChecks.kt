@@ -63,23 +63,29 @@ internal object StatementChecks {
                     findings += syntax(assembled, rest.offset, rest.detail)
                 }
             }
-            is TextCheck.Rest.Open -> if (!assembled.truncated) {
-                val source = assembled.source(rest.start until assembled.text.length)
-                findings += Finding(Kind.INCOMPLETE, INCOMPLETE, source.first, source.last + 1)
-            }
-            TextCheck.Rest.None -> Unit
+            is TextCheck.Rest.Open, TextCheck.Rest.None -> Unit
         }
+        openEnd(text)?.let { findings += Finding(Kind.INCOMPLETE, INCOMPLETE, it.first, it.last + 1) }
         return findings
     }
 
     /**
-     * Whether [text], once its known part is read, ends inside a statement, a string or a block comment: then
-     * the next text of the module may continue it. Unknown if a text that the compiler does not know comes
-     * last; then it is taken to end with a whole statement.
+     * Whether [text] ends inside a statement, a string or a block comment: then the next text of the module
+     * may continue it.
      */
-    fun endsInsideStatement(text: AspText): Boolean {
-        val assembled = text.assemble()
-        return !assembled.truncated && TextCheck.statements(assembled.text).rest is TextCheck.Rest.Open
+    fun endsInsideStatement(text: AspText): Boolean = openEnd(text) != null
+
+    /**
+     * The source range of the unfinished statement, string or comment at the end of [text], or null. After a
+     * hole that is not numeric, the known text that follows it is read alone: `"$s p(X) :- q(X),"` ends
+     * inside a statement whatever `s` is. A hole that itself leaves a statement, string or comment open is
+     * not seen, nor is one at the very end.
+     */
+    private fun openEnd(text: AspText): IntRange? {
+        val last = text.pieces.indexOfLast { it is Piece.Hole && !it.numeric }
+        val assembled = (if (last < 0) text else AspText(text.pieces.drop(last + 1))).assemble()
+        val rest = TextCheck.statements(assembled.text).rest as? TextCheck.Rest.Open ?: return null
+        return assembled.source(rest.start until assembled.text.length)
     }
 
     /**
@@ -127,7 +133,8 @@ internal object StatementChecks {
      * Whether the first statement of a text starts with what can be the value of an `#external` declaration
      * at the end of the text before it (`[true]`): then it belongs to that declaration.
      */
-    private fun continuesExternal(text: String, range: IntRange): Boolean = VALUE.containsMatchIn(text.substring(range))
+    private fun continuesExternal(text: String, range: IntRange): Boolean =
+        VALUE.containsMatchIn(text.substring(range.first, minOf(range.last + 1, text.length)))
 
     private val VALUE = Regex("""^\[[^.\]]*]""")
 

@@ -43,8 +43,8 @@ class StatementChecksSpec : FunSpec({
         findings("p(X) :- q(", 1, "). r(Y).") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 15, 20))
     }
 
-    test("nothing after a hole that is not numeric is checked, not even the end of the text") {
-        findings("r(Y). p :- ", null, "). s(Z). t(") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 0, 5))
+    test("nothing after a hole that is not numeric is checked, but whether the text ends inside a statement") {
+        findings("r(Y). p :- ", null, "). s(Z). t(") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 0, 5), Triple(Kind.INCOMPLETE, 22, 24))
     }
 
     test("a statement or rejected character right before a hole is not checked: the lexer looks ahead") {
@@ -99,14 +99,47 @@ class StatementChecksSpec : FunSpec({
         findings("p(N) :- person(name: N). q(N) :- not person(name: N).") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 25, 53))
     }
 
-    test("trimMargin keeps the source of each character and gives what the standard library gives") {
-        val chars = Arb.element(listOf(" ", "\t", "|", "#", "\n", "\r", "\r\n", "a", "b."))
-        checkAll(500, Arb.list(chars, 0..24), Arb.element(listOf("|", "#", "ab", "| "))) { parts, prefix ->
-            val s = parts.joinToString("")
-            val trimmed = text(s).trimMargin(prefix)!!.pieces.single() as Piece.Known
-            trimmed.text shouldBe s.trimMargin(prefix)
-            trimmed.text.indices.all { i -> s[trimmed.starts[i]] == trimmed.text[i] || trimmed.text[i] == '\n' } shouldBe true
+    test("trimIndent, trimMargin, trim, trimStart and trimEnd keep the source of each character and give what the standard library gives") {
+        // Numeric holes (7) stand for "42" in the source; the strings mix line ends, tabs and unicode white space.
+        val parts = Arb.element(
+            listOf<Any>(" ", "  ", "\t", "|", "#", "\n", "\r", "\r\n", "a", "b.", "%", "\u00A0", "\u2003", "\u000B", "\u001C", "\u3000", "\u0085", "\u2028", 7),
+        )
+        val operations: List<Pair<String, Pair<(AspText) -> AspText?, (String) -> String>>> = listOf(
+            "trimIndent" to ({ t: AspText -> t.trimIndent() } to { x: String -> x.trimIndent() }),
+            "trimMargin" to ({ t: AspText -> t.trimMargin() } to { x: String -> x.trimMargin() }),
+            "trimMargin(#)" to ({ t: AspText -> t.trimMargin("#") } to { x: String -> x.trimMargin("#") }),
+            "trimMargin(| )" to ({ t: AspText -> t.trimMargin("| ") } to { x: String -> x.trimMargin("| ") }),
+            "trim" to ({ t: AspText -> t.trim() } to { x: String -> x.trim() }),
+            "trimStart" to ({ t: AspText -> t.trim(end = false) } to { x: String -> x.trimStart() }),
+            "trimEnd" to ({ t: AspText -> t.trim(start = false) } to { x: String -> x.trimEnd() }),
+        )
+        checkAll(2000, Arb.list(parts, 0..24), Arb.element(operations)) { list, (name, operation) ->
+            val (ours, library) = operation
+            val source = list.joinToString("") { if (it is Int) "42" else it as String }
+            val result = ours(text(*list.toTypedArray())) ?: run {
+                (name.startsWith("trimMargin") && 7 in list) shouldBe true // a hole where the margin is looked for
+                return@checkAll
+            }
+            result.pieces.joinToString("") { if (it is Piece.Known) it.text else "42" } shouldBe library(source)
+            result.pieces.filterIsInstance<Piece.Known>().all { k ->
+                k.text.indices.all { i -> source[k.starts[i]] == k.text[i] || k.text[i] == '\n' }
+            } shouldBe true
         }
-        text("a", 1).trimMargin() shouldBe null
+        text("a", null).trimMargin() shouldBe null
+        text("a", null).trimIndent() shouldBe null
+        text(" a ", null).trim() shouldBe null
+    }
+
+    test("a known end after a hole that is not numeric is read alone") {
+        findings(null, " p(X) :- q(X),") shouldBe listOf(Triple(Kind.INCOMPLETE, 3, 16))
+        StatementChecks.endsInsideStatement(text(null, " p(X) :- q(X),")) shouldBe true
+        StatementChecks.endsInsideStatement(text("a(", null, " p(X).")) shouldBe false
+        StatementChecks.endsInsideStatement(text("a(", null)) shouldBe false
+    }
+
+    test("a '#' or '[' right before a hole at the start of a text") {
+        findings("p :- #", null, "{X : d(X)} > 0.").shouldBeEmpty()
+        findings("#", null).shouldBeEmpty()
+        findings("[", null).shouldBeEmpty()
     }
 })
