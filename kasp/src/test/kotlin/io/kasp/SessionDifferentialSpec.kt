@@ -80,11 +80,13 @@ internal class SessionDifferentialSpec : FunSpec({
             val next = "$text\n$increment"
             val expected = scratch(next, emptyList(), SolveOptions(optimization = Optimization.IGNORE))
             val hadEngine = session.hasEngine
+            val extensions = session.extensions
             val added = either { session.add(increment) }
             withClue("seed $seed\n$next") { added.isLeft() shouldBe expected.isLeft() }
             if (added.isRight()) text = next else count("errors")
             if (added.isRight() && hadEngine) count(if (session.hasEngine) "kept engine" else "new engine")
             if (added.isRight() && hadEngine && session.hasEngine) open.filter { it.shares && it.found.size == 1 && it.search == searches }.forEach { it.handedOver = true }
+            if (added.isRight()) count(if (session.extensions > extensions) "extended grounder" else "new grounder")
             // Atoms to assume: those of some answer sets, and a few that may not exist.
             val atoms = scratch(text, emptyList(), SolveOptions(optimization = Optimization.IGNORE)).getOrNull().orEmpty()
                 .flatMap { it.substringBefore(" cost ").split(" ") }.filter { it.isNotEmpty() }.distinct() + listOf("p1(1)", "p2(1,2)", "x(1)", "none(1)")
@@ -137,6 +139,7 @@ internal class SessionDifferentialSpec : FunSpec({
         for ((what, least) in mapOf(
             "first answer sets" to 8000, "compared" to 2500, "answer sets" to 15_000, "errors" to 50, "with weak constraints" to 500,
             "under assumptions" to 300, "on several threads" to 300, "taken over" to 20, "moved on" to 50, "handed over" to 5, "kept engine" to 1500, "new engine" to 100,
+            "extended grounder" to 700, "new grounder" to 1500,
         )) {
             withClue("$what in $counts") { (counts[what] ?: 0) shouldBeGreaterThan least }
         }

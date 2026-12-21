@@ -7,7 +7,7 @@ import arrow.core.toOption
 import io.kasp.ground.CoreRewriter
 import io.kasp.ground.GroundParallelism
 import io.kasp.ground.GroundProgram
-import io.kasp.ground.Grounder.Companion.ground
+import io.kasp.ground.KeptGrounder
 import io.kasp.mapping.FactWriter
 import io.kasp.module.SchemaRewriter
 import io.kasp.solve.KeptProgram
@@ -44,10 +44,11 @@ import io.kasp.syntax.evaluate
  * weak constraints the solver keeps what it has learnt from call to call. The same calls in the same order
  * give the same results on one thread.
  *
- * An addition grounds the whole program again. The solver goes on after it if the
+ * Both also survive many additions. An addition is ground alone if it defines only predicates that nothing
+ * in the session mentions yet, as constraints and rules for new predicates do. The solver goes on if the
  * ground rules so far stay as they are and none is added for their atoms: also after a fact such as
  * `time(7).` that gives the rules new instances for new atoms, but not after another rule or fact for an
- * atom that the solver already has. Otherwise it starts over, which changes the time only.
+ * atom that the solver already has. Otherwise that part starts over, which changes the time only.
  *
  * Only [add] changes the program, and nothing can be removed from it. What must be switched on and off is
  * a choice with an assumption: `{ closed(R) } :- road(R).` and `solve("closed(a), not closed(b)")`.
@@ -62,7 +63,7 @@ public class AspSession private constructor(
     private var state: State,
     private val options: SolveOptions,
     private val tuning: SatTuning,
-    private val parallelism: GroundParallelism,
+    private val grounder: KeptGrounder,
 ) {
     /** The time spent on grounding that no [solve] has reported yet. */
     private var groundNanos = 0L
@@ -87,6 +88,9 @@ public class AspSession private constructor(
 
     /** Whether the next call on one thread goes on with what the solver has learnt; for tests. */
     internal val hasEngine: Boolean get() = state.program.hasEngine
+
+    /** How many additions were grounded alone; for tests. */
+    internal val extensions: Int get() = grounder.extensions
 
     /** Adds rules, as [add] with a module increment does. */
     context(_: Raise<KaspError>)
@@ -225,7 +229,7 @@ public class AspSession private constructor(
         val writer = FactWriter(declarations.mapper, HashMap(state.objects.identity))
         val facts = state.facts + increment.readInputs(writer)
         val start = System.nanoTime()
-        val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
+        val gp = grounder.ground(CoreRewriter.rewrite(program), facts)
         val grown = state.program.grownTo(gp)
         groundNanos += System.nanoTime() - start
         state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), grown, rewriter)
@@ -252,7 +256,7 @@ public class AspSession private constructor(
                 // Replaced by `extend` below before any assumption can be read.
                 { SchemaRewriter(emptyMap(), emptyMap(), module.mapper) },
             )
-            return AspSession(nothing, options, tuning, parallelism).also { it.extend(module) }
+            return AspSession(nothing, options, tuning, KeptGrounder(parallelism)).also { it.extend(module) }
         }
     }
 }

@@ -1,12 +1,10 @@
 # Multi-shot solving
 
 Design and measurements for issue #17: solve a program, add rules or facts, and solve again without
-starting over. Stage 1 is implemented (`AspSession`, see [Stage 1 as implemented](#stage-1-as-implemented)
-for what differs from the first version of this design); the other stages are not. Unless stated otherwise,
-the numbers come from a prototype outside the repository.
-
-Passages below that keep a solver engine across an `add` describe stage 2; in stage 1 every `add` starts a
-new engine.
+starting over. Stages 1 to 3 are implemented (`AspSession`; see [Stage 1 as
+implemented](#stage-1-as-implemented) and [Stages 2 and 3 as implemented](#stages-2-and-3-as-implemented)
+for what differs from the first version of this design). Stage 4 is not. Unless stated otherwise, the
+numbers come from a prototype outside the repository, made before the implementation.
 
 In short: a *session* holds a program that only grows. After every `add` its answer sets are exactly those
 of the whole program solved from scratch, whatever was added. kasp gets there by keeping state only when a
@@ -270,18 +268,19 @@ become replaceable, so that each call has its own. On paths with new engines (th
 assumptions are added to the ground program as constraints, and no solver code changes.
 
 **Engine extension** (stage 2). First the check above: renumber G1 so that the atoms and rules of G0 come
-first, and compare. That is one pass over G1 with a hash lookup per atom and rule (27 lines in the
-prototype). Then `translateRules` and `buildComponents` start at the first new rule instead of rule 0, and the
-arrays per atom and per rule grow (39 lines added, 20 removed).
+first, and compare. That is one pass over G1 with a hash lookup per atom and rule
+(`GroundProgram.continuing`). Then `translateRules` and `buildComponents` start at the first new rule
+instead of rule 0, and the arrays per atom and per rule grow (`Engine.extendTo`).
 
 **Grounder extension** (stage 3). The new program, after `CoreRewriter`, is compared with the old one. If
-all old statements are still there, and no new one defines a predicate that the old program mentions anywhere
-(heads, bodies, aggregates, `#external`, facts), the kept grounder grounds the new statements only. This is
-what grounding from scratch does as well when it takes the new components last, which the dependency order
-allows, since nothing old depends on them. The old predicates are complete, so nothing the grounder assumed
-about them (certain, underivable, elements of aggregates) can change. `finish` already builds the ground
-program from the grounder's tables without using them up. An error while extending leaves the tables half
-changed, so the grounder is then dropped. In the prototype this is one call to the existing `groundAll`.
+all old statements are still there, and no new one defines a predicate that the old program mentions
+anywhere (heads, bodies, aggregates, `#external`, facts), the kept grounder grounds the new statements
+only. This is what grounding from scratch does as well when it takes the new components last, which the
+dependency order allows, since nothing old depends on them. The old predicates are complete, so nothing
+the grounder assumed about them (certain, underivable, elements of aggregates) can change. `finish`
+builds the ground program from the grounder's tables without using them up, except for the values of
+external atoms, which have to be [taken back](#stages-2-and-3-as-implemented). An error while extending
+leaves the tables half changed, so the grounder is then dropped.
 
 It covers constraints, queries (`q(X) :- ...`), weak constraints and new layers of rules. New facts for an
 old predicate (`time(7).`, `edge(3,8).`) ground the program again, usually with the engine kept.
@@ -415,6 +414,70 @@ feature of the SAT solver (core-guided optimization and the parallel enumeration
 argument is the one for enumeration. Stage 1 fixes the whole API and its semantics, and it already serves
 interactive configuration ("which options are still open?"), where the gain is largest.
 
+### Stages 2 and 3 as implemented
+
+Stage 2 is about 100 lines of new main code without documentation, of which 40 replace old ones; stage 3
+is about 60. Plain solves do not use any of it, and their ground programs and answer sets are the same,
+in the same order.
+
+- **The check** is `GroundProgram.continuing`: the four conditions, tried in one pass. All four hold up,
+  and each is needed (see [Tests](#tests)). `KeptProgram.grownTo` hands the engine to the program that
+  continues the old one. An answer-set sequence of the old program that is read on makes an engine of its
+  own.
+- **The engine is extended when it is next used**, not in `add`. Several additions without a solve in
+  between cost one extension, its time counts as solving, like that of a new engine, and an engine that
+  fails while it is extended or searches (out of memory, say) is not put back: the next solve makes a new
+  one.
+- **`KeptGrounder` compares each program with the last one it grounded**, and does not rely on the
+  session to tell it what is new. So it does not matter if a program that was grounded never became the
+  session's. It forgets its tables before it extends them and keeps them again when that has succeeded,
+  so after an error the session is unchanged, and the next `add` grounds everything.
+
+What the first version of this design did not see:
+
+- **The facts for external atoms have to be taken back.** `finish` makes `#external b. [true]` a fact,
+  but the rules are grounded as if the value were not known. A kept grounder that saw `b` as a fact gave
+  `#external b. [true]` followed by `#external z. [true] { z } :- not b.` the answer set `b z`: it
+  dropped the rule for `z`, so that `z` was external. From scratch the rule defines `z`, and the answer
+  set is `b`. These facts are now undone before the grounder goes on. (The choice that `[free]` adds can
+  stay.)
+- **Statements are compared as a list, not as a set.** `{ z } :- z.` and later `1 { z } :- z.` are
+  rewritten to the same choice, but only the one with a bound counts as a definition of an external `z`
+  (issue #34), so the second must be seen as new, which makes the session ground everything again.
+- **Predicates of facts count as mentioned**, also if no rule has them. That is stricter than needed.
+- **A fact or rule that is given again** is new, and defines an old predicate: the program is ground
+  again. The engine survives, because the ground program is the same.
+
+Measured through the public API with programs written for the purpose, as those of the prototype are not
+in the repository. One statement was added, then the first answer set searched for, and so on; the first
+grounding is included. The added constraints and edges hold in some answer set found before, so that the
+programs stay satisfiable. The planners have the goal at the last step as an assumption (from scratch: as
+a constraint). Median of 3 rounds after 2 for warm-up in one JVM (OpenJDK 25, `-Xmx1g`, `nice`, a desktop
+with other work, load average 6 to 9), sums over 1 to 3 instances, conflicts in brackets. All columns
+agree on which calls have an answer set:
+
+| | from scratch | stage 1 | stage 2 | stages 2 and 3 |
+|---|---:|---:|---:|---:|
+| random graph 300/675, 3 × 60 constraints | 3,777 ms (55,009) | 3,512 ms (55,009) | 1,536 ms (2.5 ×, 8,863) | 782 ms (4.8 ×) |
+| roster 20 × 14, 2 × 60 constraints | 1,525 ms (25,384) | 1,369 ms (25,384) | 614 ms (2.5 ×, 436) | 270 ms (5.6 ×) |
+| coloring n=2000 (4 colors), 20 constraints | 3,169 ms (0) | 2,888 ms (0) | 1,009 ms (3.1 ×, 0) | 510 ms (6.2 ×) |
+| random graph 300/600, 3 × 60 new edges | 1,547 ms (3,176) | 1,469 ms (3,176) | 860 ms (1.8 ×, 99) | 929 ms (same) |
+| blocks world, 10 blocks, 3 instances step by step | 458 ms (1,235) | 429 ms (1,047) | 355 ms (1.3 ×, 301) | 312 ms (same) |
+| blocks world, 12 blocks, 2 instances step by step | 1,878 ms (4,632) | 2,086 ms (3,987) | 1,168 ms (1.6 ×, 2,314) | 1,591 ms (same) |
+| towers of hanoi, 4 disks, 15 steps | 68 ms (1,836) | 73 ms (2,377) | 49 ms (1.4 ×, 1,124) | 49 ms (same) |
+| towers of hanoi, 5 disks, 31 steps | 2,554 ms (79,661) | 2,177 ms (72,501) | 948 ms (2.7 ×, 28,720) | 1,068 ms (same) |
+
+- "Same" means the same path: the last four rows add facts for an old predicate, so stage 3 does nothing
+  for them. The differences there, up to 1.4 times, are the noise of the machine.
+- The check is not free: with new facts, `add` takes about twice as long as grounding alone in the blocks
+  world (211 to 240 ms instead of 124 ms in total). It pays off as long as the engine is kept, and is
+  skipped if there is no engine to keep.
+- In stage 3, a constraint added to the coloring still takes about 15 ms: the ground program is built
+  again from the tables, and compared. Reusing its unchanged part would save most of that, if someone
+  needs it.
+- An addition that changes what the solver has gains nothing, and neither do weak constraints or several
+  threads, beyond stage 3 if it applies.
+
 Not planned: full incremental grounding, removing rules, keeping the engine across optimizations, and keeping
 the engines of a parallel run.
 
@@ -448,6 +511,28 @@ taken.
 from several increments; statistics per call; the ground program and the order of answer sets of plain solves
 (the golden tests); a session with 1,000 additions in a JVM with 64 MB of heap.
 
+**Stages 2 and 3** added layers to the programs of `SessionDifferentialSpec`, whose rules mostly define
+predicates of their own, and constraints that a later definition changes. Of about 2,900 additions that
+found a kept engine 2,660 kept it, and of 4,480 groundings 1,370 extended the grounder; the spec asserts
+that each path is taken often. `SessionReuseSpec` has the rows of the table under [Semantics](#semantics)
+with what each keeps, failures in the middle of an extension (an error, no stack, no memory), and a
+comparison of extended ground programs with those from scratch, rule by rule: sharper than answer sets,
+and faster.
+
+Each condition was then taken out by hand, one at a time, in a copy: the four of the check, new
+predicates only (also without the predicates of facts, and without those that only bodies mention), old
+statements and facts still there, statements as a set, the values of external atoms, the raise scope of
+the call, the engine or grounder dropped before it is extended, the loops of the new rules, blocking
+clauses that outlive a call, and a sequence that takes over an engine that has moved on. All 18 variants
+fail the tests, most of them in the table of `SessionReuseSpec`. The table matters: an earlier version of
+the random spec alone missed 6 of the 11 variants it was tried with, because the programs that tell them
+apart are rare.
+
+1,000 additions with a query after each still run in a heap of 64 MB, both when each of them extends the
+grounder and the engine and when each starts over. The from-scratch column above is the same before and after
+stages 2 and 3, with the same conflicts; for 5 disks, the longest search, the medians of 12 runs in turns
+were 2,226 and 2,237 ms.
+
 **Stage 1** has the tests for its paths: `SessionDifferentialSpec` (random pieces, assumptions, both
 optimization strategies, threads, sequences read in turns, in part or not at all, errors) and
 `SessionSpec`. The broken variants were tried by hand, not kept in the spec: engines whose blocking clauses
@@ -456,7 +541,7 @@ each found within the first 8 programs. 1,000 additions with a query after each 
 
 ## Open decisions
 
-For stage 1 the recommendations below were followed.
+The recommendations below were followed.
 
 1. **How far to go.** *Recommendation: stage 1 now, stages 2 and 3 as separate changes after it, then stop.*
    Stage 1 can also stand alone, if queries are the main use. Full incremental grounding only with a real
