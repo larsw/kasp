@@ -41,6 +41,7 @@ import io.kotest.property.arbitrary.map
 import io.kotest.property.checkAll
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.lang.ref.Reference
 import kotlin.concurrent.thread
 
 /** Random 3-SAT near the hardness peak; clauses are lists of DIMACS-style literals over `1..vars`. */
@@ -438,11 +439,14 @@ internal class ParallelSpec : FunSpec({
 
     test("an abandoned enumeration has only daemon threads, and closing the sequence ends them") {
         val answers = kasp { Kasp.solve("{ p(1..14) }.", SolveOptions(models = 0, threads = 4)) }
-        answers.take(1).toList() shouldHaveSize 1
+        val iterator = answers.iterator()
+        iterator.next()
         // The threads are waiting with answer sets nobody takes.
         val waiting = solverThreads()
         waiting.size shouldBeGreaterThan 0
         waiting.all { it.isDaemon } shouldBe true
+        // Until here: the threads also end once the abandoned iterator is garbage collected.
+        Reference.reachabilityFence(iterator)
         Thread.getAllStackTraces().keys.filter { it.name.startsWith("kasp-") }.none { it.isAlive && !it.isDaemon } shouldBe true
         answers.close()
         // close() waits for the threads, so they are gone when it returns.

@@ -4,6 +4,7 @@ import io.kasp.Optimization
 import io.kasp.OptimizationStrategy
 import io.kasp.ground.GAggregate
 import io.kasp.ground.GBody
+import io.kasp.ground.GRule
 import io.kasp.ground.GroundProgram
 import io.kasp.ground.HeadKind
 import io.kasp.syntax.AggFunction
@@ -54,6 +55,19 @@ internal class SolverCounters {
     @JvmField var learntClauses = 0L
     @JvmField var unfoundedChecks = 0L
     @JvmField var loopNogoods = 0L
+
+    /** Records the size of the ground program [gp], which took [nanos] to make. */
+    fun grounded(gp: GroundProgram, nanos: Long) {
+        groundNanos = nanos
+        groundAtoms = gp.size.toLong()
+        groundRules = gp.rules.size.toLong()
+    }
+
+    /** Records the size of the SAT problem of [engine]. */
+    fun sizes(engine: Engine) {
+        satVariables = engine.sat.variableCount.toLong()
+        satClauses = engine.sat.clauseCount.toLong()
+    }
 }
 
 /**
@@ -123,8 +137,7 @@ private suspend fun SequenceScope<Model>.coreGuided(gp: GroundProgram, models: I
     val engine = timedEngine(gp, null, strict = false, useCosts = true, tuning, counters)
     val optimizer = CoreGuided(engine)
     val found = timed(counters) { optimizer.optimize() }
-    counters.satVariables = engine.sat.variableCount.toLong()
-    counters.satClauses = engine.sat.clauseCount.toLong()
+    counters.sizes(engine)
     if (!found) return
     var count = 0
     while (true) {
@@ -146,6 +159,71 @@ private suspend fun SequenceScope<Model>.enumerate(engine: Engine, models: Int) 
     }
 }
 
+/**
+ * A ground program for several runs under different assumptions, each a list of atoms assumed true (atom
+ * id * 2) or false (atom id * 2 + 1). An answer set found under assumptions is one of the program with the
+ * constraints `:- not a.` and `:- b.` for the atoms `a` assumed true and `b` assumed false.
+ *
+ * On one thread and without weak constraints the runs share an engine, with what it has learnt: assumptions
+ * are decisions, never clauses, so whatever the engine derives holds under any others. The clauses that
+ * exclude the answer sets already found do not, so an iteration uses the shared engine for its first
+ * answer set only. When it is asked for a second one, it takes the engine over, and the next run makes a
+ * new one; if another run has used the engine meanwhile, the iteration makes one of its own.
+ */
+internal class KeptProgram(val gp: GroundProgram, private val tuning: SatTuning) {
+    /** The shared engine, unless there is none yet, or an iteration has taken it over. */
+    private var engine: Engine? = null
+
+    /** The searches of the shared engine so far; the last one is that of the answer set it holds. */
+    private var searches = 0L
+
+    fun answerSets(
+        assumed: IntArray,
+        models: Int,
+        optimization: Optimization,
+        strategy: OptimizationStrategy,
+        counters: SolverCounters,
+        threads: Int,
+    ): ModelSequence =
+        if (threads == 1 && gp.weak.isEmpty()) {
+            ModelSequence.of(sharing(assumed, models, counters))
+        } else {
+            answerSets(gp.assuming(assumed), models, optimization, strategy, tuning, counters, threads)
+        }
+
+    private fun sharing(assumed: IntArray, models: Int, counters: SolverCounters): Sequence<Model> = sequence {
+        val shared = engine ?: plainEngine(counters)
+        // Not kept while it searches: if that fails (out of memory, say), its state is unknown.
+        engine = null
+        val search = ++searches
+        shared.sat.counters = counters
+        val found = timed(counters) { shared.sat.solve(shared.literals(assumed)) }
+        engine = shared
+        counters.sizes(shared)
+        if (!found) return@sequence
+        val first = shared.model()
+        yield(first)
+        if (models == 1) return@sequence
+        val own = if (search == searches) shared.also { engine = null } else plainEngine(counters)
+        val more = timed(counters) {
+            (if (own === shared) own.sat.blockDecisions() else own.exclude(first)) && own.assert(assumed)
+        }
+        if (more) enumerate(own, maxOf(models - 1, 0))
+    }
+
+    private fun plainEngine(counters: SolverCounters) = timedEngine(gp, null, strict = false, useCosts = false, tuning, counters)
+}
+
+/** This program with a constraint for each of the [assumed] atoms (see [KeptProgram]). */
+private fun GroundProgram.assuming(assumed: IntArray): GroundProgram {
+    if (assumed.isEmpty()) return this
+    val constraints = assumed.map { a ->
+        val atom = listOf(a ushr 1)
+        GRule(HeadKind.CONSTRAINT, emptyList(), if (a and 1 == 0) GBody(emptyList(), atom, emptyList()) else GBody(atom, emptyList(), emptyList()))
+    }
+    return GroundProgram(atoms, certain, shown, rules + constraints, weak, inconsistent)
+}
+
 private inline fun <T> timed(counters: SolverCounters, block: () -> T): T {
     val start = System.nanoTime()
     try {
@@ -163,10 +241,7 @@ private fun timedEngine(
     tuning: SatTuning,
     counters: SolverCounters,
 ): Engine = timed(counters) {
-    Engine(gp, bound, strict, useCosts, tuning, counters).also {
-        counters.satVariables = it.sat.variableCount.toLong()
-        counters.satClauses = it.sat.clauseCount.toLong()
-    }
+    Engine(gp, bound, strict, useCosts, tuning, counters).also(counters::sizes)
 }
 
 /**
@@ -242,6 +317,9 @@ internal class Engine(
 
     /** The literal of the atom with the given id in the ground program. */
     fun atomLiteral(id: Int): Int = atomLit(id)
+
+    /** The literals of [atoms], each an atom id * 2 for the atom itself, or that + 1 for its negation. */
+    fun literals(atoms: IntArray): IntArray = IntArray(atoms.size) { k -> atomLit(atoms[k] ushr 1) xor (atoms[k] and 1) }
 
     /**
      * Whether [lit] has a value for good: it was assigned at decision level 0, so the value holds
@@ -483,6 +561,19 @@ internal class Engine(
         val raw = currentCost()
         val cost = levels.indices.map { levels[it] to raw[it] + offsets[it] }
         return Model(atoms.toIntArray(), cost, raw)
+    }
+
+    /** Adds a clause that excludes [model], an answer set, and no other one. Only at decision level 0; false if none is left. */
+    fun exclude(model: Model): Boolean {
+        val isTrue = BooleanArray(n).also { for (a in model.trueAtoms) it[a] = true }
+        return sat.addClause((0 until n).filter { !gp.certain[it] }.map { if (isTrue[it]) negate(atomLit(it)) else atomLit(it) }.toIntArray())
+    }
+
+    /** Makes the [assumed] atoms true or false for good (see [literals]). False if no answer set is left. */
+    fun assert(assumed: IntArray): Boolean {
+        if (assumed.isEmpty()) return true
+        sat.backtrackToRoot()
+        return literals(assumed).all { sat.addClause(intArrayOf(it)) }
     }
 
     // ==========================================================================================

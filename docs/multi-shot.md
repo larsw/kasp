@@ -1,7 +1,9 @@
 # Multi-shot solving
 
 Design and measurements for issue #17: solve a program, add rules or facts, and solve again without
-starting over. Nothing here is implemented yet; the numbers come from a prototype outside the repository.
+starting over. Stage 1 is implemented (`AspSession`, see [Stage 1 as implemented](#stage-1-as-implemented)
+for what differs from the first version of this design); the other stages are not. Unless stated otherwise,
+the numbers come from a prototype outside the repository.
 
 In short: a *session* holds a program that only grows. After every `add` its answer sets are exactly those
 of the whole program solved from scratch, whatever was added. kasp gets there by keeping state only when a
@@ -58,7 +60,7 @@ val plan = kasp {
 }
 ```
 
-The API, all of it new:
+The API, all of it new (`session` is a member of `AspModule` and of `Kasp`):
 
 ```kotlin
 context(_: Raise<KaspError>) fun AspModule.session(options: SolveOptions = SolveOptions()): AspSession
@@ -77,6 +79,7 @@ class AspSession {
   call. `solve("a, not b")` gives the answer sets that contain `a` and not `b`, those of the program with
   `:- not a. :- b.` An assumption is not a fact: it does not support `a`. An atom that no rule can derive
   gives no answer set if it is assumed true, and changes nothing if it is assumed false (as in clingo).
+  With weak constraints, the optimum is the best answer set in which the assumptions hold.
 - **`add`** is a module increment that also takes effect: the session parses, checks and grounds at once,
   and an error leaves the session as it was. Several additions in one `add { ... }` are grounded once.
 - **There is no `remove`.** What must be switched off again is a choice atom with an assumption:
@@ -87,17 +90,18 @@ How this relates to what is there:
 | | in a session |
 |---|---|
 | `AspModule` increments (`m += ...`) | `module.session()` copies the module. Later changes to the module do not reach the session, nor the other way round. |
-| object mapping | Inputs are mapped once, when the session first sees them. The identity map of the entities grows with each `add`, so references in answer sets resolve to objects from any increment. Named notation and navigation work in `add` and in assumptions, against the schemas of all inputs so far. |
-| database and SPARQL sources | Read once. With `pushDown` on, each `add` reads them again, because a new rule may use rows that the old ones did not. |
-| `#const`, `#include` | As if all the text had been given at once: a `#const` in an `add` also applies to the old rules. An included file is read once per session. |
-| `SolveOptions` | `models`, `optimization`, `optimizationStrategy`, `threads` and `monitor` may differ for each `solve`. `constants` and `groundingThreads` belong to the session; other `constants` in a `solve` are an `IllegalArgumentException`. |
+| object mapping | Inputs are mapped once, when the session first sees them. The identity map of the entities grows with each `add`, so references in answer sets resolve to objects from any increment. Named notation works in `add` and in assumptions (there with all columns), against the schemas of all inputs so far. Navigation works in `add` only. |
+| database and SPARQL sources | Read once and whole, their columns included; `pushDown` has no effect in a session. |
+| `#const`, `#include` | As if all the text had been given at once: a `#const` in an `add` also applies to the old rules, and constants are replaced in assumptions given as text. `#include` is an error, as in a module. |
+| `SolveOptions` | `models`, `optimization`, `optimizationStrategy`, `threads` and `monitor` may differ for each `solve`; those given to `session` are the defaults. `constants` and `groundingThreads` belong to the session; other `constants` in a `solve` are an `IllegalArgumentException`. |
 | `threads` > 1 | Each run starts new engines, as today, on the kept ground program. |
 | weak constraints | The ground program is kept, each solve starts a new engine (see [Optimization](#optimization)). |
 | statistics | A monitor observes one `solve`. The search counters are those of that call, sizes are those of the engine now, and the grounding time is what the session has spent since the previous `solve`. |
 | order | The same *set* of answer sets as from scratch. The order, and which one comes first, can differ, because the engine remembers. The same calls in the same order give the same results on one thread. |
 | old `AnswerSets` | Stay valid after further `add` and `solve` calls. They belong to the program at the time of their `solve`. |
 
-A session is not thread-safe; use one per thread.
+A session is not thread-safe, and its answer sets share its engine, so a session and its answer sets are for
+one thread at a time.
 
 **Unchanged for existing callers.** `Kasp.solve`, `AspModule.solve` and the command line keep their code
 path, ground program, numbering and order of answer sets. The session only adds classes and functions, so
@@ -254,8 +258,9 @@ without an effect on the API.
 A session holds about what a solve needs at its peak today, but for as long as it lives. A plain solve holds
 none of it afterwards.
 
-**Session** (stage 1). `add` joins all the text and parses it again, which costs under a millisecond unless
-the facts are text, and removes all questions about `#const`, `#include`, schemas and names.
+**Session** (stage 1). `add` parses the new text only, as a further source of the same program (as for several
+files on the command line), and rewrites and grounds the whole program. The parser keeps the constants apart
+from the statements, so a later `#const` applies to all of them.
 
 **Engine.** For assumptions, `SatSolver.solve(assumptions)` exists and does what is needed. The counters
 become replaceable, so that each call has its own. On paths with new engines (threads, weak constraints),
@@ -362,9 +367,49 @@ for main code with documentation, from the prototype; tests come on top.
 | 3 | The grounder survives an `add` that defines only new predicates | 5 to 6 × for added constraints | 60 | 60 |
 | 4 | Optional: `session.assign("open(3)", true)` for `#external` atoms. In a session, an external atom that no rule defines becomes a choice, and its value an assumption, so it can change with each call | as for queries | 90 | 80 |
 
+### Stage 1 as implemented
+
+About 255 lines of main code with 150 of documentation, and 520 of tests. `AspSession` holds everything it
+was given in one object that never changes, and `add` puts a new one in its place once the new program is
+ground, so an error cannot leave anything behind. `KeptProgram` in `AspSolver.kt` has the ground program, the engine and
+the rule for enumerations. The solver itself did not change, except that its counters can be replaced.
+
+What differs from the first version of this design, and why:
+
+- **`pushDown` has no effect in a session.** The plan was to read the sources again at each `add`. That is not
+  enough: an assumption may name a row that no rule uses, which was then not read, so `solve("emp(7)")`
+  would have no answer set although the table has the row (from scratch, the constraint `:- not emp(7).`
+  makes the source read it). Reading again also contradicts the snapshot, because rows may have changed or
+  disappeared since. A session on a table too large to read whole needs a query (`fromQuery`) that selects
+  the rows.
+- **No navigation in assumptions.** `[e.skills](1,java)` stands for an atom that a rule defines, and that rule
+  is in the ground program only if the program navigates the same path. The error says to define an atom for
+  it. Likewise, named notation needs all columns, as a missing one is a variable.
+- **Text is parsed one `add` at a time**, not joined and parsed again. So a position in a parse error refers to the
+  text of that `add`, and half a statement is an error without a check of its own.
+- **`#include` stays an error**, as in `module.solve()`. The first version spoke of files read once per
+  session, but neither a module nor `Kasp.solve(text)` reads files.
+- An object that is given again is written again, as it is then. The facts of the first time stay.
+
+Measured through the public API, as [below](#measurements) but with all queries on one instance, so one
+grounding is shared by more of them (median of 3 rounds after one for warm-up; conflicts in brackets):
+
+| | from scratch | session | |
+|---|---:|---:|---:|
+| coloring n=1000, 60 queries | 1,737 ms (278) | 72 ms (41) | 24 × |
+| random graph 300/675 (seed 3), 60 queries | 1,486 ms (39,769) | 100 ms (2,157) | 15 × |
+| random graph 300/675 (seed 5), 60 queries | 1,801 ms (39,404) | 380 ms (5,802) | 4.7 × |
+| roster 20 × 14, 60 queries | 1,049 ms (30,879) | 73 ms (637) | 14 × |
+| queens n=20, 60 queries | 1,286 ms (7,088) | 76 ms (1,993) | 17 × |
+| hamilton k=10, 45 queries | 748 ms (25,995) | 619 ms (18,222) | 1.2 × |
+| roster 12 × 7 with weak constraints, 20 queries | 1,523 ms (61,779) | 1,491 ms (61,779) | 1.0 × |
+
+The last row is the case where only the ground program is kept: a program that is quick to ground and slow to
+optimize gains nothing.
+
 Stage 1 is sound almost by construction: the ground program is made as today, and assumptions are a tested
 feature of the SAT solver (core-guided optimization and the parallel enumeration use them). The only new
-argument is the one for enumeration. It fixes the whole API and its semantics, and it already serves
+argument is the one for enumeration. Stage 1 fixes the whole API and its semantics, and it already serves
 interactive configuration ("which options are still open?"), where the gain is largest.
 
 Not planned: full incremental grounding, removing rules, keeping the engine across optimizations, and keeping
@@ -400,7 +445,15 @@ taken.
 from several increments; statistics per call; the ground program and the order of answer sets of plain solves
 (the golden tests); a session with 1,000 additions in a JVM with 64 MB of heap.
 
+**Stage 1** has the tests for its paths: `SessionDifferentialSpec` (random pieces, assumptions, both
+optimization strategies, threads, sequences read in turns, in part or not at all, errors) and
+`SessionSpec`. The broken variants were tried by hand, not kept in the spec: engines whose blocking clauses
+outlive a call, assumptions added as clauses, an engine shared with weak constraints, and five others were
+each found within the first 8 programs. 1,000 additions with a query after each ran in a heap of 64 MB.
+
 ## Open decisions
+
+For stage 1 the recommendations below were followed.
 
 1. **How far to go.** *Recommendation: stage 1 now, stages 2 and 3 as separate changes after it, then stop.*
    Stage 1 can also stand alone, if queries are the main use. Full incremental grounding only with a real

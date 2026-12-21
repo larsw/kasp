@@ -11,6 +11,7 @@ import io.kasp.ground.Grounder.Companion.ground
 import io.kasp.mapping.EntityKey
 import io.kasp.mapping.Mapper
 import io.kasp.mapping.ObjectReader
+import io.kasp.solve.ModelSequence
 import io.kasp.solve.SatTuning
 import io.kasp.solve.SolverCounters
 import io.kasp.solve.answerSets
@@ -280,6 +281,11 @@ public object Kasp {
         options: SolveOptions = SolveOptions(),
     ): AnswerSets = solvePipeline(program, facts, options, ObjectContext.EMPTY)
 
+    /** A session with an ASP program given as text, which can be solved repeatedly and grow in between; see [AspSession]. */
+    context(_: Raise<KaspError>)
+    public fun session(text: String, options: SolveOptions = SolveOptions()): AspSession =
+        AspModule().rules(text).session(options)
+
     /** The ground program (after simplification), rendered in ASP syntax; useful for debugging. */
     context(_: Raise<KaspError>)
     public fun ground(text: String, constants: Map<String, Term> = emptyMap()): String = ground(parseProgram(text, constants))
@@ -307,12 +313,14 @@ internal fun solvePipeline(
     options.monitor?.attach(counters)
     val groundStart = System.nanoTime()
     val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
-    counters.groundNanos = System.nanoTime() - groundStart
-    counters.groundAtoms = gp.size.toLong()
-    counters.groundRules = gp.rules.size.toLong()
+    counters.grounded(gp, System.nanoTime() - groundStart)
     val models = answerSets(gp, options.models, options.optimization, options.optimizationStrategy, tuning, counters, options.threads)
-    return AnswerSets(models.map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }, models::close)
+    return toAnswerSets(gp, models, context)
 }
+
+/** The answer sets for the [models] of [gp]. */
+internal fun toAnswerSets(gp: GroundProgram, models: ModelSequence, context: ObjectContext): AnswerSets =
+    AnswerSets(models.map { m -> toAnswerSet(gp, m.trueAtoms, m.cost, context) }, models::close)
 
 private fun toAnswerSet(gp: GroundProgram, ids: IntArray, cost: List<Pair<Long, Long>>, context: ObjectContext): AnswerSet {
     val all = ids.map { gp.atoms[it] }.filterNot { it.predicate.startsWith("__") }

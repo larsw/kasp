@@ -211,16 +211,70 @@ public class AspModule(
         val sources = inputs.filterIsInstance<ModuleInput.Source>()
         // FactWriter accumulates facts and the identity map of entities across all object inputs.
         val writer = FactWriter(mapper)
-        fun writeObjects() = inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
-        val sourced = if (pushDown) {
+        val facts = if (pushDown) {
             // The object inputs are known first: sources may join with them.
-            writeObjects()
-            readJoined(program, mapped, sources, writer.facts)
+            writeObjects(writer)
+            LinkedHashSet(readJoined(program, mapped, sources, writer.facts)) + writer.facts
         } else {
-            sources.flatMap { source -> source.produce(raise) { Selection.All } }.also { writeObjects() }
+            readInputs(writer)
         }
-        return solvePipeline(program, LinkedHashSet(sourced) + writer.facts, options, ObjectContext(mapper, writer.identity))
+        return solvePipeline(program, facts, options, ObjectContext(mapper, writer.identity))
     }
+
+    context(_: Raise<KaspError>)
+    private fun writeObjects(writer: FactWriter) =
+        inputs.filterIsInstance<ModuleInput.Objects>().forEach { writer.input(it.predicate, it.value, it.type) }
+
+    /** The facts of all inputs, those of the sources first, each read whole; [writer] writes the objects. */
+    context(raise: Raise<KaspError>)
+    internal fun readInputs(writer: FactWriter): Set<Atom> {
+        val sourced = inputs.filterIsInstance<ModuleInput.Source>().flatMap { source -> source.produce(raise) { Selection.All } }
+        writeObjects(writer)
+        return LinkedHashSet(sourced) + writer.facts
+    }
+
+    /**
+     * Starts a session with this module: a program that can be solved again and again, under different
+     * assumptions, and grow in between. See [AspSession].
+     *
+     * The session gets a copy of the module. Its inputs, sources included, are read once, now, and whole:
+     * [pushDown] has no effect in a session, because an assumption may name a row that no rule uses. The
+     * constants and grounding threads of [options] hold for the whole session, the others are the
+     * defaults for its calls of [AspSession.solve].
+     */
+    context(_: Raise<KaspError>)
+    public fun session(options: SolveOptions = SolveOptions()): AspSession = AspSession.open(this, options)
+
+    /**
+     * The constants and schemas of this module and of [increment] in one module, which has no rules and
+     * keeps no data: its inputs have the types, but not the values, and sources the columns read now.
+     */
+    context(raise: Raise<KaspError>)
+    internal fun declarationsWith(increment: AspModule): AspModule = AspModule(name, mapper).also { all ->
+        all.inputs += inputs
+        increment.inputs.mapTo(all.inputs) { input ->
+            when (input) {
+                is ModuleInput.Objects -> ModuleInput.Objects(input.predicate, null, input.type, input.alias)
+                is ModuleInput.Source -> {
+                    val columns = input.predicate?.let { input.columns(raise) }
+                    ModuleInput.Source(input.predicate, { columns }) { emptyList() }
+                }
+            }
+        }
+        all.outputs += outputs + increment.outputs
+        all.declaredSchemas += declaredSchemas + increment.declaredSchemas
+        all.constants += constants + increment.constants
+    }
+
+    /** All rules added so far. */
+    internal val programText: String get() = fragments.joinToString("\n")
+
+    /** The constants defined for the module, which override those in its rules. */
+    internal val definedConstants: Map<String, Term> get() = constants
+
+    /** What rewrites the module's syntax; each rewriter is for one program. */
+    context(_: Raise<KaspError>)
+    internal fun rewriter(): SchemaRewriter = collectSchemas().let { (schemas, roots) -> SchemaRewriter(schemas, roots, mapper) }
 
     /**
      * The facts of [sources] with push-down: each source gets its selection, and joining sources
@@ -262,7 +316,7 @@ public class AspModule(
     /** The rewritten program, and the predicates that the object mapping reads (never pushed down). */
     context(_: Raise<KaspError>)
     private fun buildProgram(options: SolveOptions): Pair<Program, Set<String>> {
-        val parsed = parseProgram(fragments.joinToString("\n"), constants + options.constants)
+        val parsed = parseProgram(programText, constants + options.constants)
         val (schemas, roots, mapped) = collectSchemas()
         return SchemaRewriter(schemas, roots, mapper).rewrite(parsed) to mapped
     }

@@ -162,6 +162,15 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
         firstPool?.let { fail("a pool (';') is not allowed in a single term", it) }
     }
 
+    /** The literals of a rule body that is the whole source; none if the source is empty. */
+    fun singleBody(): List<Literal> {
+        if (at(Tok.EOF)) return emptyList()
+        val literals = body()
+        if (!at(Tok.EOF)) fail("expected ',' or the end of the literals but found $peek")
+        firstPool?.let { fail("a pool (';') is not allowed here", it) }
+        return literals
+    }
+
     private fun statement(): List<Statement> {
         val t = peek
         return when {

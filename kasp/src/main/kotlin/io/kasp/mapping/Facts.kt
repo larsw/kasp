@@ -20,10 +20,10 @@ internal typealias EntityKey = Pair<KClass<*>, List<Term>>
  * Builds facts from objects (JASP's `buildFacts`). Entities reachable through references and
  * associations are written to their own predicates as well ("cascade"), and every entity is
  * recorded in an identity map so references in answer sets resolve to the original objects.
+ * [identity] may already have the entities of earlier inputs.
  */
-internal class FactWriter(private val mapper: Mapper) {
+internal class FactWriter(private val mapper: Mapper, val identity: HashMap<EntityKey, Any> = HashMap()) {
     val facts: LinkedHashSet<Atom> = LinkedHashSet()
-    val identity: HashMap<EntityKey, Any> = HashMap()
     private val written: MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())
     private val associationsWritten: MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())
 

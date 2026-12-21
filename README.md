@@ -215,6 +215,67 @@ module.constant("limit", 3)            // #const limit = 3.
 Inputs are mapped when the module is *solved*, not when they are declared, so a module sees
 the current contents of the collections it was given.
 
+### Solving repeatedly
+
+A *session* is a program that is solved several times, under different assumptions, and grows in
+between (multi-shot solving). `module.session()` makes one from a module and `Kasp.session(text)` one
+from text:
+
+```kotlin
+val session = kasp {
+    aspModule {
+        input("node", listOf("oslo", "voss", "bergen"))
+        input("arc", listOf(Arc("oslo", "voss"), Arc("voss", "bergen")))
+        +"""
+            color(red; green; blue).
+            { col(X,C) : color(C) } = 1 :- node(X).
+            :- arc(X,Y), col(X,C), col(Y,C).
+        """
+    }.session()
+}
+val coloring: Option<Set<Colored>> = kasp {
+    // One ground program and one solver for these three questions.
+    val possible = listOf("red", "green", "blue").filter { color ->
+        session.solve("col(oslo,red), col(voss,$color)").any()
+    }
+    check(possible == listOf("green", "blue"))
+
+    session.add(":- col(bergen,red).")                      // from now on
+    session.add {                                           // more objects
+        input("node", listOf("molde"))
+        input("arc", listOf(Arc("bergen", "molde"), Arc("molde", "oslo")))
+    }
+    session.first(relation<Colored>("col"), "col(oslo,red), not col(voss,blue)")
+}
+```
+
+- **The answer sets** of `solve` are always those of everything added so far, solved from scratch.
+  There are no program parts as in clingo, and no restriction on what may be added: a new rule or fact
+  can change what the old rules derive.
+- **Assumptions** are ground atoms or their negations, as text or as `AtomLiteral`s, and hold for one
+  call. `solve("a, not b")` gives the answer sets that contain `a` and not `b`, those of the program with
+  `:- not a. :- b.` So an assumption does not derive `a`, and with weak constraints the optimum is the
+  best answer set in which the assumptions hold.
+- **`add`** takes effect at once. An error is raised there and leaves the session as it was. Every
+  `add` grounds the whole program again, so put several additions in one `add { ... }`.
+- **Nothing can be removed.** Make what must be switched on and off a choice, and assume it:
+  `{ closed(R) } :- road(R).` with `solve("closed(e6), not closed(e18)")`.
+- **Inputs are a snapshot**, unlike those of a module: collections, tables and queries are read once,
+  when the session is made or when they are added, and always whole (`pushDown` has no effect).
+- **Order.** The solver remembers what it has learnt, so the order of the answer sets, and which one
+  comes first, can differ from `module.solve()`, which stays reproducible. The same calls in the same
+  order give the same results on one thread.
+- Answer sets of an earlier call stay valid after further calls and additions. A session and its
+  answer sets are for one thread at a time; `SolveOptions(threads = N)` works as it does for a module.
+
+What it gains depends on where the time goes. For 60 questions "is there an answer set with this atom?"
+(warm JVM, one thread, grounding included), a session took 72 ms instead of 1.7 s on the 3-coloring of
+1,000 nodes, 73 ms instead of 1.0 s on a shift roster and 76 ms instead of 1.3 s on 20 queens; 45
+questions about Hamiltonian cycles on a 10 × 10 grid took 0.62 s instead of 0.75 s, since there nearly all
+of it is search. With weak constraints or several threads only the ground program is kept, and every call
+starts new solvers. [docs/multi-shot.md](docs/multi-shot.md) has the design, the measurements and what
+could follow (keeping the solver across an `add`).
+
 ### Object mapping
 
 - Basic values (strings, numbers, booleans, enums, dates and times, `UUID`, `BigDecimal`, ...)
