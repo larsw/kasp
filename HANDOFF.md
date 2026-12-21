@@ -5,8 +5,8 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 ## Where things stand
 
 - **0.5.0 is released** (tag `v0.5.0`, GitHub release with the whitepaper PDF and the zip). POMs say `0.6.0-SNAPSHOT`.
-- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding), #33 (undefined arithmetic in heads and choice bounds), #34 (choices that gringo treats as loops, for external atoms).
-- `mvn -q clean verify` is green on main: 1002 tests in 61 specs, 97.8% line and 89.3% branch coverage.
+- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #17 (multi-shot solving: `AspSession`; stage 1 in 0.5.0, stages 2 to 4 after it), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding), #33 (undefined arithmetic in heads and choice bounds), #34 (choices that gringo treats as loops, for external atoms).
+- `mvn -q clean verify` is green on main: 1014 tests in 62 specs, 97.8% line and 89.4% branch coverage.
 - The whitepaper is up to date with these (0 overfull or underfull boxes, 0 warnings, 43 pages). Its timings were measured at `1c77c9f`; the ground programs of all 22 benchmark cases are unchanged since.
 
 ## Open issues
@@ -15,7 +15,6 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 |---|---|---|
 | 29 | `#external` atom defined only by pruned instances | low, documented in the README; see below before trying again |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
-| 17 | Multi-shot solving | all four stages of [docs/multi-shot.md](docs/multi-shot.md) are done (`AspSession`; stage 1 in 0.5.0, stages 2 to 4 after it); the signature of `session.assign` (stage 4) is to be confirmed before the release |
 | 18 | Compile-time check of ASP text | |
 | 21 | Pluggable back end for very large instances | |
 
