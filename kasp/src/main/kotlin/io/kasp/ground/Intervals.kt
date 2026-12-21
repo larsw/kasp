@@ -49,7 +49,8 @@ internal object Intervals {
     }
 
     /** [statement] as it was before [rewrite], for messages. */
-    fun written(statement: Statement): Statement {
+    fun written(rewritten: Statement): Statement {
+        val statement = CoreRewriter.withoutBoundTests(rewritten)
         if (statement is Rule && statement.isFact) return statement
         val values = values(statement)
         if (values.isEmpty()) return statement

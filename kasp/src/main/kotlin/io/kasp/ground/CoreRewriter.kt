@@ -70,9 +70,20 @@ internal object CoreRewriter {
     private fun definedBounds(head: Choice, body: List<Literal>): List<Literal> {
         val bounds = listOfNotNull(head.lower, head.upper).map { it.term }.filter(::containsArithmetic)
         if (bounds.isEmpty()) return emptyList()
-        val variables = body.flatMapTo(HashSet()) { it.variables() }
+        // Not those of aggregate elements alone: they are local, whatever their names.
+        val variables = body.flatMapTo(HashSet()) { l ->
+            if (l is AggregateLiteral) listOfNotNull(l.aggregate.lower, l.aggregate.upper).flatMap { it.term.variables() } else l.variables()
+        }
         // `t <= t`, unlike `t = t`, binds no variable.
         return bounds.filter { variables.containsAll(it.variables()) }.map { Comparison(it, CmpOp.LE, it) }
+    }
+
+    /** [statement] without the tests of [definedBounds], for messages. */
+    fun withoutBoundTests(statement: Statement): Statement {
+        if (statement !is Rule || statement.head !is Choice) return statement
+        // Only [definedBounds] puts one instance of a term on both sides; the parser does not.
+        val body = statement.body.filterNot { it is Comparison && it.op == CmpOp.LE && it.left === it.right }
+        return if (body.size == statement.body.size) statement else Rule(statement.head, body)
     }
 
     /** A term uniquely identifying an atom, used as aggregate tuple when counting chosen atoms. */
