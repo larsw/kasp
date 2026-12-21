@@ -1,45 +1,48 @@
 # Handoff
 
-State of the project when work stopped on 2026-12-18, and how to continue. Delete or rewrite this file when it is stale.
+State of the project when work stopped on 2026-12-21, and how to continue. Delete or rewrite this file when it is stale.
 
 ## Where things stand
 
-- `main` is at the whitepaper update for 0.4.0, pushed. POMs say `0.4.0-SNAPSHOT`. **0.4.0 is not tagged or released.** The whitepaper already calls it the fourth release.
-- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals, `LiteralMapping.Exact`), #23 (whitepaper refresh), #24 (aggregate recursion edges).
-- `mvn -q clean verify` is green on main: 874 tests in 41 specs (one skipped on purpose, see #25).
-
-## Just merged: #26 (and a whitepaper update in flight)
-
-- #26 is merged to main (merge commit after `557d2ad`), pushed, closed, card Done. It took three review rounds; the last was clean (54,000 random programs, 0 regressions, 0 unsound acceptances against clingo 5.6.2, performance equal to main).
-- What it contains: global-variable semantics for aggregate guards (`X = #agg{..}` with X also in the elements is global); pruning of recursive-assignment instances (probe and emit use the same check); caps of 10,000 values for `#count`/`#min`/`#max` assignments; arithmetic solving of a variable from one occurrence (`Y = X+c`, `d(X±c)`, `X-1 = #count{..}`).
-- The whitepaper update for #26 and the open defects (#25, #27-#29) is merged to main (891 tests in 44 specs, 97.6% line and 88.8% branch coverage; 0 overfull/underfull boxes, 0 warnings, 42 pages). Branch `whitepaper-26` can be deleted.
+- `main` has all the fixes below, pushed. POMs say `0.4.0-SNAPSHOT`. **0.4.0 is not tagged or released.** The whitepaper already calls it the fourth release.
+- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding).
+- `mvn -q clean verify` is green on main: 949 tests in 53 specs, 97.6% line and 88.8% branch coverage.
+- The whitepaper is up to date with these (0 overfull or underfull boxes, 0 warnings, 43 pages). Its timings were measured at `1c77c9f`; the ground programs of all 22 benchmark cases are unchanged since.
 
 ## Open issues
 
 | # | Topic | Notes |
 |---|---|---|
-| 29 | `#external` atom defined only by pruned instances | low; answers depend on pruning (from the #26 review) |
-| 28 | `#min`/`#max` with `#inf`/`#sup` weights | wrong answers, from the #26 review |
-| 27 | `X = #agg{..} op t(X)` | wrong answers, from the #26 review |
-| 25 | Bodyless choice rule instantiated before its condition atom is derived | pre-dates 0.3.0; failing test is `xtest` in OracleSpec; fix idea in the issue (ground each element as `{p} :- B, c` semi-naively; also removes a quadratic cost added by #24) |
+| 33 | Undefined arithmetic in one atom of a disjunctive head drops only that atom | wrong answers against gringo: `d(1). a(X) \| b(X/0) :- d(X).` |
+| 34 | `#external a. [free] a :- a.` keeps `a` free | difference from clingo's default preprocessing; needs a decision |
+| 29 | `#external` atom defined only by pruned instances | low, documented in the README; see below before trying again |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
 | 17 | Multi-shot solving | |
 | 18 | Compile-time check of ASP text | |
 | 21 | Pluggable back end for very large instances | |
 | larsw/parsekek#1 | chainr1, error recovery, tokenizer | in the other repo |
 
+### #29
+
+Three attempts used a second grounding pass that only decides which external atoms are defined. Each failed review with new defects (quadratic time or memory, new errors, stack overflow, and in the last one wrong ground output), and the pass grew past 400 lines. It was set aside. An untested idea for another attempt: record what a rule defines during the normal grounding instead of in a second pass. The attempts are on the local branches `issue-29`, `issue-29b` and `issue-29c` of the machine they were made on; failing tests are on origin in `review-29-tests`, `review-29b-tests` and `review-29c-tests`.
+
 ## Branches on origin
 
-- Safe to delete: `feat/native-image`, `feat/parallel-grounder`, `fix-20-remote-literals`, `issue-20-rdf-datatypes`, `issue-22-join-pushdown`, `issue-23-bench`, `issue-23-whitepaper`, `issue-24-aggregate-extras`, `review-20-tests`. All are merged.
-- Keep until the issues are fixed: `review-24-tests` (failing test for #25), `review-26-tests` (failing tests for #27 and #28; the hang test is already on main).
-- Merged now, safe to delete: `issue-26-aggregate-globals`, `review-24b-tests`, `review-26b-tests`.
+- Safe to delete: `review-26-tests` and `review-27-tests` (their tests are on main, one test of the latter was dropped on purpose), `whitepaper-26`.
+- Keep while #29 is open: the three `review-29*-tests` branches.
 
 ## Release 0.4.0 checklist
 
-1. (whitepaper already merged.) Re-read the paper once for 0.4.0 wording ("the fourth release").
-2. Release notes: lead with the API and behaviour changes: `Term.Abs` breaks exhaustive `when` over `Term`; answer-set order changed for programs with facts (facts share the solver's constant-true variable, #22); rules like `p(X) :- X = #count{a:q(X)}.` are now rejected as unsafe (#26), and `Y = X+c` / `d(X+c)` now bind X; new opt-in `pushDown`; new `LiteralMapping`; `groundingThreads` / `--ground-threads`; `toGraph` now writes `lang(...)`/`typed(...)` terms as literals.
+1. Re-read the paper once for 0.4.0 wording ("the fourth release").
+2. Release notes: lead with the API and behaviour changes.
+   - `Term.Abs` is new, which breaks exhaustive `when`.
+   - Answer-set order changed for programs with facts (#22) and can change for conditional choices (#25).
+   - Rules like `p(X) :- X = #count{a:q(X)}.` are now rejected as unsafe (#26); `Y = X+c` and `d(X+c)` now bind X.
+   - Intervals follow gringo (#30); local variables of choice and aggregate elements are scoped per element (#31).
+   - Strings order before function terms and `#min`/`#max` take every term (#28); `not` is rejected as a constant or function name.
+   - Some programs are now rejected as recursion through a non-convex aggregate, or reach a value limit.
+   - New: opt-in `pushDown`, `LiteralMapping`, `groundingThreads` / `--ground-threads`; `toGraph` writes `lang(...)`/`typed(...)` terms as literals.
 3. Set the version to 0.4.0, tag `v0.4.0`, create the GitHub release with the whitepaper PDF and the zip, then bump to `0.5.0-SNAPSHOT`. The v0.3.0 release (`ac06e41`) is the template.
-4. The whitepaper title page and text say "kasp 0.4.0".
 
 ## Facts worth knowing
 
@@ -53,13 +56,13 @@ State of the project when work stopped on 2026-12-18, and how to continue. Delet
 ## How the work was run
 
 - Each issue: implementation agent in its own worktree (Opus at high effort for solver and grounder work, Sonnet for mechanical work), then an independent review agent (Opus, medium) with its own brute-force oracle and clingo, then merge only if the review is clean, otherwise fix first and re-review. Reviews push failing tests to `review-<n>-tests` instead of fixing.
-- Agents must use `nice -n 19`, one JVM at a time, and the scratchpad directory for temporary files.
-- clingo and DLV2 are not installed. clingo 5.6.2: `apt-get download gringo && dpkg -x gringo_*.deb root`, run with `LD_LIBRARY_PATH=root/usr/lib`. DLV2 2.1.2: static binary from the DLV2 site (academic, non-commercial licence; never commit it). Quirks: DLV2 has no `#const`, `#minimize` or lparse bounds; `-n=1` is ignored, use `-n 1`; clingo needs `-n 0` to prove an optimum. A full `scripts/benchmark.py` run takes about 25-40 minutes and needs a quiet machine.
+- Agents must use `nice -n 19`, one JVM at a time with `-Xmx1g`, and the scratchpad directory for temporary files; the host has run out of memory.
+- Run an independent review before every merge: fixers have reported success on changes that reviews then broke.
+- clingo and DLV2 are not installed. clingo 5.6.2: `apt-get download gringo && dpkg -x gringo_*.deb root`, run with `LD_LIBRARY_PATH=root/usr/lib/x86_64-linux-gnu`. DLV2 2.1.2: static binary from the DLV2 site (academic, non-commercial licence; never commit it). Quirks: DLV2 has no `#const`, `#minimize` or lparse bounds; `-n=1` is ignored, use `-n 1`; clingo needs `-n 0` to prove an optimum. A full `scripts/benchmark.py` run takes about 25-40 minutes and needs a quiet machine.
 - The project board is GitHub project 3 (`larsw`, "Board"). The `gh` token needs the `project` scope (`gh auth refresh -s read:project,project`, a browser device-code flow).
 
 ## Older problems seen in the #26 reviews (no issue filed yet)
 
 - A negated aggregate is not decided from its bounds, so grounding can run forever or hit a cap where gringo finishes (`not #sum{..} <= 3`). Exists on main too.
-- kasp orders `f(1)` before `"s"`; clingo orders strings first (documented in `TermOrder`).
 - clingo 5.6.2 gives a wrong answer with default preprocessing in at least one case; use `--eq=0` when it disagrees with an oracle.
 - gringo solves `X*2`, `-X` for an unbound X and kasp does not (rejected as unsafe).
