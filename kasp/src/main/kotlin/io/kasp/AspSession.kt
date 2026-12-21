@@ -9,6 +9,7 @@ import io.kasp.ground.GroundParallelism
 import io.kasp.ground.GroundProgram
 import io.kasp.ground.Grounder.Companion.ground
 import io.kasp.mapping.FactWriter
+import io.kasp.module.SchemaRewriter
 import io.kasp.solve.KeptProgram
 import io.kasp.solve.ModelSequence
 import io.kasp.solve.SatTuning
@@ -46,6 +47,10 @@ import io.kasp.syntax.evaluate
  * Only [add] changes the program, and nothing can be removed from it. What must be switched on and off is
  * a choice with an assumption: `{ closed(R) } :- road(R).` and `solve("closed(a), not closed(b)")`.
  *
+ * The solver is kept only while a call asks for one answer set. Once a second one is asked for, as `toList()`
+ * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver. For a yes or no
+ * question, use `any()`, `firstOrNull()` or `models = 1`.
+ *
  * A session, together with the answer sets it returns, is for one thread at a time.
  */
 public class AspSession private constructor(
@@ -57,6 +62,9 @@ public class AspSession private constructor(
     /** The time spent on grounding that no [solve] has reported yet. */
     private var groundNanos = 0L
 
+    /** Set while [extend] runs: an addition made by a source it reads would be overwritten. */
+    private var extending = false
+
     /** Everything the session was given, and its ground program. Never changed: [add] replaces it as a whole. */
     private class State(
         val source: ParseUnit,
@@ -65,6 +73,8 @@ public class AspSession private constructor(
         val facts: Set<Atom>,
         val objects: ObjectContext,
         val program: KeptProgram,
+        /** For assumptions, so that a call does not collect the schemas again. */
+        val rewriter: () -> SchemaRewriter,
     ) {
         /** The id of each atom of the ground program. */
         val ids: Map<Atom, Int> by lazy { program.gp.atoms.withIndex().associate { (id, atom) -> atom to id } }
@@ -157,7 +167,7 @@ public class AspSession private constructor(
             if (l !is AtomLiteral) fail(l, "only atoms and negated atoms can be assumed")
             if (l.atom.isNavigation) fail(l, "define an atom for the navigation in a rule, and assume that")
         }
-        val rewritten = state.declarations.rewriter().rewrite(Program(listOf(Rule(null, literals)))).statements.single() as Rule
+        val rewritten = state.rewriter().rewrite(Program(listOf(Rule(null, literals)))).statements.single() as Rule
         return rewritten.body.zip(literals) { literal, given ->
             val (atom, negated) = literal as AtomLiteral
             val args = atom.args.map { it.evaluate(emptyMap()) ?: fail(given, "every argument must have a value") }
@@ -168,15 +178,27 @@ public class AspSession private constructor(
     /** Reads and grounds [increment]. Nothing changes before all of that has succeeded. */
     context(_: Raise<KaspError>)
     private fun extend(increment: AspModule) {
+        check(!extending) { "add was called while another add of this session was reading its inputs" }
+        extending = true
+        try {
+            replaceState(increment)
+        } finally {
+            extending = false
+        }
+    }
+
+    context(_: Raise<KaspError>)
+    private fun replaceState(increment: AspModule) {
         val source = state.source.copy().also { it.read(ProgramSource(increment.programText)) }
         val declarations = state.declarations.declarationsWith(increment)
-        val program = declarations.rewriter().rewrite(source.program(constantsWith(declarations)))
+        val rewriter = declarations.rewriters()
+        val program = rewriter().rewrite(source.program(constantsWith(declarations)))
         val writer = FactWriter(declarations.mapper, HashMap(state.objects.identity))
         val facts = state.facts + increment.readInputs(writer)
         val start = System.nanoTime()
         val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
         groundNanos += System.nanoTime() - start
-        state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), KeptProgram(gp, tuning))
+        state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), KeptProgram(gp, tuning), rewriter)
     }
 
     private fun constantsWith(declarations: AspModule): Map<String, Term> = declarations.definedConstants + options.constants
@@ -197,6 +219,8 @@ public class AspSession private constructor(
             val nothing = State(
                 ParseUnit(IncludeResolver.NONE), AspModule(module.name, module.mapper), emptySet(),
                 ObjectContext(module.mapper, emptyMap()), KeptProgram(EMPTY, tuning),
+                // Replaced by `extend` below before any assumption can be read.
+                { SchemaRewriter(emptyMap(), emptyMap(), module.mapper) },
             )
             return AspSession(nothing, options, tuning, parallelism).also { it.extend(module) }
         }

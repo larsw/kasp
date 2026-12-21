@@ -265,6 +265,9 @@ val coloring: Option<Set<Colored>> = kasp {
 - **Order.** The solver remembers what it has learnt, so the order of the answer sets, and which one
   comes first, can differ from `module.solve()`, which stays reproducible. The same calls in the same
   order give the same results on one thread.
+- **Ask for one answer set** where one will do. Once a call asks for a second one, as `toList()` and
+  `single()` do by default, the next call starts a new solver, which loses most of the gain below. For a
+  yes or no question, use `any()`, `firstOrNull()` or `models = 1`.
 - Answer sets of an earlier call stay valid after further calls and additions. A session and its
   answer sets are for one thread at a time; `SolveOptions(threads = N)` works as it does for a module.
 

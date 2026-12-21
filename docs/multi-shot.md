@@ -5,6 +5,9 @@ starting over. Stage 1 is implemented (`AspSession`, see [Stage 1 as implemented
 for what differs from the first version of this design); the other stages are not. Unless stated otherwise,
 the numbers come from a prototype outside the repository.
 
+Passages below that keep a solver engine across an `add` describe stage 2; in stage 1 every `add` starts a
+new engine.
+
 In short: a *session* holds a program that only grows. After every `add` its answer sets are exactly those
 of the whole program solved from scratch, whatever was added. kasp gets there by keeping state only when a
 check on the ground program shows that it is still valid, and by starting over otherwise. So no program is

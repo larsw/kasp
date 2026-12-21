@@ -274,7 +274,11 @@ public class AspModule(
 
     /** What rewrites the module's syntax; each rewriter is for one program. */
     context(_: Raise<KaspError>)
-    internal fun rewriter(): SchemaRewriter = collectSchemas().let { (schemas, roots) -> SchemaRewriter(schemas, roots, mapper) }
+    internal fun rewriter(): SchemaRewriter = rewriters()()
+
+    /** [rewriter] for several programs: the schemas are collected once, and each call gives a new rewriter. */
+    context(_: Raise<KaspError>)
+    internal fun rewriters(): () -> SchemaRewriter = collectSchemas().let { (schemas, roots) -> { SchemaRewriter(schemas, roots, mapper) } }
 
     /**
      * The facts of [sources] with push-down: each source gets its selection, and joining sources
