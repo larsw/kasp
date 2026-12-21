@@ -5,16 +5,14 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 ## Where things stand
 
 - `main` has all the fixes below, pushed. POMs say `0.4.0-SNAPSHOT`. **0.4.0 is not tagged or released.** The whitepaper already calls it the fourth release.
-- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding).
-- `mvn -q clean verify` is green on main: 949 tests in 53 specs, 97.6% line and 88.8% branch coverage.
+- Merged and closed since 0.3.0: #10, #11, #12 (Hamiltonian search), #13 (native-image script), #14 (parallel grounding, `--ground-threads`), #16 (pools, `|X|`, `#include`, `#program`, `#external`, recursive convex aggregates), #19 and #22 (selection and join push-down, opt-in), #20 (exact RDF literals), #23 (whitepaper refresh), #24 (aggregate recursion edges), #25 (choice elements whose condition is derived late), #26 (global variables of aggregates), #27 (two guards), #28 (`#min`/`#max` over all terms), #30 (intervals everywhere), #31 (scopes of local variables), #32 (lost recursive-aggregate encoding), #33 (undefined arithmetic in heads and choice bounds), #34 (choices that gringo treats as loops, for external atoms).
+- `mvn -q clean verify` is green on main: 972 tests in 57 specs, 97.7% line and 89.1% branch coverage.
 - The whitepaper is up to date with these (0 overfull or underfull boxes, 0 warnings, 43 pages). Its timings were measured at `1c77c9f`; the ground programs of all 22 benchmark cases are unchanged since.
 
 ## Open issues
 
 | # | Topic | Notes |
 |---|---|---|
-| 33 | Undefined arithmetic in one atom of a disjunctive head drops only that atom | wrong answers against gringo: `d(1). a(X) \| b(X/0) :- d(X).` |
-| 34 | `#external a. [free] a :- a.` keeps `a` free | difference from clingo's default preprocessing; needs a decision |
 | 29 | `#external` atom defined only by pruned instances | low, documented in the README; see below before trying again |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
 | 17 | Multi-shot solving | |
@@ -39,6 +37,7 @@ Three attempts used a second grounding pass that only decides which external ato
    - Rules like `p(X) :- X = #count{a:q(X)}.` are now rejected as unsafe (#26); `Y = X+c` and `d(X+c)` now bind X.
    - Intervals follow gringo (#30); local variables of choice and aggregate elements are scoped per element (#31).
    - Strings order before function terms and `#min`/`#max` take every term (#28); `not` is rejected as a constant or function name.
+   - An undefined term in a head atom or choice bound drops the whole instance (#33); some choices now define `true`/`free` external atoms (#34).
    - Some programs are now rejected as recursion through a non-convex aggregate, or reach a value limit.
    - New: opt-in `pushDown`, `LiteralMapping`, `groundingThreads` / `--ground-threads`; `toGraph` writes `lang(...)`/`typed(...)` terms as literals.
 3. Set the version to 0.4.0, tag `v0.4.0`, create the GitHub release with the whitepaper PDF and the zip, then bump to `0.5.0-SNAPSHOT`. The v0.3.0 release (`ac06e41`) is the template.
