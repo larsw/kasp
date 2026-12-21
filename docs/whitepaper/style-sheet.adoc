@@ -2,7 +2,7 @@
 :toc!:
 // Living document for docs/whitepaper/whitepaper.tex. The copyeditor and reviewer check against it.
 // Decided during the copyedit and review of 2026-12-11; extended 2026-12-15 (0.3.0-SNAPSHOT update)
-// 2026-12-18 (0.4.0 update) and 2026-12-21 (0.5.0 update).
+// 2026-12-18 (0.4.0 update) 2026-12-21 (0.5.0 update) and 2026-12-21 (0.6.0 update).
 
 == Governing rules
 
