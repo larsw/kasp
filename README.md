@@ -642,7 +642,11 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   so in rare programs (a negative literal in a recursive component, or a disjunction gringo writes
   before it derives one of its atoms) clingo keeps or drops a different rule. When several
   declarations select an atom, the first one (in program order) gives its value, and any
-  `release` makes it false; clingo resolves conflicting values in its grounding order;
+  `release` makes it false; clingo resolves conflicting values in its grounding order. kasp also
+  leaves out a rule instance when it can tell while grounding that an aggregate in its body can
+  never hold, and such an instance does not define its head: in
+  `#external a. [true] a :- 1 = #count{1 : b; 2 : b} > 1. {b}.` kasp makes `a` true, and clingo
+  does not. This affects only external atoms given `[true]` or `[free]` (#29);
 - `#const` (one value: a pool such as `#const n = (1;2).` is an error, as in clingo), `#show p/n.`,
   `#show.`, comments `%` and `%* ... *%`.
 
