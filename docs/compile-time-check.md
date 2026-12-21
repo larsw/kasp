@@ -4,7 +4,8 @@ Spike and design for issue #18: check the ASP text of modules while the Kotlin c
 the classes it is mapped to, so that syntax errors, unsafe rules, wrong arities and wrong column names
 fail the build instead of the first `solve()`. Jdlvc could do this for JASP because JASP's ASP blocks are part
 of the language it compiled (whitepaper, section on JASP); kasp's are Kotlin strings put together at run time,
-and most of this document is about what that allows. Nothing here is implemented. The findings come from
+and most of this document is about what that allows. Stage 1 is implemented in `kasp-check`;
+[Stage 1 as built](#stage-1-as-built) says where it differs from the design. The findings come from
 throwaway prototypes outside the repository (see [Prototypes](#prototypes)), built with Maven 3.9.15,
 Kotlin 2.5.0 and JDK 25 on 2026-12-21.
 
@@ -491,6 +492,67 @@ compiles and passes with it, or kasp-check is released later.
    so that a Kotlin bump in kasp does not wait for it.
 8. **Scope of stage 1.** Also check `Kasp.solve(text)`, sessions and assumption strings (as planned above), or
    modules only.
+
+Decided for stage 1: the FIR checker plug-in in `kasp-check`; the fragment contract, documented on `rules`,
+`+=` and `+`; errors with per-kind `@Suppress` and an option to downgrade them; undefined predicates never
+reported; built only for kasp's Kotlin version, switched off with a warning elsewhere; released with kasp;
+modules only. Decision 5 waits for stage 2.
+
+## Stage 1 as built
+
+What stage 1 checks is in the [README](../README.md#checking-module-text-at-compile-time-optional). Where it
+differs from the design above:
+
+- **Text calls.** Only `AspModule.rules`, `+=` and `+` (decision 8). `Kasp.solve`, `parse`, `ground`,
+  `session`, `AspSession.add` and assumption strings are not checked.
+- **Diagnostics.** `KASP_SYNTAX`, `KASP_UNSAFE_RULE`, `KASP_GROUNDING` (an aggregate without a comparison),
+  `KASP_NAVIGATION` (a navigation atom in a head), and two warnings: `KASP_INCOMPLETE` for a text that ends
+  inside a statement, and `KASP_CHECK_FAILED` if the plug-in throws on a text (a bug, or a compiler it does
+  not fit), so that it never fails a compilation by itself. A nested aggregate and `#include` are syntax
+  errors in kasp's parser, so they come as `KASP_SYNTAX`. K2 drops warnings from a file with errors unless
+  `-Xreport-all-warnings` is given.
+- **Constants with variables.** kasp accepts `#const n = X.`, and then `p(X) :- q(n).` is safe in the
+  module although it is unsafe alone. A statement is therefore not reported as unsafe if a constant occurs
+  where it could bind a variable: in a positive atom, an equality or an aggregate or choice condition.
+  The "independent of constants" assumption above was wrong for this case.
+- **Split statements.** Instead of module scopes (not built before stage 2), the unit is the file: if any
+  module text in a file ends inside a statement, string or comment, that text gets the `KASP_INCOMPLETE`
+  warning and no other text in the file is checked. Checking all but the first statement of the other texts,
+  as planned, gave false errors in the differential test: a text that continues another may start inside
+  a string, a comment or a navigation path, so where its statements end is unknown too. A text that ends
+  inside a statement is always a warning, also when the next text completes the statement, and its last
+  statement is not checked.
+- **Statement boundaries.** A `.` ends a statement only outside square brackets (navigation paths) and
+  outside a dotted column name (`address.city:`). Where the splitter is unsure it keeps two statements
+  together, which still parse as in the whole text. The weight of a weak constraint and the `[true]` value of
+  `#external` after the `.` belong to the statement. A text that starts with what can be such a value
+  (`[x]`) does not have its first statement checked, since it may continue the text before.
+- **Look-ahead at holes.** kasp's lexer reads one character ahead (`#` before `show`, `.` before `.`,
+  `!` before `=`), so a statement or a rejected character right before a hole or at the end of a truncated
+  text is not checked either.
+- **Text model.** `trimIndent`, `trim`, `trimStart` and `trimEnd` only change white space, which ASP
+  ignores outside strings, so they are passed over; `trimMargin` with a constant prefix is applied exactly
+  (with a map of offsets), and with a hole in the text it makes the whole text unknown. Constant `Char`,
+  `Boolean`, integer and `null` values in templates are folded.
+- **Options.** `kotlin-maven-plugin` passes `<pluginOptions>` only to plug-ins that ship a Maven extension,
+  which kasp-check does not; the severity option is given as `<args>` with `-P
+  plugin:io.kasp.check:severity=warning`.
+- **Version guard.** The registrar compares `KotlinCompilerVersion.VERSION` with the version kasp-check was
+  built for (a filtered resource) before it loads any FIR class. Verified with Kotlin 2.4.21: one warning,
+  no check, the build succeeds. Kotlin 2.3.21 cannot compile against kasp itself (its `kotlin-reflect`
+  2.5.0 dependency), with or without kasp-check.
+- **Core entry points** (`@KaspInternalApi`, no behaviour change): `TextCheck.statements(text)` (statement
+  ranges by kasp's lexer, and what follows the last one), `TextCheck.compileErrors(statements)` (schema-free
+  rewriting, core rewriting and `Grounder.compile`, which runs `compileAll`'s checks without grounding),
+  `withoutSchemas` in `SchemaRewriter` (named atoms as positional ones, navigation in a body as an atom,
+  in a head the mapping error), and `Lexer.tokens`, the tokens read before a lexer error. Parse spans were not
+  needed: kasp's parse errors carry a line and column, which map back through the text model.
+- **Tests.** Snippets compiled in process with the plug-in, with positions (`PluginSpec`); the checking core
+  on hand-made texts, and `trimMargin` against the standard library (`StatementChecksSpec`); every program in
+  kasp's and kasp-rdf's tests, `examples/` and the README must give no finding, except three in tests that
+  expect kasp to reject them (`CorpusSpec`); and random modules split into texts, forms and templates, where
+  every reported error must be an error at run time and a syntax error a parse error (`DifferentialSpec`,
+  400 modules per build, more with `-Dkasp.fuzz.factor=N -Dkasp.fuzz.seedOffset=K`).
 
 ## Prototypes
 

@@ -28,6 +28,8 @@
         <module>kasp</module>
         <!-- RDF data via SPARQL, on Apache Jena -->
         <module>kasp-rdf</module>
+        <!-- A Kotlin compiler plug-in that checks the ASP text of modules at compile time -->
+        <module>kasp-check</module>
     </modules>
 
     <properties>
