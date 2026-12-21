@@ -18,7 +18,6 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 | 17 | Multi-shot solving | |
 | 18 | Compile-time check of ASP text | |
 | 21 | Pluggable back end for very large instances | |
-| larsw/parsekek#1 | chainr1, error recovery, tokenizer | in the other repo |
 
 ### #29
 
