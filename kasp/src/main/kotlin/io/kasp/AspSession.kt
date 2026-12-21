@@ -141,6 +141,10 @@ public class AspSession private constructor(
      *
      * The atom is written as in an assumption: ground after constants are replaced and arithmetic is
      * evaluated, and with all columns in named notation. `-a` is an atom of its own.
+     *
+     * The value is that of the atom as written now: if a later `#const` changes what [atom] stood for, the atom
+     * it stands for then has its declared value. An assignment made inside an [add] block takes effect there
+     * and stays, also if that `add` fails.
      */
     context(_: Raise<KaspError>)
     public fun assign(atom: String, value: Boolean?): Unit =

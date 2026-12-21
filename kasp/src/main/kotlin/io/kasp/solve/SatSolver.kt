@@ -243,6 +243,13 @@ internal class SatSolver(
 
     var theory: Theory? = null
 
+    /**
+     * Asks the [theory] only once all assumptions are placed, instead of after each of them. A check can cost
+     * as much as the theory is large, so with many assumptions the calls add up to the product of the two.
+     * The order of the answers may differ, so it is set only where that order is not fixed.
+     */
+    var assumeFirst: Boolean = false
+
     /** Polled during [solve]; once requested, [solve] returns false and [cancelled] is true. */
     var cancellation: Cancellation? = null
 
@@ -994,7 +1001,7 @@ internal class SatSolver(
             }
             val total = trail.size == numVars
             val th = theory
-            if (th != null) {
+            if (th != null && (total || !assumeFirst || decisionLevel >= assumptions.size)) {
                 val before = trail.size
                 val extra = th.check(this, total)
                 // A cancelled check may have given up, so its verdict does not count.

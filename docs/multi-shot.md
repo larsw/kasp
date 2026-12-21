@@ -522,7 +522,9 @@ answer sets of P in which the declarations of each such atom have its value. Wha
 - **An error instead of no effect**, because a misspelt atom would otherwise go unnoticed. It can be relaxed later
   without breaking a caller; the other way round it could not.
 - **A session's ground program is larger with externals.** A fact from `[true]` is no longer simplified away, and
-  each external atom is one more rule and one more assumption per call, whether it is ever assigned or not. See the
+  each external atom is one more rule and one more assumption per call, whether it is ever assigned or not. The
+  kept engine places all assumptions before it checks for unfounded sets; checking after each of them made a call
+  quadratic in programs with many externals and many loops (found in review). See the
   last two rows below: about 1 ms more per call for 280 such atoms, and up to 9 ms for 6,000 (that row varied by
   almost a factor of two between rounds).
 - `{q} 1. #external q. [true] :- q.` has one answer set in kasp and none in clingo. It is the same in a session,

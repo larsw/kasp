@@ -233,7 +233,8 @@ internal class KeptProgram private constructor(
         if (more) enumerate(own, maxOf(models - 1, 0))
     }
 
-    private fun plainEngine(counters: SolverCounters) = timedEngine(gp, null, strict = false, useCosts = false, tuning, counters)
+    private fun plainEngine(counters: SolverCounters) =
+        timedEngine(gp, null, strict = false, useCosts = false, tuning, counters).also { it.sat.assumeFirst = true }
 }
 
 /** This program with a constraint for each of the [assumed] atoms (see [KeptProgram]). */
