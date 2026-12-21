@@ -1,10 +1,10 @@
 # Multi-shot solving
 
 Design and measurements for issue #17: solve a program, add rules or facts, and solve again without
-starting over. Stages 1 to 3 are implemented (`AspSession`; see [Stage 1 as
-implemented](#stage-1-as-implemented) and [Stages 2 and 3 as implemented](#stages-2-and-3-as-implemented)
-for what differs from the first version of this design). Stage 4 is not. Unless stated otherwise, the
-numbers come from a prototype outside the repository, made before the implementation.
+starting over. All four stages are implemented (`AspSession`; see [Stage 1 as
+implemented](#stage-1-as-implemented), [Stages 2 and 3 as implemented](#stages-2-and-3-as-implemented) and
+[Stage 4 as implemented](#stage-4-as-implemented) for what differs from the first version of this design).
+Unless stated otherwise, the numbers come from a prototype outside the repository, made before the implementation.
 
 In short: a *session* holds a program that only grows. After every `add` its answer sets are exactly those
 of the whole program solved from scratch, whatever was added. kasp gets there by keeping state only when a
@@ -72,6 +72,8 @@ class AspSession {
     context(_: Raise<KaspError>) fun add(increment: AspModule.() -> Unit)
     context(_: Raise<KaspError>) fun solve(assuming: String = "", options: SolveOptions = ...): AnswerSets
     context(_: Raise<KaspError>) fun solve(assuming: Collection<AtomLiteral>, options: SolveOptions = ...): AnswerSets
+    context(_: Raise<KaspError>) fun assign(atom: String, value: Boolean?)
+    context(_: Raise<KaspError>) fun assign(atom: Atom, value: Boolean?)
     context(_: Raise<KaspError>) fun <T : Any> first(relation: Relation<T>, assuming: String = "", options: SolveOptions = ...): Option<Set<T>>
 }
 ```
@@ -83,8 +85,10 @@ class AspSession {
   With weak constraints, the optimum is the best answer set in which the assumptions hold.
 - **`add`** is a module increment that also takes effect: the session parses, checks and grounds at once,
   and an error leaves the session as it was. Several additions in one `add { ... }` are grounded once.
-- **There is no `remove`.** What must be switched off again is a choice atom with an assumption:
-  `{ off(P,D) } :- person(P), day(D).` and `solve("off(3,7), not off(4,7)")`. See also stage 4.
+- **`assign`** gives an `#external` atom the value true, false or free (`null`) until it is assigned again;
+  see [Stage 4 as implemented](#stage-4-as-implemented).
+- **There is no `remove`.** What must be switched off again is an external atom, or a choice atom with an
+  assumption: `{ off(P,D) } :- person(P), day(D).` and `solve("off(3,7), not off(4,7)")`.
 
 How this relates to what is there:
 
@@ -153,7 +157,7 @@ program cannot expect that. clingo gives an error for the second example only; f
 
 clingo's *externals* are the way to change something between calls: an atom declared `#external` is false,
 true or free as assigned, until a later part defines it or it is released. In a session an assumption on a
-choice atom does the same (and stage 4 below would assign externals directly). Declaring an atom external so
+choice atom does the same, and `assign` gives an external atom a value (stage 4). Declaring an atom external so
 that a later part may define it is not needed: any atom may be defined later.
 
 **A restriction is not needed.** One could ask for a declaration of what may grow (a module property such as
@@ -278,9 +282,9 @@ anywhere (heads, bodies, aggregates, `#external`, facts), the kept grounder grou
 only. This is what grounding from scratch does as well when it takes the new components last, which the
 dependency order allows, since nothing old depends on them. The old predicates are complete, so nothing
 the grounder assumed about them (certain, underivable, elements of aggregates) can change. `finish`
-builds the ground program from the grounder's tables without using them up, except for the values of
-external atoms, which have to be [taken back](#stages-2-and-3-as-implemented). An error while extending
-leaves the tables half changed, so the grounder is then dropped.
+builds the ground program from the grounder's tables without using them up. (In a plain solve, the values of
+external atoms become part of them; a session keeps them [apart](#stage-4-as-implemented).) An error while
+extending leaves the tables half changed, so the grounder is then dropped.
 
 It covers constraints, queries (`q(X) :- ...`), weak constraints and new layers of rules. New facts for an
 old predicate (`time(7).`, `edge(3,8).`) ground the program again, usually with the engine kept.
@@ -367,7 +371,7 @@ for main code with documentation, from the prototype; tests come on top.
 | 1 | `AspSession` with `add`, assumptions and `solve`. The ground program is kept between calls, and the engine too, on one thread without weak constraints. `add` grounds everything again and starts a new engine. | 1.3 to 14 × for queries, none for additions | 250 | 250 |
 | 2 | The engine survives an `add` if the old ground program is a bottom of the new one | 1.1 to 3.9 × for additions | 90 | 60 |
 | 3 | The grounder survives an `add` that defines only new predicates | 5 to 6 × for added constraints | 60 | 60 |
-| 4 | Optional: `session.assign("open(3)", true)` for `#external` atoms. In a session, an external atom that no rule defines becomes a choice, and its value an assumption, so it can change with each call | as for queries | 90 | 80 |
+| 4 | `session.assign("open(3)", true)` for `#external` atoms. In a session, an external atom that no rule defines becomes a choice, and its value an assumption, so it can change with each call | as for queries | 90 | 80 |
 
 ### Stage 1 as implemented
 
@@ -439,8 +443,8 @@ What the first version of this design did not see:
   but the rules are grounded as if the value were not known. A kept grounder that saw `b` as a fact gave
   `#external b. [true]` followed by `#external z. [true] { z } :- not b.` the answer set `b z`: it
   dropped the rule for `z`, so that `z` was external. From scratch the rule defines `z`, and the answer
-  set is `b`. These facts are now undone before the grounder goes on. (The choice that `[free]` adds can
-  stay.)
+  set is `b`. Stage 2 undid these facts before the grounder went on. Since stage 4, a session's ground
+  program has no such facts.
 - **Statements are compared as a list, not as a set.** `{ z } :- z.` and later `1 { z } :- z.` are
   rewritten to the same choice, but only the one with a bound counts as a definition of an external `z`
   (issue #34), so the second must be seen as new, which makes the session ground everything again.
@@ -481,6 +485,65 @@ agree on which calls have an answer set:
   50 ms).
 - An addition that changes what the solver has gains nothing, and neither do weak constraints or several
   threads, beyond stage 3 if it applies.
+
+### Stage 4 as implemented
+
+About 50 lines of main code without documentation, of which 30 replace old ones, and 245 of tests. In a
+session every external atom is a choice in the ground program, whatever its declaration says, and its value is
+an assumption that `solve` adds to those of the call. So an assignment changes neither the ground program nor
+the clauses, and the solver goes on. Whether an atom is external is decided where it always was, at the end of
+grounding (`externalValues`), which for a session returns the atoms and their declared values with the ground
+program (`GroundProgram.externals`) instead of building the values in. `{a}. :- not a.` has the answer sets of
+`a.`, and `{a}. :- a.` those without the choice if no rule derives `a`, which holds for an external atom.
+
+**The rule.** The session has the text so far, P, and the last value assigned to each atom. `solve` gives the
+answer sets of P in which the declarations of each such atom have its value. What follows:
+
+| case | in a session | clingo 5.6.2, `assign_external` |
+|---|---|---|
+| never assigned | the value of the first declaration, `false` if it gives none | same |
+| `true`, `false`, free | as with `[true]`, `[false]`, `[free]`, until assigned again | same |
+| not declared, unknown, or its condition is false | an error | no effect |
+| defined by a rule or a fact | an error | no effect |
+| `[release]` in any declaration | an error; the atom is false | no effect |
+| defined by a later `add` | the rule decides, the value is void; it holds again if the rule is dropped because a later fact makes its body false | the rule decides; the atom does not become external again |
+| another declaration added after the assignment | the assigned value stays | the new declaration's value replaces it |
+| the condition becomes false later | no longer external, so false | stays external: a part is not ground again |
+| `-a` | an atom of its own: with `a` and `-a` true there is no answer set | same |
+| with assumptions | both must hold: `a` assigned false and assumed true gives no answer set | same |
+| optimization, several threads | the values become constraints in the ground program for that call, like assumptions | |
+| answer sets of an earlier call | stay valid: they have the values at the time of the call | |
+| `add` or `assign` fails | values and program stay as they were | |
+
+- **Which atoms are external does not depend on the values**, and is decided as for `[true]` and `[free]` in a
+  plain solve, with the known differences to clingo (README, issues #29 and #34). One matters more now: `1 {a}
+  :- a.` defines `a`, and `{a} :- a.` does not. The grounder tracked this only for declarations with `[true]`
+  or `[free]`, as a false atom is false either way. For a session it does so for `[false]` too.
+- **An error instead of no effect**, because a misspelt atom would otherwise go unnoticed. It can be relaxed later
+  without breaking a caller; the other way round it could not.
+- **A session's ground program is larger with externals.** A fact from `[true]` is no longer simplified away, and
+  each external atom is one more rule and one more assumption per call, whether it is ever assigned or not. See the
+  last two rows below: about 1 ms more per call for 280 such atoms, and up to 9 ms for 6,000 (that row varied by
+  almost a factor of two between rounds).
+- `{q} 1. #external q. [true] :- q.` has one answer set in kasp and none in clingo. It is the same in a session,
+  where `q` cannot be assigned: a rule defines it for kasp.
+
+Measured through the public API: 40 times, one atom is switched on or off, and one answer set asked for; the
+first grounding is included. The program is satisfiable each time. Median of 3 rounds after 2 for warm-up, in one
+JVM (OpenJDK 25, `-Xmx1g`, `nice`, load average 10):
+
+| | roster 20 × 14, `off(P,D)` | 3-coloring of a random graph 3000/6000, `off(X,Y)` for each edge |
+|---|---:|---:|
+| from scratch, the atoms that are on as facts | 509 ms | 8,188 ms |
+| `assign` | 45 ms (11 ×) | 409 ms (20 ×) |
+| a choice, and all atoms assumed in each call | 57 ms (9 ×) | 1,067 ms (8 ×) |
+| 40 calls without the external atoms | 13 ms | 291 ms |
+| 40 calls with them, never assigned | 50 ms | 633 ms |
+
+The API follows `solve(assuming = ...)`: one method for text, with constants and named notation, and one for an
+`Atom`. `null` for free is what clingo's Python API has (`None`). Alternatives: an enum with the three values, or
+`assign(atom, Boolean)` and `free(atom)`, which say more at the call but are more API; and literals as in an
+assumption, `assign("open(3), not open(4)")`, which has no place for free.
 
 Not planned: full incremental grounding, removing rules, keeping the engine across optimizations, and keeping
 the engines of a parallel run.
@@ -537,6 +600,15 @@ grounder and the engine and when each starts over. The from-scratch column above
 stages 2 and 3, with the same conflicts; for 5 disks, the longest search, the medians of 12 runs in turns
 were 2,226 and 2,237 ms.
 
+**Stage 4.** `SessionDifferentialSpec` also runs its programs with external atoms that rules may define, and
+assigns values between additions and calls. From scratch, each declaration `#external p(X) : c.` is preceded by
+one for the assigned atom only, `#external p(X) : c, X = 3. [true]`. An assignment must be refused exactly if the
+atom is not a fact with the value true and none with false, and must leave the solver as it is.
+`SessionAssignSpec` has the rows of the table above. 14 broken variants were tried by hand, among them: values as facts or
+as rules of the grounder, a value forgotten at an `add` or kept as an assumption when it is void, no check that
+the atom is external, own bodies not tracked for `[false]`, values left out on several threads. The table finds
+each of them, and the random programs all but one (a void value that is forgotten).
+
 **Stage 1** has the tests for its paths: `SessionDifferentialSpec` (random pieces, assumptions, both
 optimization strategies, threads, sequences read in turns, in part or not at all, errors) and
 `SessionSpec`. The broken variants were tried by hand, not kept in the spec: engines whose blocking clauses
@@ -563,7 +635,7 @@ The recommendations below were followed.
    *Recommendation: accept and document it.* `module.solve()` stays reproducible.
 6. **Switching things off.** A documented pattern (a choice atom with an assumption), or `assign` for
    `#external` (stage 4), which also has a default value. *Recommendation: the pattern first*, stage 4 when
-   someone needs it or ports a clingo program.
+   someone needs it or ports a clingo program. Both are there now.
 7. **Why there is no answer set.** The solver already knows a subset of the assumptions that cannot hold
    together. `session.conflict(assuming)` could return it (about 20 lines; the subset is not minimal).
    *Recommendation: after stage 1*, as it does not affect the rest of the API.

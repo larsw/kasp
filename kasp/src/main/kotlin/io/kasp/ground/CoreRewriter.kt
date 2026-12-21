@@ -33,9 +33,10 @@ internal const val AUX_PREFIX: String = "__"
 /**
  * A program in the fragment the grounder handles. [ownBodies] has its choice rules whose body is an atom
  * of its own in gringo's output (see [CoreRewriter.hasOwnBody]), by identity, each with the constraint for
- * its bounds, if it had bounds.
+ * its bounds, if it had bounds. If it is [assignable], the values of its external atoms are not part of the
+ * ground program (see [GroundProgram.externals]).
  */
-internal class CoreProgram(val statements: List<Statement>, val ownBodies: Map<Statement, Option<Statement>>)
+internal class CoreProgram(val statements: List<Statement>, val ownBodies: Map<Statement, Option<Statement>>, val assignable: Boolean)
 
 /**
  * Normalises a parsed program into the fragment the grounder handles directly:
@@ -47,11 +48,11 @@ internal class CoreProgram(val statements: List<Statement>, val ownBodies: Map<S
  */
 internal object CoreRewriter {
 
-    fun rewrite(program: Program): CoreProgram {
+    fun rewrite(program: Program, assignable: Boolean = false): CoreProgram {
         val out = ArrayList<Statement>()
         val projections = Projections()
         val externals = program.statements.filterIsInstance<Rule>()
-            .filter { r -> r.externalValue().isSome { it == "true" || it == "free" } }
+            .filter { r -> r.externalValue().isSome { it == "true" || it == "free" || assignable && it == "false" } }
             .flatMapTo(HashSet()) { r -> (r.head as Disjunction).atoms.map { it.signature } }
         val ownBodies = IdentityHashMap<Statement, Option<Statement>>()
         for (st in program.statements) {
@@ -62,7 +63,7 @@ internal object CoreRewriter {
         }
         out += projections.rules
         out += strongNegationConstraints(out)
-        return CoreProgram(out, ownBodies)
+        return CoreProgram(out, ownBodies, assignable)
     }
 
     /**
@@ -70,7 +71,7 @@ internal object CoreRewriter {
      * in gringo's output: a choice with bounds, or with several elements of which one has a condition (or an
      * interval, which stands for one). `1 {a} :- a.` is `x :- a.` and `{a} :- x.`, a loop, which defines
      * `a`, whereas `{a} :- a.` is a tautology, which does not (issue #34). That matters only for `#external`
-     * atoms, and only for those whose value is not false (see `keepExternals` in [Grounder]).
+     * atoms, and only for those whose value is or can become other than false (see `externalValues` in [Grounder]).
      */
     private fun hasOwnBody(st: Statement, externals: Set<Signature>): Boolean {
         val head = (st as? Rule)?.head as? Choice ?: return false

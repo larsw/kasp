@@ -214,23 +214,20 @@ internal class Grounder(
 
     /**
      * The instances of the `#external` declarations; the values are given once the program is
-     * grounded, since a rule may still define the atom (see [keepExternals]).
+     * grounded, since a rule may still define the atom (see [externalValues]).
      */
     private val externals = ArrayList<ExternalInstance>()
-
-    /** The atoms that [keepExternals] made facts, for the last ground program. */
-    private val trueExternals = BitSet()
 
     private val shows = ArrayList<ShowDirective>()
 
     /**
      * An instance of a choice rule whose body is an atom of its own in gringo's output: its ground [rule]
-     * does not define its head atom, but would if it had that atom for a body (see [keepExternals]). If the
+     * does not define its head atom, but would if it had that atom for a body (see [externalValues]). If the
      * choice had bounds, [bounds] is the constraint for them, and [values] those of its [boundVariables].
      */
     private data class OwnBodyInstance(val rule: GRule, val bounds: Option<RuleInfo>, val values: List<Any?>)
 
-    /** Only of rules for external atoms with the value true or free (see [CoreProgram.ownBodies]). A set, since many body instances give the same ground rule. */
+    /** Only of rules for external atoms whose value is or can become true or free (see [CoreProgram.ownBodies]). A set, since many body instances give the same ground rule. */
     private val ownBodyInstances = LinkedHashSet<OwnBodyInstance>()
     private var groundWeak: MutableCollection<GWeak> = LinkedHashSet()
     private var inconsistent = false
@@ -357,10 +354,6 @@ internal class Grounder(
     }
 
     private fun groundAll(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
-        // Rules must not see the values of external atoms, which are given at the end. (The choice for a free
-        // one can stay: it says no more than that the atom may be true, as its declaration does.)
-        certain.andNot(trueExternals)
-        trueExternals.clear()
         for (f in facts) certain.set(addPossible(f))
 
         val statements = program.statements.filter { it !is ShowDirective }
@@ -388,7 +381,7 @@ internal class Grounder(
         for (info in checking) instantiate(info, -1)
 
         shows += program.statements.filterIsInstance<ShowDirective>()
-        return finish()
+        return finish(program.assignable)
     }
 
     /**
@@ -2184,7 +2177,7 @@ internal class Grounder(
     /**
      * Records an instance of an `#external` declaration whose [conditions] are not certainly false.
      * The atom becomes possible (whatever the value: gringo puts it in the domain) but never certain:
-     * a rule may still define it, and the conditions may still turn out false (see [keepExternals]).
+     * a rule may still define it, and the conditions may still turn out false (see [externalValues]).
      */
     private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
         for (g in em.instantiateHeads(b)) externals += ExternalInstance(addPossible(g), declaration, conditions)
@@ -2514,8 +2507,14 @@ internal class Grounder(
     // Finalisation
     // ==========================================================================================
 
-    private fun finish(): GroundProgram {
-        keepExternals()
+    /**
+     * The ground program. The value `true` makes an external atom a fact, `free` a choice, and `false` leaves it
+     * underivable. If the values are [assignable], each is a choice instead, and none is a fact here or later.
+     */
+    private fun finish(assignable: Boolean): GroundProgram {
+        val values = externalValues()
+        if (!assignable) values.forEach { (atom, value) -> if (value.isSome { it }) certain.set(atom) }
+        val choices = values.keys.filter { assignable || values[it] == None }
         // Atoms that never became possible are false: drop them from negative literals and
         // compact the atom table to the possible atoms only.
         val newId = IntArray(atomList.size) { -1 }
@@ -2542,7 +2541,7 @@ internal class Grounder(
         val rules = distinctInParallel(groundRules) { r ->
             if (r.kind != HeadKind.CONSTRAINT && r.head.any { certain[it] }) null
             else simplified(r.body)?.let { GRule(r.kind, ids(r.head), body(it)) }
-        }
+        } + choices.map { GRule(HeadKind.CHOICE, listOf(newId[it]), GBody.EMPTY) }
         val weak = groundWeak.mapNotNull { w -> simplified(w.body)?.let { w.copy(body = body(it)) } }.distinct()
         val certainOut = BooleanArray(atoms.size) { facts[it] }
 
@@ -2552,15 +2551,16 @@ internal class Grounder(
             val a = atoms[i]
             !a.predicate.startsWith(AUX_PREFIX) && (showAll || a.signature in shownSignatures)
         }
-        return GroundProgram(atoms, certainOut, shown, rules, weak, inconsistent)
+        val assigned = if (assignable) values.mapKeys { atomList[it.key] } else emptyMap()
+        return GroundProgram(atoms, certainOut, shown, rules, weak, inconsistent, assigned)
     }
 
     /**
-     * Gives the external atoms their values, as clingo does. The conditions of a declaration only
-     * select atoms: an instance selects its atom unless its conditions are false. An atom that a
-     * ground rule defines is not external: its value is dropped. Otherwise the atom gets the value of
-     * the first declaration (in program order) that selects it, or `false` if one of them releases
-     * it: `true` makes the atom a fact, `free` a choice, `false` and `release` leave it false.
+     * The atoms that are external, and their values, as clingo has them; none for `free`. The conditions
+     * of a declaration only select atoms: an instance selects its atom unless its conditions are false.
+     * An atom that a ground rule defines is not external: its value is dropped. Otherwise the atom gets
+     * the value of the first declaration (in program order) that selects it. If one of them releases it,
+     * it is not external either, and false.
      *
      * A rule defines the atoms of its head that do not occur in its body, unless it is dropped, as
      * gringo and clasp drop rules: its body is false, or contradictory (`a, not a`), or it is a
@@ -2574,8 +2574,8 @@ internal class Grounder(
      * [Bounds]): more precisely than the grounder above, whose dependencies are between predicates,
      * and in rare programs more precisely than gringo, which decides it while grounding.
      */
-    private fun keepExternals() {
-        if (externals.isEmpty()) return
+    private fun externalValues(): Map<Int, Option<Boolean>> {
+        if (externals.isEmpty()) return emptyMap()
         val bounds = Bounds()
         val defined = BitSet()
         defined.or(certain)
@@ -2594,14 +2594,10 @@ internal class Grounder(
             if (i.bounds.fold({ true }) { c -> satisfiable.getOrPut(c to i.values) { boundsMayHold(c, i.values) } }) defined.set(h)
         }
         val selected = externals.filter { bounds.mayHold(it.conditions) && !defined[it.atom] }.groupBy { it.atom }
-        for ((atom, instances) in selected) {
-            if (instances.any { it.declaration.value == "release" }) continue
-            when (instances.minBy { it.declaration.order }.declaration.value) {
-                "true" -> trueExternals.set(atom)
-                "free" -> groundRules += GRule(HeadKind.CHOICE, listOf(atom), GBody.EMPTY)
-            }
+        return selected.filterValues { instances -> instances.none { it.declaration.value == "release" } }.mapValues { (_, instances) ->
+            val value = instances.minBy { it.declaration.order }.declaration.value
+            if (value == "free") None else Some(value == "true")
         }
-        certain.or(trueExternals)
     }
 
     /** Whether a rule with the head atom [head] and this [body] is neither a tautology nor contradictory, nor has [head] in its negative body. */

@@ -18,6 +18,9 @@ import io.kasp.syntax.atoms
  * program first, just as it was, and what the grounder made of it stays right (that an atom is a fact or
  * cannot be derived, that an aggregate has all its elements, that an external atom is defined by no rule).
  * The predicates of facts count as mentioned, and `#external p.` defines `p`.
+ *
+ * The programs must be [CoreProgram.assignable]: the value of an external atom would become part of the tables,
+ * and the rules of an addition must not see it.
  */
 internal class KeptGrounder(private val parallelism: GroundParallelism) {
     /** Raises errors in the scope of the call under way: the grounder outlives the call it was made in. */
@@ -36,6 +39,7 @@ internal class KeptGrounder(private val parallelism: GroundParallelism) {
 
     context(raise: Raise<KaspError>)
     fun ground(program: CoreProgram, facts: Set<Atom>): GroundProgram = extended(program, facts) ?: run {
+        require(program.assignable) { "the values of external atoms must not be part of a program that grows" }
         val scope = Scope(raise)
         val grounder = Grounder(scope, null, parallelism)
         grounder.run(program, facts).also { kept = Kept(grounder, scope, program.statements, facts, mentioned(program.statements, facts)) }
@@ -52,7 +56,7 @@ internal class KeptGrounder(private val parallelism: GroundParallelism) {
         if (facts.size - newFacts.size < last.facts.size || defined(statements, newFacts).any(last.mentioned::contains)) return null
         extensions++
         last.scope.raise = raise
-        return last.grounder.run(CoreProgram(statements, program.ownBodies), newFacts).also {
+        return last.grounder.run(CoreProgram(statements, program.ownBodies, program.assignable), newFacts).also {
             kept = Kept(last.grounder, last.scope, program.statements, facts, last.mentioned + mentioned(statements, newFacts))
         }
     }

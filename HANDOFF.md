@@ -15,7 +15,7 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 |---|---|---|
 | 29 | `#external` atom defined only by pruned instances | low, documented in the README; see below before trying again |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
-| 17 | Multi-shot solving | stages 1 to 3 of [docs/multi-shot.md](docs/multi-shot.md) are done (`AspSession`; stage 1 in 0.5.0, stages 2 and 3 after it); stage 4 (`session.assign` for `#external` atoms) is left |
+| 17 | Multi-shot solving | all four stages of [docs/multi-shot.md](docs/multi-shot.md) are done (`AspSession`; stage 1 in 0.5.0, stages 2 to 4 after it); the signature of `session.assign` (stage 4) is to be confirmed before the release |
 | 18 | Compile-time check of ASP text | |
 | 21 | Pluggable back end for very large instances | |
 

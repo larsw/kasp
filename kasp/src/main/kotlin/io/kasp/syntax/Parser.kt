@@ -133,10 +133,10 @@ internal class Parser(private val tokens: List<Token>, private val raise: Raise<
     }
 
     /**
-     * `#external p(X) : body. [value]` declares atoms whose truth value clingo's API can assign. kasp
-     * has no such API, so every external atom keeps the value given in the text, as with the clingo
-     * command line: `false` (the default) and `release` make it false, `true` true and `free` a
-     * choice; rules may define it all the same. The declaration becomes a rule marked as one (see
+     * `#external p(X) : body. [value]` declares atoms whose truth value a session can assign (see
+     * [io.kasp.AspSession.assign]). Otherwise an external atom keeps the value given in the text, as with
+     * the clingo command line: `false` (the default) and `release` make it false, `true` true and `free`
+     * a choice; rules may define it all the same. The declaration becomes a rule marked as one (see
      * [Rule.isExternal]); the grounder gives the values.
      */
     private fun external(): List<Statement> {

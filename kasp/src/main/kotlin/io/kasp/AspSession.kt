@@ -51,7 +51,9 @@ import io.kasp.syntax.evaluate
  * atom that the solver already has. Otherwise that part starts over, which changes the time only.
  *
  * Only [add] changes the program, and nothing can be removed from it. What must be switched on and off is
- * a choice with an assumption: `{ closed(R) } :- road(R).` and `solve("closed(a), not closed(b)")`.
+ * an external atom: `#external closed(R) : road(R).` and `assign("closed(a)", true)`, which holds until it is
+ * assigned again. For one call, it can also be a choice with an assumption: `{ closed(R) } :- road(R).` and
+ * `solve("closed(a), not closed(b)")`.
  *
  * The solver is kept only while a call asks for one answer set. Once a second one is asked for, as `toList()`
  * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver, also after an
@@ -67,6 +69,9 @@ public class AspSession private constructor(
 ) {
     /** The time spent on grounding that no [solve] has reported yet. */
     private var groundNanos = 0L
+
+    /** The values that [assign] gave, none for `free`. Those of atoms that are not external at the moment are void. */
+    private val assigned = HashMap<Atom, Option<Boolean>>()
 
     /** Set while [extend] runs: an addition made by a source it reads would be overwritten. */
     private var extending = false
@@ -110,6 +115,51 @@ public class AspSession private constructor(
     context(_: Raise<KaspError>)
     public fun add(increment: AspModule.() -> Unit): Unit =
         extend(AspModule(state.declarations.name, state.declarations.mapper).apply(increment))
+
+    /**
+     * Gives the external atom [atom] the truth value [value], or leaves it free if that is `null`: then there are
+     * answer sets with and without it, as for a choice. The value holds for all further calls, until the
+     * atom is assigned again; until the first time, that of its `#external` declaration holds.
+     *
+     * ```
+     * val session = kasp { Kasp.session("road(a;b). #external closed(R) : road(R). open(R) :- road(R), not closed(R).") }
+     * kasp {
+     *     session.assign("closed(a)", true)
+     *     session.solve()                    // closed(a), open(b)
+     * }
+     * ```
+     *
+     * [solve] then gives the answer sets that the program has from scratch if the declarations of the atom
+     * have this value. So `true` gives the atom support, as a fact does and an assumption does not.
+     * Nothing is ground again, and the solver goes on with what it has learnt. Answer sets that an
+     * earlier [solve] returned stay valid.
+     *
+     * It is an error, which changes nothing, if the atom is not external now: no declaration selects it, one
+     * releases it (`[release]`), or a rule or fact defines it. If a later [add] defines the atom, the rule decides
+     * and the value is void, but not forgotten: it holds again if a further addition makes the rule's body false.
+     * Another declaration of the atom does not change the assigned value.
+     *
+     * The atom is written as in an assumption: ground after constants are replaced and arithmetic is
+     * evaluated, and with all columns in named notation. `-a` is an atom of its own.
+     */
+    context(_: Raise<KaspError>)
+    public fun assign(atom: String, value: Boolean?): Unit =
+        assign(state.source.body(atom, constantsWith(state.declarations)), atom, value)
+
+    /** Like [assign] with text, for an atom whose arguments are already terms: constants are not replaced in them. */
+    context(_: Raise<KaspError>)
+    public fun assign(atom: Atom, value: Boolean?): Unit = assign(listOf(AtomLiteral(atom)), atom.toString(), value)
+
+    context(_: Raise<KaspError>)
+    private fun assign(literals: List<Literal>, text: String, value: Boolean?) {
+        val target = "an external atom"
+        val atom = groundLiterals(literals, target).singleOrNull()?.takeIf { !it.negated }?.atom
+            ?: raise(KaspError.ConversionError(text, target, "exactly one atom can be assigned, without 'not'"))
+        if (atom !in state.program.gp.externals) {
+            raise(KaspError.ConversionError(atom.toString(), target, "no #external declaration selects it, or it is released, or a rule defines it"))
+        }
+        assigned[atom] = value.toOption()
+    }
 
     /**
      * The answer sets in which the literals [assuming] hold, a comma-separated list such as
@@ -173,13 +223,17 @@ public class AspSession private constructor(
                 "${this.options.groundingThreadCount}, not ${options.groundingThreads}"
         }
         val state = state
-        val atoms = assumptions(assuming)
+        val atoms = groundLiterals(assuming, "an assumption")
         val counters = SolverCounters()
         options.monitor?.attach(counters)
         counters.grounded(state.program.gp, groundNanos)
         groundNanos = 0
         val ids = state.program.gp.ids
-        val assumed = atoms.mapNotNull { (atom, negated) -> ids[atom]?.let { if (negated) it * 2 + 1 else it * 2 } }
+        // The value of an external atom is an assumption too: the ground program has a choice for each.
+        val values = state.program.gp.externals.mapNotNull { (atom, declared) ->
+            assigned.getOrDefault(atom, declared).map { AtomLiteral(atom, negated = !it) }.getOrNull()
+        }
+        val assumed = (values + atoms).mapNotNull { (atom, negated) -> ids[atom]?.let { if (negated) it * 2 + 1 else it * 2 } }
         // An atom that the ground program does not have is false in every answer set.
         val models = if (atoms.any { !it.negated && it.atom !in ids }) {
             ModelSequence.of(emptySequence())
@@ -191,14 +245,14 @@ public class AspSession private constructor(
         return toAnswerSets(state.program.gp, models, state.objects)
     }
 
-    /** The [literals] with positional arguments and without arithmetic; an error unless all are ground (negated) atoms. */
+    /** The [literals] with positional arguments and without arithmetic; an error unless all are ground (negated) atoms. [target] says what for. */
     context(_: Raise<KaspError>)
-    private fun assumptions(literals: List<Literal>): List<AtomLiteral> {
-        fun fail(literal: Literal, detail: String): Nothing = raise(KaspError.ConversionError(literal.toString(), "an assumption", detail))
+    private fun groundLiterals(literals: List<Literal>, target: String): List<AtomLiteral> {
+        fun fail(literal: Literal, detail: String): Nothing = raise(KaspError.ConversionError(literal.toString(), target, detail))
         if (literals.isEmpty()) return emptyList()
         for (l in literals) {
-            if (l !is AtomLiteral) fail(l, "only atoms and negated atoms can be assumed")
-            if (l.atom.isNavigation) fail(l, "define an atom for the navigation in a rule, and assume that")
+            if (l !is AtomLiteral) fail(l, "it must be an atom or a negated atom")
+            if (l.atom.isNavigation) fail(l, "define an atom for the navigation in a rule, and use that")
         }
         val rewritten = state.rewriter().rewrite(Program(listOf(Rule(null, literals)))).statements.single() as Rule
         return rewritten.body.zip(literals) { literal, given ->
@@ -229,7 +283,7 @@ public class AspSession private constructor(
         val writer = FactWriter(declarations.mapper, HashMap(state.objects.identity))
         val facts = state.facts + increment.readInputs(writer)
         val start = System.nanoTime()
-        val gp = grounder.ground(CoreRewriter.rewrite(program), facts)
+        val gp = grounder.ground(CoreRewriter.rewrite(program, assignable = true), facts)
         val grown = state.program.grownTo(gp)
         groundNanos += System.nanoTime() - start
         state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), grown, rewriter)
