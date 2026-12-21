@@ -188,6 +188,15 @@ internal class Grounder(
             facts: Collection<Atom>,
             parallelism: GroundParallelism = GroundParallelism(),
         ): GroundProgram = Grounder(raise, null, parallelism).run(program, facts)
+
+        /**
+         * Raises what grounding [program] raises before it grounds anything: the checks of each statement
+         * on its own (unsafe variables, an aggregate without comparison), all of them together.
+         */
+        context(raise: Raise<KaspError>)
+        fun compile(program: CoreProgram) {
+            Grounder(raise, null, GroundParallelism()).compileAll(program.statements.filter { it !is ShowDirective })
+        }
     }
 
     // ---- atom table --------------------------------------------------------------------------

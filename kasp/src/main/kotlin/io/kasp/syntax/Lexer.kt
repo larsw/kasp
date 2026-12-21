@@ -22,8 +22,11 @@ internal class Lexer(private val src: String, private val raise: Raise<KaspError
     private var line = 1
     private var col = 1
 
+    /** The tokens read so far: after an error, those before it. */
+    val tokens: List<Token> get() = out
+    private val out = ArrayList<Token>()
+
     fun tokenize(): List<Token> {
-        val out = ArrayList<Token>()
         while (true) {
             skipTrivia()
             if (pos >= src.length) {

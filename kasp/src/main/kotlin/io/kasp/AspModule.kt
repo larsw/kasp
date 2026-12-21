@@ -73,14 +73,22 @@ public class AspModule(
     // Program text
     // ------------------------------------------------------------------------------------------
 
-    /** Adds rules (a module increment): nothing is solved until [solve] is called. */
+    /**
+     * Adds rules (a module increment): nothing is solved until [solve] is called.
+     *
+     * [text] holds whole statements: each statement it begins ends in it, and strings and block comments
+     * are closed. The texts of a module are joined with line breaks, so a statement split between two of
+     * them still works, but `kasp-check`, the compile-time check of module texts, takes each text as whole
+     * statements and checks every statement in it on its own (see `docs/compile-time-check.md`).
+     */
     public fun rules(text: String): AspModule = apply { fragments += text }
 
+    /** Adds rules, as [rules] does; [text] holds whole statements. */
     public operator fun plusAssign(text: String) {
         fragments += text
     }
 
-    /** `+"""..."""` inside the builder adds rules. */
+    /** `+"""..."""` inside the builder adds rules, as [rules] does; the text holds whole statements. */
     public operator fun String.unaryPlus() {
         fragments += this
     }
