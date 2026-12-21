@@ -61,6 +61,9 @@ internal class SessionReuseSpec : FunSpec({
         Addition("#external b. [true] {c}. a :- b, c.", "b :- c.", false, false),
         Addition("{a}. b :- a, c.", "#external c. [true]", true, false),
         Addition("#external b. {c}.", "b.", false, false), // no rule has b: only that it is a fact now is new
+        Addition("#external b. {c}. a :- b, c.", ":- b, a.", true, true),
+        Addition("#external b. {c}. a :- b, c.", "{b}.", true, false), // now a choice of the program: the same ground rule
+        Addition("#external b. [true] {c}. a :- b, c.", "#external b. [release]", false, false),
         Addition("#external b. [free] {c}. a :- b, c.", "#external e : c. [free] f :- e, b.", true, true),
         // While a program is grounded, the value of an external atom is not known: that of b must not be for e and z.
         Addition("#external b. [true] {c}. a :- b, c.", "#external e : not b. [true] f :- e. g :- not b.", true, true),
@@ -68,6 +71,7 @@ internal class SessionReuseSpec : FunSpec({
         Addition("#external b. [free] {c}.", "#external z. [true] {z} :- b.", true, true),
         // The same choice again, but with a bound: its body is then an atom of its own, and z is defined (issue #34).
         Addition("#external z. [true] {z} :- z. {c}.", "1 {z} :- z.", false, false),
+        Addition("#external z. {z} :- z. {c}.", "1 {z} :- z.", false, false),
         Addition("{a}. b :- a. c :- b.", "b :- c.", false, false), // a loop through old atoms
         Addition("{a}. b :- a.", "c :- d. d :- c. d :- b. e | f :- c. e :- f. f :- e.", true, true), // loops of new atoms
         // Recursive aggregates, encoded with auxiliary atoms, in the old rules and in the new ones.
@@ -170,7 +174,7 @@ internal class SessionReuseSpec : FunSpec({
             b.aggs.map { l -> listOf(l.negated, l.aggregate.function, l.aggregate.guards, l.aggregate.elements.map { Triple(it.tuple, atoms(it.pos), atoms(it.neg)) }.toSet()) }.toSet(),
         )
         return gp.atoms.mapIndexed { i, a -> Triple(a, gp.certain[i], gp.shown[i]) }.toSet<Any>() + gp.rules.map { Triple(it.kind, atoms(it.head), body(it.body)) } +
-            gp.weak.map { listOf(body(it.body), it.weight, it.level, it.key) } + gp.inconsistent
+            gp.weak.map { listOf(body(it.body), it.weight, it.level, it.key) } + gp.inconsistent + gp.externals
     }
 
     test("an extended ground program is that of grounding from scratch") {
@@ -189,7 +193,7 @@ internal class SessionReuseSpec : FunSpec({
                 val next = text + lines.take(n).joinToString("\n", "\n")
                 lines = lines.drop(n)
                 val before = kept.extensions
-                val program = CoreRewriter.rewrite(kasp { parseProgram(next) })
+                val program = CoreRewriter.rewrite(kasp { parseProgram(next) }, assignable = true)
                 val scratch = either { ground(program, emptyList()) }
                 val grown = either { kept.ground(program, emptySet()) }
                 withClue("seed $seed\n$next") {
@@ -209,8 +213,8 @@ internal class SessionReuseSpec : FunSpec({
 
     test("a program that does not contain the last one grounded, as when an addition failed after it was grounded") {
         val kept = KeptGrounder(GroundParallelism())
-        fun kept(text: String, vararg facts: String) = canonical(kasp { kept.ground(CoreRewriter.rewrite(parseProgram(text)), facts.map { Atom(it) }.toSet()) })
-        fun scratch(text: String, vararg facts: String) = canonical(kasp { ground(CoreRewriter.rewrite(parseProgram(text)), facts.map { Atom(it) }) })
+        fun kept(text: String, vararg facts: String) = canonical(kasp { kept.ground(CoreRewriter.rewrite(parseProgram(text), assignable = true), facts.map { Atom(it) }.toSet()) })
+        fun scratch(text: String, vararg facts: String) = canonical(kasp { ground(CoreRewriter.rewrite(parseProgram(text), assignable = true), facts.map { Atom(it) }) })
         for ((text, facts) in listOf("{a}." to "u", "{a}. x." to "u", "{a}. y :- not x, a." to "u", "{a}. y :- not x, a. z :- not v." to "w", "{a}. y :- not x, a." to "w")) {
             kept(text, facts) shouldBe scratch(text, facts)
         }

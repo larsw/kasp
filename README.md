@@ -260,8 +260,14 @@ val coloring: Option<Set<Colored>> = kasp {
   only new predicates (constraints, queries, further layers of rules) is ground alone; anything else, such
   as a fact for a predicate that the rules use, grounds the whole program again. So put several additions
   in one `add { ... }`.
-- **Nothing can be removed.** Make what must be switched on and off a choice, and assume it:
-  `{ closed(R) } :- road(R).` with `solve("closed(e6), not closed(e18)")`.
+- **Nothing can be removed.** What must be switched on and off is an external atom:
+  `#external closed(R) : road(R).` and `session.assign("closed(e6)", true)`. For a single call, a choice
+  with an assumption does the same: `{ closed(R) } :- road(R).` with `solve("closed(e6), not closed(e18)")`.
+- **`assign`** makes an external atom true, false or free (`null`: with and without it, like a choice) for all
+  further calls, until it is assigned again. At first it has the value of its declaration. The answer sets
+  are those of the program with that value in the declaration, so a true atom has support, unlike an
+  assumed one. Nothing is ground again and the solver goes on. An atom that is not external, or that a rule
+  defines, is an error. If a later addition defines the atom, the rule decides and the value has no effect.
 - **Inputs are a snapshot**, unlike those of a module: collections, tables and queries are read once,
   when the session is made or when they are added, and always whole (`pushDown` has no effect).
 - **Order.** The solver remembers what it has learnt, so the order of the answer sets, and which one
@@ -711,8 +717,9 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   your own);
 - `#program base.` (accepted and ignored: kasp grounds only the base part, so other program parts
   are an error);
-- `#external p(X) : body. [value]`: kasp has no API to assign the truth value of an external atom,
-  so an external atom keeps the value given in the text, as with the clingo command line: `false`
+- `#external p(X) : body. [value]`: only a session can assign the truth value of an external atom
+  (see [Solving repeatedly](#solving-repeatedly)). Everywhere else, and in a session until then, it
+  keeps the value given in the text, as with the clingo command line: `false`
   (the default) and `release` make it false, `[true]` true and `[free]` a choice. As in clingo, the
   body only selects the instances: an instance whose body is not false is external, whatever the
   body's truth in an answer set; external atoms are in the domain of their predicate whatever
@@ -743,7 +750,8 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   leaves out a rule instance when it can tell while grounding that an aggregate in its body can
   never hold, and such an instance does not define its head: in
   `#external a. [true] a :- 1 = #count{1 : b; 2 : b} > 1. {b}.` kasp makes `a` true, and clingo
-  does not. This affects only external atoms given `[true]` or `[free]` (#29);
+  does not. This affects only external atoms given `[true]` or `[free]`, or assigned
+  such a value (#29);
 - `#const` (one value: a pool such as `#const n = (1;2).` is an error, as in clingo), `#show p/n.`,
   `#show.`, comments `%` and `%* ... *%`.
 

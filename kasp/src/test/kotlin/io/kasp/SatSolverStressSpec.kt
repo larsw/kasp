@@ -11,6 +11,7 @@ import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
@@ -329,5 +330,36 @@ internal class SatSolverStressSpec : FunSpec({
         }
         exercised.reductions shouldBeGreaterThan 1000
         exercised.compactions shouldBeGreaterThan 100
+    }
+
+    test("a theory that is asked once the assumptions are placed gives the same verdicts, with fewer checks") {
+        val assumptions = Arb.list(Arb.list(literal(12), 0..8), 1..4)
+        for ((name, tuning) in tunings) {
+            checkAll(fuzz(150, 79), random3Sat(9..12), Arb.int(0..100), assumptions) { f, share, calls ->
+                val split = f.clauses.size * share / 100
+                val solver = SatSolver(tuning)
+                solver.assumeFirst = true
+                solver.theory = LazyClauses(f.clauses.drop(split).map { c -> c.map(::solverLit).toIntArray() })
+                val loaded = solver.load(Formula(f.vars, f.clauses.take(split)))
+                val models = f.models()
+                for (call in calls) {
+                    val valid = call.filter { abs(it) <= f.vars }
+                    val sat = loaded && solver.solve(valid.map(::solverLit).toIntArray())
+                    withClue("$name: $f, the first $split clauses given, under $valid") {
+                        sat shouldBe models.any { m -> valid.all { holds(m, it) } }
+                        if (sat) f.satisfiedBy(solver.model(f.vars)) shouldBe true
+                    }
+                }
+            }
+        }
+
+        var checks = 0
+        val solver = SatSolver()
+        solver.assumeFirst = true
+        solver.theory = Theory { _, _ -> checks++; emptyList() }
+        val assumed = IntArray(1000) { posLit(solver.newVar()) }
+        repeat(5) { solver.newVar() }
+        solver.solve(assumed) shouldBe true
+        checks shouldBeLessThan 20
     }
 })

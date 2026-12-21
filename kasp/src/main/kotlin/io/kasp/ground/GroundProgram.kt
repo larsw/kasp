@@ -1,5 +1,6 @@
 package io.kasp.ground
 
+import arrow.core.Option
 import io.kasp.syntax.AggFunction
 import io.kasp.syntax.Atom
 import io.kasp.syntax.CmpOp
@@ -87,6 +88,11 @@ internal class GroundProgram(
     val weak: List<GWeak>,
     /** A constraint with an empty ground body was derived: there are no answer sets. */
     val inconsistent: Boolean,
+    /**
+     * For a program whose external atoms can be assigned: those that are external, each with the value that
+     * its declaration gives it, or none if that is `free`. Here each of them is a choice, whatever the value.
+     */
+    val externals: Map<Atom, Option<Boolean>> = emptyMap(),
 ) {
     val size: Int get() = atoms.size
 
@@ -127,7 +133,7 @@ internal class GroundProgram(
         if (same && first == old.rules.size) return this
         val from = IntArray(size).also { for (i in newId.indices) it[newId[i]] = i }
         fun flags(of: BooleanArray) = BooleanArray(size) { of[from[it]] }
-        return GroundProgram(from.map { atoms[it] }, flags(certain), flags(shown), old.rules + added, weak, inconsistent)
+        return GroundProgram(from.map { atoms[it] }, flags(certain), flags(shown), old.rules + added, weak, inconsistent, externals)
     }
 
     /** This rule with [newId] of each atom; the grounder also gives each conjunction and head in the order of its atoms' ids. */
