@@ -27,7 +27,6 @@ import io.kasp.syntax.Comparison
 import io.kasp.syntax.Disjunction
 import io.kasp.syntax.Head
 import io.kasp.syntax.Literal
-import io.kasp.syntax.Program
 import io.kasp.syntax.Rule
 import io.kasp.syntax.ShowDirective
 import io.kasp.syntax.Signature
@@ -46,6 +45,7 @@ import io.kasp.syntax.mapTerms
 import io.kasp.syntax.variables
 import io.kasp.util.IntList
 import java.util.BitSet
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
@@ -184,7 +184,7 @@ internal class Grounder private constructor(
         /** The ground program does not depend on [parallelism]. */
         context(raise: Raise<KaspError>)
         fun ground(
-            program: Program,
+            program: CoreProgram,
             facts: Collection<Atom>,
             parallelism: GroundParallelism = GroundParallelism(),
         ): GroundProgram = Grounder(raise, null, parallelism).run(program, facts)
@@ -217,6 +217,16 @@ internal class Grounder private constructor(
      * grounded, since a rule may still define the atom (see [keepExternals]).
      */
     private val externals = ArrayList<ExternalInstance>()
+
+    /**
+     * An instance of a choice rule whose body is an atom of its own in gringo's output: its ground [rule]
+     * does not define its head atom, but would if it had that atom for a body (see [keepExternals]). If the
+     * choice had bounds, [bounds] is the constraint for them, and [values] those of its [boundVariables].
+     */
+    private class OwnBodyInstance(val rule: GRule, val bounds: Option<RuleInfo>, val values: List<Any?>)
+
+    /** Only of rules for external atoms with the value true or free (see [CoreProgram.ownBodies]). */
+    private val ownBodyInstances = ArrayList<OwnBodyInstance>()
     private var groundWeak: MutableCollection<GWeak> = LinkedHashSet()
     private var inconsistent = false
 
@@ -329,7 +339,7 @@ internal class Grounder private constructor(
     // Driver
     // ==========================================================================================
 
-    private fun run(program: Program, facts: Collection<Atom>): GroundProgram {
+    private fun run(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
         if (parallelism.threads == 1) return groundAll(program, facts)
         return OrderedTasks(parallelism.threads, parallelism.stackSize).use { tasks ->
             this.tasks = tasks
@@ -337,10 +347,12 @@ internal class Grounder private constructor(
         }
     }
 
-    private fun groundAll(program: Program, facts: Collection<Atom>): GroundProgram {
+    private fun groundAll(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
         for (f in facts) certain.set(addPossible(f))
 
-        val infos = compileAll(program.statements.filter { it !is ShowDirective })
+        val statements = program.statements.filter { it !is ShowDirective }
+        val infos = compileAll(statements)
+        markOwnBodies(program.ownBodies, statements, infos)
         infos.filter { it.external.isSome() }.forEachIndexed { i, info -> info.external = info.external.map { it.copy(order = i) } }
         val (defining, checking) = infos.partition { (it.statement as? Rule)?.head != null }
 
@@ -458,6 +470,18 @@ internal class Grounder private constructor(
         emitAll(probed)
         groundComponents = emptyMap()
         assertNothingNew(component, previous)
+    }
+
+    /** Sets [RuleInfo.ownBody] of the [infos] of [statements] that are in [ownBodies]. */
+    private fun markOwnBodies(ownBodies: Map<Statement, Option<Statement>>, statements: List<Statement>, infos: List<RuleInfo>) {
+        if (ownBodies.isEmpty()) return
+        val byStatement = IdentityHashMap<Statement, RuleInfo>()
+        statements.zip(infos) { st, info -> byStatement[st] = info }
+        for ([rule, constraint] in ownBodies) {
+            val info = byStatement.getValue(rule)
+            val own = OwnBody(constraint.map(byStatement::getValue))
+            for (r in info.elements + info) r.ownBody = Some(own)
+        }
     }
 
     /** Runs [block] for the rule of each element of [r] (see [RuleInfo.elements]); they share the evaluations of its body aggregates (see [memoized]). */
@@ -646,6 +670,9 @@ internal class Grounder private constructor(
     // Rule compilation and safety
     // ==========================================================================================
 
+    /** That the body of a choice rule is an atom of its own in gringo's output; [bounds] is the constraint for its bounds, if it had any. */
+    private class OwnBody(val bounds: Option<RuleInfo>)
+
     /** A statement to ground. */
     private inner class RuleInfo(
         val statement: Statement,
@@ -715,6 +742,9 @@ internal class Grounder private constructor(
 
         /** For a choice rule: its elements whose conditions have positive atoms, as rules of their own (see [splitConditions]). */
         var elements: List<RuleInfo> = emptyList()
+
+        /** For a choice rule, and the rules of its [elements]: see [CoreProgram.ownBodies]. */
+        var ownBody: Option<OwnBody> = None
 
         /**
          * The rules that together define what this one does, for the dependency order only (see
@@ -856,6 +886,7 @@ internal class Grounder private constructor(
         return RuleInfo(Rule(Choice(own), rule.body), info.text).also { part ->
             context(raise) { compile(part) }
             part.elements = info.elements.filter { e -> e.headSignatures.any { it in component } }
+            part.ownBody = info.ownBody
         }
     }
 
@@ -1262,16 +1293,20 @@ internal class Grounder private constructor(
     /** A conjunction compiled for grounding (see [groundBody]). */
     private class CompiledBody(val literals: List<CompiledLiteral>)
 
-    private sealed interface CompiledLiteral
+    private sealed interface CompiledLiteral {
+        /** Of the literal in the conjunction. */
+        val index: Int
+    }
+
     /** A literal; if [matched] is given, a positive literal reads the id of its atom there (at [index]). */
-    private class AtomLit(val atom: CompiledAtom, val negated: Boolean, val matched: IntArray?, val index: Int) : CompiledLiteral
+    private class AtomLit(val atom: CompiledAtom, val negated: Boolean, val matched: IntArray?, override val index: Int) : CompiledLiteral
     /**
      * An aggregate literal, compiled when first grounded (often never: assignments decide most).
      * [deferred] if it is recursive (left out while its component is grounded), [encoded] if its
      * monotone part is encoded by rules; [globalSlots]: see [memoized].
      */
     private class AggLit(
-        val index: Int,
+        override val index: Int,
         val negated: Boolean,
         val deferred: Boolean,
         val encoded: Boolean,
@@ -1355,6 +1390,13 @@ internal class Grounder private constructor(
             val plan = compilePlan(info, info.choicePlans.getValue(i), bound, matched)
             CompiledChoice(plan.ops, compileBody(info, e.condition, plan.bound, matched), CompiledAtom(e.atom, info.slot))
         } ?: emptyList()
+        val ownBody = info.ownBody
+
+        /** The condition in the [body] of the rule of an element of a choice rule, if this is one. */
+        val condition: Option<CompiledBody> = info.conditionStart.map { start -> CompiledBody(body.literals.filter { it.index >= start }) }
+
+        /** The slots of the variables that the constraint for the bounds of the choice has its count for (see [boundVariables]). */
+        val boundSlots: List<Int> = ownBody.flatMap { it.bounds }.map { c -> boundVariables(c).map(info.slot) }.getOrElse { emptyList() }
         val weight: Ev? = (statement as? WeakConstraint)?.weight?.compile(info.slot)
         val level: Ev? = (statement as? WeakConstraint)?.level?.compile(info.slot)
         val terms: List<Ev> = (statement as? WeakConstraint)?.terms?.map { it.compile(info.slot) } ?: emptyList()
@@ -2119,7 +2161,7 @@ internal class Grounder private constructor(
             is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else addRule(GRule(HeadKind.CONSTRAINT, emptyList(), body))
                 is Disjunction -> emitDisjunction(em.instantiateHeads(b), em.heads.size == 1, body)
-                is Choice -> emitChoice(em.choices, body, b)
+                is Choice -> emitChoice(em, body, b)
             }
             is ShowDirective -> Unit
         }
@@ -2200,8 +2242,8 @@ internal class Grounder private constructor(
         }
     }
 
-    private fun emitChoice(elements: List<CompiledChoice>, body: GBody, b: Bindings) {
-        for (e in elements) {
+    private fun emitChoice(em: Emitter, body: GBody, b: Bindings) {
+        for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
                 val cond = groundBody(e.condition, bb) ?: return@execute
                 val full = body + cond
@@ -2209,7 +2251,14 @@ internal class Grounder private constructor(
                     val id = intern(g)
                     if (certain[id]) continue
                     addPossible(g)
-                    addRule(GRule(HeadKind.CHOICE, listOf(id), full))
+                    val rule = GRule(HeadKind.CHOICE, listOf(id), full)
+                    addRule(rule)
+                    em.ownBody.onSome { own ->
+                        if (defines(full, id)) return@onSome
+                        // The condition of an element stays beside the atom for the body.
+                        val condition = em.condition.fold({ cond }, { groundBody(it, b) ?: return@onSome })
+                        if (defines(condition, id)) ownBodyInstances += OwnBodyInstance(rule, own.bounds, em.boundSlots.map { b[it] })
+                    }
                 }
             }
         }
@@ -2502,6 +2551,11 @@ internal class Grounder private constructor(
      * A rule defines the atoms of its head that do not occur in its body, unless it is dropped, as
      * gringo and clasp drop rules: its body is false, or contradictory (`a, not a`), or it is a
      * tautology (a head atom occurs positively in the body), or it is a disjunction with a true atom.
+     * The body of some choice rules is an atom of its own in gringo's output; what they define depends on
+     * the conditions of their elements only (see [ownBodyInstances]). They define nothing if their bounds can
+     * never hold (gringo writes a constraint) or an aggregate in the body cannot (gringo drops the rule).
+     * This is not checked for the rules that define an atom whatever gringo makes of their body.
+     *
      * Whether a body is false is decided with the well-founded model of the ground program (see
      * [Bounds]): more precisely than the grounder above, whose dependencies are between predicates,
      * and in rare programs more precisely than gringo, which decides it while grounding.
@@ -2514,8 +2568,16 @@ internal class Grounder private constructor(
         for (r in groundRules) {
             if (r.kind == HeadKind.CONSTRAINT || !bounds.mayHold(r.body)) continue
             if (r.kind == HeadKind.DISJUNCTIVE && r.head.size > 1 && r.head.any { bounds.isTrue(it) }) continue
-            if (r.body.pos.any { it in r.body.neg } || r.head.any { it in r.body.pos }) continue
-            for (h in r.head) if (h !in r.body.neg) defined.set(h)
+            if (r.head.any { it in r.body.pos }) continue
+            for (h in r.head) if (defines(r.body, h)) defined.set(h)
+        }
+        val satisfiable = HashMap<Pair<RuleInfo, List<Any?>>, Boolean>()
+        for (i in ownBodyInstances) {
+            val h = i.rule.head.single()
+            val body = i.rule.body
+            if (defined[h] || !bounds.mayHold(body)) continue
+            if (body.aggs.any { !it.negated && !mayHold(it.aggregate.function, it.aggregate.elements, it.aggregate.guards) }) continue
+            if (i.bounds.fold({ true }) { c -> satisfiable.getOrPut(c to i.values) { boundsMayHold(c, i.values) } }) defined.set(h)
         }
         val selected = externals.filter { bounds.mayHold(it.conditions) && !defined[it.atom] }.groupBy { it.atom }
         for ((atom, instances) in selected) {
@@ -2525,6 +2587,27 @@ internal class Grounder private constructor(
                 "free" -> groundRules += GRule(HeadKind.CHOICE, listOf(atom), GBody.EMPTY)
             }
         }
+    }
+
+    /** Whether a rule with the head atom [head] and this [body] is neither a tautology nor contradictory, nor has [head] in its negative body. */
+    private fun defines(body: GBody, head: Int): Boolean =
+        head !in body.pos && head !in body.neg && body.pos.none { it in body.neg }
+
+    /** The variables that the count in [constraint], for the bounds of a choice (its last literal), depends on. */
+    private fun boundVariables(constraint: RuleInfo): List<String> = constraint.aggregateGlobals.getValue(constraint.body.lastIndex).sorted()
+
+    /**
+     * Whether some number of chosen atoms satisfies the bounds of a choice, given the [constraint] for them
+     * and the [values] of its [boundVariables]. The program is grounded: all the elements are known.
+     */
+    private fun boundsMayHold(constraint: RuleInfo, values: List<Any?>): Boolean {
+        val count = (constraint.compiled(-1).emitter.body.literals.last() as AggLit).aggregate
+        val b = arrayOfNulls<Any>(constraint.slots.size)
+        boundVariables(constraint).zip(values) { v, value -> b[constraint.slot(v)] = value }
+        val guards = guardsOf(count, b) ?: return false
+        val byTuple = groundAggregateElements(count, b).groupBy { it.tuple }
+        val certain = byTuple.values.count { es -> es.any { it.isUnconditional } }
+        return (certain..byTuple.size).any { n -> guards.all { it.op.holds(TermOrder.compare(Term.Num(n.toLong()), it.value)) } }
     }
 
     /**

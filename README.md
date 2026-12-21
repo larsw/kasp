@@ -647,7 +647,20 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   body, unless gringo or clasp drop it (its body is false, or contradictory as in `a, not a`, or
   it is a tautology with a head atom in its positive body, or it is a disjunction with a true
   atom). So in `#external q(X) : d(X). [true] q(1) :- r. {r}. d(1..2).`, `q(1)` is an ordinary
-  atom and `q(2)` is true. Whether a body is false is decided with the well-founded model of the
+  atom and `q(2)` is true. A tautology such as `a :- a.` leaves `#external a. [free]` free, but a
+  longer loop (`a :- b. b :- a.`), or one through an aggregate, defines `a`, which is then false if
+  nothing else supports it. The body of a choice counts as an atom of its own, as in gringo's
+  output, if the choice has a bound, or several elements of which one has a condition or an
+  interval: `{a} :- a.` and `{a; b} :- a.` are tautologies for `a`, but `0 {a} :- a.` and
+  `{a; b : c} :- a.` are loops and define it (#34; before 0.4.0 they did not). They do not if the
+  bounds can never hold (`2 {a} :- a.`, which gringo writes as a constraint), or an aggregate in the
+  body cannot. kasp checks this only for choices with the atom, or a contradiction, in the body: with
+  another body (`2 {a} :- b.`) the choice defines `a` in kasp and not in clingo, and `a` also counts
+  as an atom that may be true, for other bodies and conditions. Two more differences: gringo makes a
+  condition with several literals in the ground program an atom of its own too, and kasp does not, so
+  an external atom in its own condition (`{a : a, c; b}.`) keeps its value in kasp only; and clasp
+  drops a rule whose body a constraint makes false (`a :- c. :- c.`), and in kasp it defines `a`.
+  Whether a body is false is decided with the well-founded model of the
   ground program (external atoms unknown); gringo decides it from what it knows while grounding,
   so in rare programs (a negative literal in a recursive component, or a disjunction gringo writes
   before it derives one of its atoms) clingo keeps or drops a different rule. When several

@@ -244,6 +244,60 @@ internal class LanguageSpec : FunSpec({
             answers("#external p. [true] #external q. [true] p :- not q. q :- not p.") shouldBe setOf("p", "q")
         }
 
+        test("an external atom whose rules are a loop is false, but a tautology does not define it (#34)") {
+            // Checked against clingo 5.6.2 and 5.8.3, with and without --eq=0. `a :- a.` alone is dropped:
+            answers("#external a. [free] a :- a.") shouldBe setOf("", "a")
+            answers("#external a. [free] a :- a, b. {b}.") shouldBe setOf("", "a", "b", "a b")
+            answers("#external a. [free] {a; b} :- a.") shouldBe setOf("", "a", "a b")
+            answers("#external a. [free] a | b :- a.") shouldBe setOf("", "a")
+            // A longer loop, also through an aggregate, defines its atoms:
+            for (value in listOf("true", "free", "false")) {
+                answers("#external a. [$value] a :- b. b :- a.") shouldBe setOf("")
+                answers("#external a. [$value] a :- b. b :- a, c. {c}.") shouldBe setOf("", "c")
+                answers("#external a. [$value] a :- a. a :- c. {c}.") shouldBe setOf("", "a c")
+                answers("#external a. [$value] a :- 1 <= #count{1 : a}.") shouldBe setOf("")
+            }
+            // The rule that defines b is part of no loop, and b is as free as a:
+            answers("#external a. [free] a :- a. b :- a.") shouldBe setOf("", "a b")
+        }
+
+        test("a choice with bounds, or with a condition among several elements, is no tautology (#34)") {
+            // As in gringo's output, the body of such a rule is an atom of its own: `x :- a. {a} :- x.`
+            for (value in listOf("true", "free", "false")) {
+                fun external(rules: String) = answers("#external a. [$value] $rules")
+                external("1 {a} :- a.") shouldBe setOf("")
+                external("{a; b} 1 :- a.") shouldBe setOf("")
+                external("0 {a} :- a.") shouldBe setOf("")
+                external("0 {a} :- not a.") shouldBe setOf("")
+                external("1 {a} :- not a.") shouldBe emptySet()
+                external("{a : c; b} :- a. {c}.") shouldBe setOf("", "c")
+                external("{a} 1 :- c, not c. {c}.") shouldBe setOf("", "c")
+                external("{a; b} 1 :- c, 1 <= #count{1 : a; 2 : b}. {c}.") shouldBe setOf("", "c")
+            }
+            // One element without bounds is `{a} :- a, c.`, and a body that is never true defines nothing:
+            answers("#external a. [free] {a : c} :- a. {c}.") shouldBe setOf("", "a", "c", "a c")
+            answers("#external a. [free] {a; b} 1 :- c.") shouldBe setOf("", "a")
+            // Its own condition stays in the element's rule, which is a tautology here:
+            answers("#external a. [free] {a : a; b}. {c}.") shouldBe setOf("", "a", "b", "c", "a b", "a c", "b c", "a b c")
+        }
+
+        test("the variables of a choice over external atoms are kept (#34)") {
+            fun external(rule: String) = answers("#external p(X) : d(X). [free] d(1..2). $rule #show p/1.")
+            external("{p(X)} 1 :- p(X), d(X).") shouldBe setOf("")
+            external("{p(1..2); p(3)} :- p(1).") shouldBe setOf("")
+            external("{p(X); p(X+1)} N :- p(X), d(X), N = 5.") shouldBe setOf("")
+            external("{p(1..2)} :- p(1).") shouldBe setOf("", "p(1)", "p(1) p(2)")
+            external("N {p(Y) : d(Y)} N :- d(X), N = X, X < 2, #count{Y : p(Y)} >= 0.") shouldBe setOf("p(1)", "p(2)")
+        }
+
+        test("messages have the choice rule as written (#34)") {
+            fun message(rules: String) = either { Kasp.solve("#external p(X) : d(X). [free] d(1..2). $rules") }.shouldBeLeft().message
+            message("{p(X) : d(X); q} :- not p(X).") shouldBe "unsafe variable(s) X in rule: {p(X):d(X);q} :- not p(X)."
+            message("1 {p(1)} :- #sum{-1 : p(1); 1 : p(2)} >= 0.") shouldBe
+                "grounding error: recursive #sum with a negative weight is not supported (it is not monotone): " +
+                "{p(1)} :- #sum{-1:p(1);1:p(2)}>=0."
+        }
+
         test("an external atom is in the domain whatever its value, so rules over it define atoms") {
             answers("#external r(2). #external q(2). [true] q(2) :- r(2).") shouldBe setOf("")
         }

@@ -1,5 +1,7 @@
 package io.kasp.ground
 
+import arrow.core.Option
+import arrow.core.toOption
 import io.kasp.syntax.AggFunction
 import io.kasp.syntax.Aggregate
 import io.kasp.syntax.AggregateElement
@@ -20,10 +22,20 @@ import io.kasp.syntax.Term
 import io.kasp.syntax.WeakConstraint
 import io.kasp.syntax.atoms
 import io.kasp.syntax.containsArithmetic
+import io.kasp.syntax.externalValue
+import io.kasp.syntax.hasInterval
 import io.kasp.syntax.variables
+import java.util.IdentityHashMap
 
 /** Prefix of auxiliary predicates introduced by rewriting; such atoms are never shown. */
 internal const val AUX_PREFIX: String = "__"
+
+/**
+ * A program in the fragment the grounder handles. [ownBodies] has its choice rules whose body is an atom
+ * of its own in gringo's output (see [CoreRewriter.hasOwnBody]), by identity, each with the constraint for
+ * its bounds, if it had bounds.
+ */
+internal class CoreProgram(val statements: List<Statement>, val ownBodies: Map<Statement, Option<Statement>>)
 
 /**
  * Normalises a parsed program into the fragment the grounder handles directly:
@@ -35,15 +47,36 @@ internal const val AUX_PREFIX: String = "__"
  */
 internal object CoreRewriter {
 
-    fun rewrite(program: Program): Program {
+    fun rewrite(program: Program): CoreProgram {
         val out = ArrayList<Statement>()
         val projections = Projections()
+        val externals = program.statements.filterIsInstance<Rule>()
+            .filter { r -> r.externalValue().isSome { it == "true" || it == "free" } }
+            .flatMapTo(HashSet()) { r -> (r.head as Disjunction).atoms.map { it.signature } }
+        val ownBodies = IdentityHashMap<Statement, Option<Statement>>()
         for (st in program.statements) {
-            for (s in expandChoiceBounds(Intervals.rewrite(st))) out += projections.rewrite(s)
+            val whole = Intervals.rewrite(st)
+            val rules = expandChoiceBounds(whole).map(projections::rewrite)
+            out += rules
+            if (hasOwnBody(whole, externals)) ownBodies[rules.first()] = rules.getOrNull(1).toOption()
         }
         out += projections.rules
         out += strongNegationConstraints(out)
-        return Program(out)
+        return CoreProgram(out, ownBodies)
+    }
+
+    /**
+     * Whether [st] is a choice rule for some of the predicates [externals] whose body is an atom of its own
+     * in gringo's output: a choice with bounds, or with several elements of which one has a condition (or an
+     * interval, which stands for one). `1 {a} :- a.` is `x :- a.` and `{a} :- x.`, a loop, which defines
+     * `a`, whereas `{a} :- a.` is a tautology, which does not (issue #34). That matters only for `#external`
+     * atoms, and only for those whose value is not false (see `keepExternals` in [Grounder]).
+     */
+    private fun hasOwnBody(st: Statement, externals: Set<Signature>): Boolean {
+        val head = (st as? Rule)?.head as? Choice ?: return false
+        if (head.elements.none { it.atom.signature in externals }) return false
+        return head.lower != null || head.upper != null ||
+            head.elements.size > 1 && head.elements.any { e -> e.condition.isNotEmpty() || e.atom.args.any { it.hasInterval() } }
     }
 
     // ------------------------------------------------------------------------------------------
