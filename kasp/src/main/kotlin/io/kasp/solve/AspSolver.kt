@@ -315,9 +315,6 @@ internal class Engine(
 
     private fun atomLit(id: Int): Int = posLit(atomVar[id])
 
-    /** The literal of the atom with the given id in the ground program. */
-    fun atomLiteral(id: Int): Int = atomLit(id)
-
     /** The literals of [atoms], each an atom id * 2 for the atom itself, or that + 1 for its negation. */
     fun literals(atoms: IntArray): IntArray = IntArray(atoms.size) { k -> atomLit(atoms[k] ushr 1) xor (atoms[k] and 1) }
 

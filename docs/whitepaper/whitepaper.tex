@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.4.0\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.5.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -150,9 +150,10 @@ produces the same ground program. A conflict-driven solver for the Boolean satis
 problem (SAT) then computes the answer sets; it propagates weight constraints natively, detects
 unfounded sets with source pointers, checks disjunctive programs for minimality, and finds
 optimal answer sets with a core-guided algorithm. Aggregates may be recursive if they are
-convex. Every operation that can fail
+convex. A session grounds a program once and then answers repeated
+questions under assumptions. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 972 tests cover 97.7\% of the
+implementation of the semantics on 1,200 random programs, and 993 tests cover 97.8\% of the
 lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 10,
 mostly small instances on which starting the JVM (about 0.2~s on the loaded test machine) took
 most of kasp's time. It was faster than both on six instances, among them the largest queens,
@@ -201,6 +202,9 @@ obstacles for Kotlin. For an organization, this has the following effects.
   optional module reads data in the Resource Description Framework (RDF) with SPARQL queries,
   from a local dataset or a SPARQL endpoint, and writes results back as triples. On request,
   only the rows the rules can use are read.
+\item[Many questions about one problem.] A session loads a problem once and then answers
+  what-if questions about it, for example which options are still open in a configuration. New
+  rules and facts can be added between questions.
 \item[Results checked against the definition.] Besides example-based tests, the solver is
   checked against a direct, brute-force implementation of the ASP semantics on 1,200 random
   programs, and against further properties on larger random programs. The tests also check
@@ -209,7 +213,7 @@ obstacles for Kotlin. For an organization, this has the following effects.
   thousand to over a hundred thousand generated programs.
 \end{description}
 
-This report describes kasp 0.4.0, the fourth release; its API may still change. It covers
+This report describes kasp 0.5.0, the fifth release; its API may still change. It covers
 ASP-Core-2 except theory atoms. One known, minor defect affects some programs with external atoms
 (Section~\ref{sec:risks}). The mature ASP systems clingo and DLV2
 were both faster than kasp on 10 of 22 benchmark instances, mostly small ones on which
@@ -467,7 +471,9 @@ stopping at the first, such as \code{mapOrAccumulate}. For results that may be a
 
 Most ASP systems offer an interface for host languages. clingo~\cite{clingo} has C, Python, and
 Lua APIs that control grounding and solving step by step (\emph{multi-shot solving}). Data are
-passed as symbols, and conversion to application objects is left to the caller. DLV has a Java
+passed as symbols, and conversion to application objects is left to the caller. kasp's sessions
+(Section~\ref{sec:sessions}) offer assumptions and additions, but no program parts and no
+incremental grounding. DLV has a Java
 wrapper on which JASP builds. EmbASP~\cite{embasp} is a framework for Java, Python, and Android
 that abstracts over several solvers and maps annotated classes to facts. It runs the solver as
 an external process or library.
@@ -522,7 +528,8 @@ turns errors into exceptions (Section~\ref{sec:errors}).
 
 Nothing is computed when a module is built. Inputs are mapped when the module is solved, so a
 module sees the current contents of the collections it was given, and the same module can be
-solved repeatedly. \code{solve} returns a lazy \code{Sequence<AnswerSet>}: the next answer set is
+solved repeatedly (for many questions about the same data, see
+Section~\ref{sec:sessions}). \code{solve} returns a lazy \code{Sequence<AnswerSet>}: the next answer set is
 searched for only when the sequence is advanced. \code{forEachAnswerSet(ifNone = \{ \ldots \})}
 mirrors JASP's \code{for\_each\_answerset} and \code{if\_no\_answerset}. Constants can be set per
 module with \code{constant("limit", 3)}, which overrides \code{\#const limit = 3.} They can
@@ -556,6 +563,51 @@ compile-time checks by Jdlvc & checks when a module is solved, returned as \code
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\subsection{Solving Repeatedly}
+\label{sec:sessions}
+
+An application often asks many questions about one problem, such as which options are still open
+in a configuration, and may learn new facts between two questions. Each call of
+\code{module.solve()} grounds the program and builds a new solver. A \emph{session}, made by
+\code{module.session()} or \code{Kasp.session(text)}, grounds the program once and then solves it
+repeatedly, which is known as multi-shot solving. Example~\ref{lst:session} assumes a module with
+the coloring rules of Example~\ref{lst:coloring} and nodes named after towns.
+
+\Needspace{9\baselineskip}
+\begin{lstlisting}[language=Kotlin, caption={Questions to a session, and an addition between them.}, label={lst:session}]
+kasp {
+    val session = module.session()
+    session.isSatisfiable("col(oslo,red), not col(bergen,blue)")
+    session.add(":- col(bergen,red).")                    // holds from now on
+    session.first(relation<Colored>("col"), "col(oslo,red)")
+}
+\end{lstlisting}
+
+\code{solve}, \code{first}, and \code{isSatisfiable} take \emph{assumptions}, ground atoms or
+their negations that hold for one call. A session gives the answer sets of everything added so far,
+solved from scratch; only their order can differ. Assuming an atom~$a$ has the effect of the
+constraint \code{:- not a.}, and assuming \code{not a} that of \code{:- a.} \code{add} takes rules,
+inputs, and facts. It takes effect at once, and if it raises an error, the session stays as it was.
+Nothing can be removed, so a part that must be switched on and off is written as a choice and then
+assumed. Inputs are read once and whole, when the session is made or when they are added, so
+push-down (Section~\ref{sec:pushdown}) has no effect in a session.
+
+Each \code{add} grounds the whole program again. Between two additions, the session keeps the
+ground program. On one solver thread and without weak constraints, it also keeps the solver with
+the clauses learnt so far, and passes the assumptions to the SAT core (Section~\ref{sec:satcore}).
+With weak constraints or several threads, every call starts new solvers. A call that asks for a
+second answer set uses up the kept solver. The next call then starts a new one.
+\code{isSatisfiable} asks for one answer set and keeps the solver.
+
+The gain depends on how much of the time is search. For 60 questions whether some answer set has a
+given atom, a session took 72~ms instead of 1.7~s on the 3-coloring of 1,000 nodes, 73~ms instead
+of 1.0~s on a shift roster, and 76~ms instead of 1.3~s on 20 queens. For 45 such questions about
+Hamiltonian cycles on a $10 \times 10$ grid, it took 0.62~s instead of 0.75~s, because nearly all
+of that time is search. A program with weak constraints that is quick to ground and slow to
+optimize gained nothing. The times include grounding and are medians of three rounds after one for
+warm-up. They were measured on one thread in a warm JVM on an Intel Core Ultra~7 165H, not on the
+machine of Section~\ref{sec:perf}.
 
 \subsection{Mapping Objects to Facts}
 \label{sec:mapping}
@@ -1427,7 +1479,7 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 972 tests in 57 Kotest~\cite{kotest} specifications: 897 in 49 specifications
+The build runs 993 tests in 60 Kotest~\cite{kotest} specifications: 918 in 52 specifications
 for the core library (Tables~\ref{tab:tests}, \ref{tab:tests-solver}, and~\ref{tab:tests-api})
 and 75 in 8 for kasp-rdf (Table~\ref{tab:tests-rdf}). Of these, 371 are the
 programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. The tests pass with OpenJDK 25 on the development machine. The JDBC tests use an
@@ -1555,6 +1607,9 @@ Specification & Tests & Coverage \\
 \midrule
 \code{ModuleSpec} & 27 & The JASP paper's examples: 3-colorability, dynamic module composition,
 named notation, navigation, team building; facts, fact sources, and map inputs; errors. \\
+\code{SessionSpec} & 19 & Sessions (Section~\ref{sec:sessions}): assumptions, additions, also
+after an error, reuse of the solver, several threads, and weak constraints; answer sets that stay
+valid after later calls. \\
 \code{PushDownSpec} & 21 & Selections: constants and comparisons as conditions, one alternative
 per use, the cases in which a relation is read whole; their translation to SQL, which keeps
 \code{NULL} where the term order of ASP needs it. \\
@@ -1591,10 +1646,14 @@ push-down off and on; \code{output} relations are read whole. \\
 and the old constructors of \code{SolveOptions} still work. \\
 \code{SyntaxTreeSpec} & 3 & Programs built as Kotlin values: combined, printed, and solved with
 extra facts. \\
+\code{SessionDifferentialSpec} & 1 & Random programs added in increments give the same answer sets
+in a session as from scratch, with and without assumptions. \\
+\code{SessionReviewSpec} & 1 & An \code{add} made while another \code{add} reads its input is
+rejected. \\
 \longcode{JoinPushDownDifferentialSpec} & 1 & 2,000 random programs over H2 tables give the same
 answer sets, in the same order and with the same costs, with and without push-down. \\
 \midrule
-Sum & 156 & \\
+Sum & 177 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1716,7 +1775,7 @@ six defects that the example-based tests had missed. All six are fixed:
   \code{"0"}.
 \end{itemize}
 
-Every feature of 0.4.0 was reviewed before it was merged, and the reviews generated far more
+Every feature of 0.4.0 and 0.5.0 was reviewed before it was merged, and the reviews generated far more
 programs than the test suite runs. The unfounded-set propagation with source pointers was checked
 against the brute-force oracle on 60,000 random programs and against the previous version on 392
 programs. The language features were checked against the Ferraris oracle and against clingo on
@@ -1738,15 +1797,17 @@ correctly, and the comparison with clingo~5.6.2 found no rule that kasp accepted
 The defects that these reviews left open were fixed later, together with others in intervals,
 variable scopes, and rules with heads in several components. Each of these fixes was reviewed before
 it was merged, against clingo~5.6.2 on 30,000 to 91,000 generated programs. One defect that the
-reviews found is still open (Section~\ref{sec:risks}).
+reviews found is still open (Section~\ref{sec:risks}). The review of sessions compared them with
+solving from scratch on 41,158 random programs with 394,879 calls. Further runs used several
+threads, harder instances, and modules with objects. None showed a difference.
 
 \subsection{Code Coverage}
 \label{sec:coverage}
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
-\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.7\%
-of the executable lines (6,081 of 6,226) and 89.1\% of the branches (4,890 of 5,491) of both
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.8\%
+of the executable lines (6,229 of 6,371) and 89.2\% of the branches (4,975 of 5,578) of both
 modules.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
@@ -1754,17 +1815,17 @@ Among the larger packages, the grounder and the solver have the highest branch c
 public API, the mapping, and the module package, which now also holds the push-down analysis,
 have the lowest.
 
-Half of the 145 lines that JaCoCo reports as missed are artifacts of the measurement or
+Half of the 142 lines that JaCoCo reports as missed are artifacts of the measurement or
 of binary compatibility. JaCoCo
 records execution through probes placed after groups of instructions. A line that ends in a
 call that raises an error never reaches its probe, so it counts as missed even when a test checks
-that very error. Of the missed lines, 31 are of this kind. Another 17 belong to inline functions,
+that very error. Of the missed lines, 32 are of this kind. Another 17 belong to inline functions,
 whose code the compiler copies into each caller; the functions themselves never run. Six lines
 declare default arguments of internal functions that every caller passes, and five lines are
 the \code{main} function of the command line, which ends the JVM; the tests call the functions it
 delegates to. A further 13 lines are the signatures of 0.3.0 that are kept, hidden from Kotlin
 code, for binary compatibility; \code{BinaryCompatibilitySpec} checks that they exist, but
-does not call most of them. The remaining 73 lines are consistency checks of internal invariants,
+does not call most of them. The remaining 69 lines are consistency checks of internal invariants,
 branches that earlier stages of the pipeline exclude, the handling of failures in solver and
 grounding threads, the logged fallback of a rejected SPARQL push-down, and rare cases without a
 test.
@@ -1779,20 +1840,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 315 & 92.7\% & 114 & 78.1\% \\
-\code{syntax} (terms, parser) & 884 & 98.6\% & 921 & 90.2\% \\
+\code{io.kasp} (public API) & 415 & 94.5\% & 157 & 80.9\% \\
+\code{syntax} (terms, parser) & 897 & 98.7\% & 927 & 90.3\% \\
 \code{module} (schema rewriter, push-down) & 306 & 97.7\% & 272 & 76.8\% \\
-\code{ground} (rewriting, grounder) & 2,080 & 98.2\% & 1,940 & 91.4\% \\
-\code{solve} (SAT core, ASP theory) & 1,582 & 98.6\% & 1,350 & 92.2\% \\
-\code{mapping} (mapper, codecs) & 423 & 96.9\% & 420 & 77.4\% \\
+\code{ground} (rewriting, grounder) & 2,080 & 98.3\% & 1,940 & 91.4\% \\
+\code{solve} (SAT core, ASP theory) & 1,615 & 98.8\% & 1,388 & 92.6\% \\
+\code{mapping} (mapper, codecs) & 422 & 96.9\% & 420 & 77.4\% \\
 \code{jdbc} & 244 & 98.8\% & 141 & 95.7\% \\
 \code{cli} & 87 & 93.1\% & 92 & 72.8\% \\
 \code{util} (integer lists) & 17 & 100.0\% & 6 & 100.0\% \\
 \midrule
-Core library & 5,938 & 97.9\% & 5,256 & 89.0\% \\
+Core library & 6,083 & 98.0\% & 5,343 & 89.2\% \\
 \code{io.kasp.rdf} (kasp-rdf) & 288 & 92.4\% & 235 & 89.4\% \\
 \midrule
-All & 6,226 & 97.7\% & 5,491 & 89.1\% \\
+All & 6,371 & 97.8\% & 5,578 & 89.2\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1828,7 +1889,8 @@ Ultra~7 265 (20 hardware threads, 62~GiB of memory). The systems were kasp 0.4.0
 25.0.5.1, clingo 5.6.2 from Debian's \code{gringo} package, and the static binary of DLV2 2.1.2
 from the DLV website. All ran with default settings. kasp was measured at commit
 \code{1c77c9f}; the later commits of 0.4.0 do not change the ground programs of the benchmarks
-and change the solver only for cancelled threads. Other processes ran on the machine during the
+and change the solver only for cancelled threads. kasp 0.5.0 was not measured again: it
+changes neither these ground programs nor how a single call of \code{solve} searches. Other processes ran on the machine during the
 measurement (load average 8 to 9), so a difference of less than a factor of 2 between two short
 runs says little. Each solver searches on one thread; kasp's JVM adds threads for compilation
 and garbage collection. Each run started a new process, so kasp's times include the start of the
@@ -2110,8 +2172,9 @@ The following limitations apply to the current version.
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp 0.4.0 is the fourth release. Its API may still change, although
-  0.4.0 keeps the JVM signatures of 0.3.0, so that code compiled against 0.3.0 still links. In
+\item \emph{Maturity.} kasp 0.5.0 is the fifth release. Its API may still change. Version 0.4.0
+  keeps the JVM signatures of 0.3.0, and 0.5.0 only adds to the public ones of 0.4.0. Code
+  compiled against 0.3.0 therefore still links. In
   0.2.0, results that may be absent became \code{Option} values instead of \code{null}; since
   0.2.0, \code{solve} returns an \code{AnswerSets} sequence that can be closed. Since facts have
   no variable of their own, the answer sets of some programs with facts come in another order
@@ -2138,10 +2201,9 @@ consistent portfolio, might help. The start of the JVM dominated the small insta
 cache cut it to a third, and \file{scripts/build-native-image.sh} builds a native executable,
 but whether the executable pays off, also on long runs, has not been measured reliably. A
 comparison on the instance sets of the ASP Competitions~\cite{aspcomp7} would test kasp on
-harder and more varied problems than the six programs of this report. Module increments
-suggest multi-shot solving in the style of clingo~\cite{clingo}, which keeps the ground program
-and learnt clauses between calls instead of starting over. Theory atoms would complete the
-language.
+harder and more varied problems than the six programs of this report. Sessions could keep the
+solver and its learnt clauses across an \code{add}, and ground only the new rules where that gives
+the same ground program. Theory atoms would complete the language.
 
 On the integration side, a Kotlin compiler plug-in or symbol processor could check the ASP text
 of modules at compile time against the mapped classes, as Jdlvc did. A pluggable back end could
@@ -2201,7 +2263,7 @@ files.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 972 tests, write the coverage reports
+mvn verify                      # build, run the 993 tests, write the coverage reports
 scripts/benchmark.py --runs 5   # the comparison table; --format latex for this report
 scripts/benchmark.py --systems kasp --warm 10   # kasp run ten times in one JVM
 scripts/build-aot-cache.sh      # optional AOT cache for scripts/kasp (JDK 25)
