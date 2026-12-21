@@ -658,9 +658,10 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   - clasp also drops a rule whose body a constraint with a single literal makes false, so clingo
     does not define `a` in `{a} :- b. :- b.`; kasp does, as it does not look at constraints for this;
   - the grounding once more has a limit: it is given up after a fixed amount of work (about half a
-    million rule instances, fewer if they have aggregates or are found by large joins), or when the
-    aggregate of an assignment has too many values. Then the ground program for the solver decides,
-    so an instance that kasp leaves out of it does not define its head. That makes a difference
+    million rule instances, fewer if they have aggregates or are found by large joins), when an
+    aggregate assignment has too many values, or when a term is too deeply nested to inspect safely.
+    Then the ground program for the solver decides; an instance that kasp leaves out of it does
+    not define its head. That makes a difference
     only if such an instance is all that defines an external atom, or an atom that this depends on.
     It happens where gringo does not stop, as in `p(X) :- X = #count{ Y : p(Y) } < 2.`, but also in
     large programs that gringo finishes: with `#external p(n). [true]` and

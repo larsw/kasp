@@ -64,6 +64,18 @@ internal class ExternalPruningSpec : FunSpec({
             "#min{1 : b; 3 : b; 2} > 2" to false,
             "#min{1 : b; x : b} = \"s\"" to true,
         )) test("a :- $aggregate.") { defines("a :- $aggregate.", defined) }
+
+        test("an already-bound equality guard is judged by the range, not its assignment candidates") {
+            answers(
+                "d(1..3). {b}. #external p(1..3). [true] " +
+                    "p(X) :- d(X), X = #max{1:b; 3:b}.",
+            ).map { it.split(' ').sorted().joinToString(" ") } shouldBe
+                setOf("d(1) d(2) d(3)", "b d(1) d(2) d(3) p(3)")
+        }
+
+        test("the range of a sum does not overflow") {
+            defines("a :- #sum{9223372036854775807 : b; 1 : b} > 0.", defined = true)
+        }
     }
 
     test("the example of the issue: the instance for 0 defines s(0), so there is no answer set") {

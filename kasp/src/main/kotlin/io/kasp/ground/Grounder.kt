@@ -44,6 +44,7 @@ import io.kasp.syntax.hasInterval
 import io.kasp.syntax.mapTerms
 import io.kasp.syntax.variables
 import io.kasp.util.IntList
+import java.math.BigInteger
 import java.util.BitSet
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -79,6 +80,7 @@ private const val DEFINITIONS_BUDGET = 100_000_000L
 private const val WORK_PER_HEAD = 200L
 private const val WORK_PER_ELEMENT = 100L
 private const val WORK_PER_VALUE = 5L
+private const val MAX_DEFINITION_TERM_DEPTH = 512
 
 /** For each element of an aggregate in a ground rule: the rules for the values of an assignment share the elements. */
 private const val WORK_PER_SHARED_ELEMENT = 3L
@@ -366,12 +368,30 @@ internal class Grounder private constructor(
     }
 
     private fun addPossible(atom: Atom): Int {
+        if (definitions && atom.args.any(::definitionTermIsTooDeep)) {
+            raise.raise(KaspError.GroundingError("too much work to decide which atoms are external"))
+        }
         val id = intern(atom)
         if (!possible[id]) {
             possible.set(id)
             relations.getOrPut(atom.signature) { Relation(atom.args.size) }.add(atom, id)
         }
         return id
+    }
+
+    /** Checks nested function terms before they reach a recursively-hashed atom in the definition pass. */
+    private fun definitionTermIsTooDeep(term: Term): Boolean {
+        if (term !is Term.Fn) return false
+        val todo = ArrayDeque<Pair<Term, Int>>()
+        todo.addLast(term to 1)
+        while (todo.isNotEmpty()) {
+            val (current, depth) = todo.removeLast()
+            if (depth > MAX_DEFINITION_TERM_DEPTH) return true
+            if (current is Term.Fn) current.args.forEach { arg ->
+                if (arg is Term.Fn) todo.addLast(arg to depth + 1)
+            }
+        }
+        return false
     }
 
     private fun isComplete(sig: Signature): Boolean = sig !in pending
@@ -1110,6 +1130,19 @@ internal class Grounder private constructor(
         val bound = initiallyBound.toMutableSet()
         val steps = ArrayList<Step>()
         val todo = literals.toMutableList()
+        fun hasPositiveBinder(variable: String): Boolean {
+            for (candidate in todo) {
+                val literal = candidate.value as? AtomLiteral ?: continue
+                if (literal.negated) continue
+                val provides = HashSet<String>()
+                val needs = HashSet<String>()
+                for (arg in literal.atom.args) {
+                    if (containsArithmetic(arg)) arg.collectVariables(needs) else arg.collectBindable(provides)
+                }
+                if (variable in provides && (bound + provides).containsAll(needs)) return true
+            }
+            return false
+        }
 
         while (todo.isNotEmpty()) {
             var progressed = false
@@ -1140,7 +1173,7 @@ internal class Grounder private constructor(
                     is AggregateLiteral -> {
                         val globals = info.aggregateGlobals[i] ?: l.aggregate.variables()
                         val v = assignedVariable(l, bound)
-                        if (v != null && bound.containsAll(globals - v)) {
+                        if (v != null && bound.containsAll(globals - v) && !(definitions && hasPositiveBinder(v))) {
                             steps += AggAssign(i, l, v); bound += v
                             iterator.remove(); progressed = true
                         } else if (v == null && bound.containsAll(globals)) {
@@ -1612,6 +1645,17 @@ internal class Grounder private constructor(
 
     private fun assignAggregate(s: AggAssignOp, ops: Array<Op>, i: Int, b: Bindings, leaf: (Bindings) -> Unit) {
         val agg = s.aggregate
+        val bound = b[s.slot] as? Term
+        if (definitions && bound != null) {
+            val elements = groundAggregateElements(agg, b)
+            val result = decide(agg.function, elements, listOf(GGuard(CmpOp.EQ, bound)), rangeIfUsed(agg.function, elements))
+            if (result != AggResult.False) {
+                aggResults[s.index] = result
+                execute(ops, i + 1, b, leaf)
+                aggResults.remove(s.index)
+            }
+            return
+        }
         if (s.globalSlots != null) {
             @Suppress("UNCHECKED_CAST")
             val assignments = memoized(s.globalSlots, s.index.inv(), b) { assignments(agg, b) } as List<Pair<Term, AggResult>>
@@ -2524,35 +2568,44 @@ internal class Grounder private constructor(
 
     /** See [rangeOf]: the range for the elements [add]ed so far. */
     private class AggRange(private val fn: AggFunction) {
-        private var least: Term = when (fn) {
-            AggFunction.COUNT, AggFunction.SUM -> Term.Num(0)
-            AggFunction.MIN, AggFunction.MAX -> extremeOf(fn, emptyList())
+        private sealed interface Value {
+            data class Numeric(val value: BigInteger) : Value
+            data class TermValue(val value: Term) : Value
         }
-        private var greatest: Term = least
+
+        private var least: Value = when (fn) {
+            AggFunction.COUNT, AggFunction.SUM -> Value.Numeric(BigInteger.ZERO)
+            AggFunction.MIN, AggFunction.MAX -> value(extremeOf(fn, emptyList()))
+        }
+        private var greatest: Value = least
 
         /** For #count and #sum, which count a tuple once: the tuples added, and whether each is certain. */
         private val tuples = HashMap<List<Term>, Boolean>()
 
         /** Adds an element with this [tuple], which may hold, or must if [certain]; returns whether the range is another now. */
         fun add(tuple: List<Term>, certain: Boolean): Boolean {
-            val low: Term
-            val high: Term
+            val low: Value
+            val high: Value
             when (fn) {
                 AggFunction.COUNT, AggFunction.SUM -> {
                     val known = tuples[tuple]
                     if (known == true || known == certain) return false
                     tuples[tuple] = certain
                     // An uncertain tuple adds its weight or nothing; one that was uncertain adds its weight now.
-                    val weight = if (fn == AggFunction.COUNT) 1L else (tuple.first() as Term.Num).value
-                    val less = minOf(weight, 0)
-                    val more = maxOf(weight, 0)
-                    low = Term.Num((least as Term.Num).value + (if (certain) weight else less) - (if (known == null) 0 else less))
-                    high = Term.Num((greatest as Term.Num).value + (if (certain) weight else more) - (if (known == null) 0 else more))
+                    val weight = if (fn == AggFunction.COUNT) BigInteger.ONE else BigInteger.valueOf((tuple.first() as Term.Num).value)
+                    val less = weight.min(BigInteger.ZERO)
+                    val more = weight.max(BigInteger.ZERO)
+                    val oldLow = if (known == null) BigInteger.ZERO else if (known) weight else less
+                    val oldHigh = if (known == null) BigInteger.ZERO else if (known) weight else more
+                    val newLow = if (certain) weight else less
+                    val newHigh = if (certain) weight else more
+                    low = Value.Numeric((least as Value.Numeric).value + newLow - oldLow)
+                    high = Value.Numeric((greatest as Value.Numeric).value + newHigh - oldHigh)
                 }
                 AggFunction.MIN, AggFunction.MAX -> {
-                    val weight = tuple.first()
+                    val weight = value(tuple.first())
                     val beyond = if (fn == AggFunction.MIN) CmpOp.LT else CmpOp.GT
-                    fun extreme(t: Term) = if (beyond.holds(TermOrder.compare(weight, t))) weight else t
+                    fun extreme(t: Value) = if (beyond.holds(compare(weight, t))) weight else t
                     low = if (fn == AggFunction.MIN || certain) extreme(least) else least
                     high = if (fn == AggFunction.MAX || certain) extreme(greatest) else greatest
                 }
@@ -2577,33 +2630,52 @@ internal class Grounder private constructor(
             var highOpen = false
             var all = true
             for (g in guards) {
+                val value = value(g.value)
                 if (g.op == CmpOp.GT || g.op == CmpOp.GE || g.op == CmpOp.EQ) {
-                    val c = TermOrder.compare(g.value, low)
+                    val c = compare(value, low)
                     if (c > 0 || c == 0 && g.op == CmpOp.GT && !lowOpen) {
                         all = false
-                        low = g.value
+                        low = value
                         lowOpen = g.op == CmpOp.GT
                     }
                 }
                 if (g.op == CmpOp.LT || g.op == CmpOp.LE || g.op == CmpOp.EQ) {
-                    val c = TermOrder.compare(g.value, high)
+                    val c = compare(value, high)
                     if (c < 0 || c == 0 && g.op == CmpOp.LT && !highOpen) {
                         all = false
-                        high = g.value
+                        high = value
                         highOpen = g.op == CmpOp.LT
                     }
                 }
             }
-            val width = TermOrder.compare(high, low)
+            val width = compare(high, low)
             if (width < 0 || width == 0 && (lowOpen || highOpen)) return Some(false)
             for (g in guards) if (g.op == CmpOp.NE) {
-                val fromLow = TermOrder.compare(g.value, low)
-                val fromHigh = TermOrder.compare(g.value, high)
+                val value = value(g.value)
+                val fromLow = compare(value, low)
+                val fromHigh = compare(value, high)
                 if (width == 0 && fromLow == 0) return Some(false)
                 if (fromLow >= 0 && fromHigh <= 0) all = false
             }
             return if (all) Some(true) else None
         }
+
+        private fun value(term: Term): Value = when (term) {
+            is Term.Num -> Value.Numeric(BigInteger.valueOf(term.value))
+            else -> Value.TermValue(term)
+        }
+
+        private fun compare(left: Value, right: Value): Int = when {
+            left is Value.Numeric && right is Value.Numeric -> left.value.compareTo(right.value)
+            left is Value.Numeric && right is Value.TermValue -> compareNumberToTerm(left.value, right.value)
+            left is Value.TermValue && right is Value.Numeric -> -compareNumberToTerm(right.value, left.value)
+            left is Value.TermValue && right is Value.TermValue -> TermOrder.compare(left.value, right.value)
+            else -> error("unreachable")
+        }
+
+        private fun compareNumberToTerm(number: BigInteger, term: Term): Int =
+            if (term is Term.Num) number.compareTo(BigInteger.valueOf(term.value))
+            else TermOrder.compare(Term.Num(0), term)
     }
 
     /** Whether an instance with this aggregate is dropped (see [prunesDeferred]). */
@@ -2789,16 +2861,119 @@ internal class Grounder private constructor(
 
         init {
             val rules = groundRules + externals.map { GRule(HeadKind.CHOICE, listOf(it.atom), it.conditions) }
-            val normal = groundRules.filter { it.kind == HeadKind.DISJUNCTIVE && it.head.size == 1 }
             atLeast.or(certain)
             atMost.set(0, atomList.size)
-            while (true) {
-                val most = derive(rules.filter { r -> r.body.neg.none { atLeast[it] } }, possibly = true)
-                val least = derive(normal.filter { r -> r.body.neg.none { most[it] } }, possibly = false)
-                val before = atLeast.cardinality() - atMost.cardinality()
-                atMost.and(most)
-                atLeast.or(least)
-                if (atLeast.cardinality() - atMost.cardinality() == before) break
+
+            // Dependencies point from a head to the atoms its body needs, so process their SCCs
+            // in reverse topological order: an acyclic chain is solved one component at a time.
+            val (componentOf, components) = dependencyComponents(rules)
+            val byComponent = Array(components.size) { ArrayList<GRule>() }
+            for (r in rules) if (r.head.isNotEmpty()) byComponent[componentOf[r.head.first()]] += r
+            val normal = groundRules.filter { it.kind == HeadKind.DISJUNCTIVE && it.head.size == 1 }
+            val normalByComponent = Array(components.size) { ArrayList<GRule>() }
+            for (r in normal) normalByComponent[componentOf[r.head.single()]] += r
+
+            for (id in components.indices.reversed()) {
+                val atoms = components[id]
+                val localRules = byComponent[id]
+                val localNormal = normalByComponent[id]
+                while (true) {
+                    val most = derive(
+                        localRules.filter { r -> r.body.neg.none { atLeast[it] } },
+                        possibly = true,
+                        seed(atMost, atoms),
+                    )
+                    val least = derive(
+                        localNormal.filter { r -> r.body.neg.none { most[it] } },
+                        possibly = false,
+                        seed(atLeast, atoms),
+                    )
+                    var changed = false
+                    for (atom in atoms) {
+                        if (atMost[atom] && !most[atom]) {
+                            atMost.clear(atom)
+                            changed = true
+                        }
+                        if (!atLeast[atom] && least[atom]) {
+                            atLeast.set(atom)
+                            changed = true
+                        }
+                    }
+                    if (!changed) break
+                }
+            }
+        }
+
+        /** Strongly connected components of the ground atom dependency graph, in source-first order. */
+        private fun dependencyComponents(rules: List<GRule>): Pair<IntArray, Array<IntArray>> {
+            val size = atomList.size
+            val edges = Array(size) { ArrayList<Int>() }
+            val reverse = Array(size) { ArrayList<Int>() }
+            fun edge(from: Int, to: Int) {
+                spend(WORK_PER_HEAD)
+                edges[from] += to
+                reverse[to] += from
+            }
+            for (r in rules) if (r.head.isNotEmpty()) {
+                val body = HashSet<Int>()
+                body.addAll(r.body.pos)
+                body.addAll(r.body.neg)
+                for (literal in r.body.aggs) for (element in literal.aggregate.elements) {
+                    body.addAll(element.pos)
+                    body.addAll(element.neg)
+                }
+                for (head in r.head) {
+                    body.forEach { edge(head, it) }
+                    r.head.forEach { other -> if (other != head) edge(head, other) }
+                }
+            }
+
+            val seen = BooleanArray(size)
+            val next = IntArray(size)
+            val order = ArrayList<Int>(size)
+            val todo = ArrayDeque<Int>()
+            for (start in 0 until size) if (!seen[start]) {
+                seen[start] = true
+                todo.addLast(start)
+                while (todo.isNotEmpty()) {
+                    val atom = todo.last()
+                    if (next[atom] < edges[atom].size) {
+                        val dependency = edges[atom][next[atom]++]
+                        if (!seen[dependency]) {
+                            seen[dependency] = true
+                            todo.addLast(dependency)
+                        }
+                    } else {
+                        order += todo.removeLast()
+                    }
+                }
+            }
+
+            val componentOf = IntArray(size) { -1 }
+            val components = ArrayList<IntArray>()
+            for (start in order.asReversed()) if (componentOf[start] < 0) {
+                val component = components.size
+                val atoms = ArrayList<Int>()
+                componentOf[start] = component
+                todo.addLast(start)
+                while (todo.isNotEmpty()) {
+                    val atom = todo.removeLast()
+                    atoms += atom
+                    for (dependency in reverse[atom]) if (componentOf[dependency] < 0) {
+                        componentOf[dependency] = component
+                        todo.addLast(dependency)
+                    }
+                }
+                components += atoms.toIntArray()
+            }
+            return componentOf to components.toTypedArray()
+        }
+
+        /** Outside atoms use the supplied bound; inside this component, only already-certain atoms seed derivation. */
+        private fun seed(bound: BitSet, atoms: IntArray): BitSet = (bound.clone() as BitSet).apply {
+            for (atom in atoms) {
+                clear(atom)
+                if (atLeast[atom]) set(atom)
             }
         }
 
@@ -2833,7 +3008,7 @@ internal class Grounder private constructor(
         }
 
         /**
-         * The atoms derivable from [certain] by [rules], ignoring their negative literals, if a rule is used when
+         * The atoms derivable from [seed] by [rules], ignoring their negative literals, if a rule is used when
          * its aggregates may hold ([possibly]), or when they hold for certain. The elements of a positive aggregate
          * are [possibly] founded on the atoms derived so far; all others are judged by the last bounds
          * (a negated aggregate is not founded on what is derived).
@@ -2843,8 +3018,8 @@ internal class Grounder private constructor(
          * element is added to a range once, so all rounds together take no longer than the size of the rules, even if
          * each round derives a single atom.
          */
-        private fun derive(rules: List<GRule>, possibly: Boolean): BitSet {
-            val out = BitSet().apply { or(certain) }
+        private fun derive(rules: List<GRule>, possibly: Boolean, seed: BitSet): BitSet {
+            val out = BitSet().apply { or(seed) }
             val queue = ArrayDeque<Int>()
             fun add(atom: Int) {
                 if (!out[atom]) {
