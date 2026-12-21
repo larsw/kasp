@@ -475,6 +475,10 @@ agree on which calls have an answer set:
 - In stage 3, a constraint added to the coloring still takes about 15 ms: the ground program is built
   again from the tables, and compared. Reusing its unchanged part would save most of that, if someone
   needs it.
+- After a fact is added for an old predicate, the kept grounder and the engine number the atoms
+  differently, so each later extension renumbers and hashes every rule. On a 4-coloring with 2,000 nodes,
+  `add` of a constraint then takes 20 to 27 ms instead of 14 ms (found in review; from scratch it is 45 to
+  50 ms).
 - An addition that changes what the solver has gains nothing, and neither do weak constraints or several
   threads, beyond stage 3 if it applies.
 
