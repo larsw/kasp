@@ -1,7 +1,9 @@
 package io.kasp
 
 import arrow.core.raise.either
+import io.kasp.ground.GroundParallelism
 import io.kasp.solve.SatTuning
+import io.kasp.syntax.parseProgram
 import io.kotest.assertions.withClue
 import io.kotest.common.ExperimentalKotest
 import io.kotest.core.spec.style.FunSpec
@@ -36,6 +38,16 @@ internal class OracleSpec : FunSpec({
     test("random disjunctive programs agree with the oracle") {
         checkAll(fuzz(400, 99), programs(disjunction = true, choice = false, aggregates = false)) { p ->
             withClue(p.text) { answers(p.text) shouldBe p.oracle() }
+        }
+    }
+
+    test("random programs with undefined arithmetic agree with the oracle, on any number of threads (issue #33)") {
+        checkAll(fuzz(1500, 33), partialPrograms()) { p ->
+            withClue(p.text) {
+                answers(p.text) shouldBe p.oracle()
+                val ground = kasp { groundText(parseProgram(p.text), GroundParallelism()) }
+                kasp { groundText(parseProgram(p.text), GroundParallelism(3, minWork = 0, partWork = 1, adaptive = false)) } shouldBe ground
+            }
         }
     }
 
@@ -1068,4 +1080,96 @@ private fun layeredPrograms(): Arb<AggProgram> = arbitrary { rs ->
     }
     val start = if (r.nextInt(100) < 60) listOf(AggRule(Kind.CHOICE, listOf(atoms.random(r)), emptyList(), null)) else emptyList()
     AggProgram(layers.size, (rules + start).shuffled(r))
+}
+
+/** A term over X and its value for each value of X, `null` if undefined; `k` is a constant, on which arithmetic is undefined. */
+private class PartialTerm(val text: String, val value: (String) -> String?)
+
+private val PARTIAL_TERMS: List<PartialTerm> = run {
+    fun arithmetic(text: String, f: (Int) -> Int?) = PartialTerm(text) { x -> x.toIntOrNull()?.let(f)?.toString() }
+    listOf(
+        PartialTerm("X") { it },
+        PartialTerm("X/0") { null },
+        PartialTerm("1/0") { null },
+        PartialTerm("1") { "1" },
+        PartialTerm("2") { "2" },
+        arithmetic("X+1") { it + 1 },
+        arithmetic("2/X") { if (it == 0) null else 2 / it },
+        arithmetic("2/(X-1)") { if (it == 1) null else 2 / (it - 1) },
+        arithmetic("X\\X") { if (it == 0) null else 0 },
+        arithmetic("|X-1|") { kotlin.math.abs(it - 1) },
+    )
+}
+
+/** A rule over X with the head and body atoms `a(t)`; for a choice, [op] and [bound] are the bound on its right. */
+private class PartialRule(
+    val kind: Kind,
+    val head: List<PartialTerm>,
+    val pos: List<PartialTerm>,
+    val neg: List<PartialTerm>,
+    val op: String,
+    val bound: PartialTerm?,
+) {
+    override fun toString(): String {
+        val atoms = head.map { "a(${it.text})" }
+        val h = when (kind) {
+            Kind.RULE -> atoms.joinToString(" | ")
+            Kind.CHOICE -> "{${atoms.joinToString("; ")}}" + if (bound == null) "" else " $op ${bound.text}"
+            Kind.CONSTRAINT -> ""
+        }
+        return "$h :- ${(listOf("d(X)") + pos.map { "a(${it.text})" } + neg.map { "not a(${it.text})" }).joinToString(", ")}."
+    }
+
+    /**
+     * The ground rules of the instance for [x], by the definition: an undefined term drops its choice
+     * element, or, anywhere else, the instance. [atom] numbers the atom of a value.
+     */
+    fun instance(x: String, atom: (String) -> Int): List<GenRule> {
+        fun atoms(terms: List<PartialTerm>) = terms.mapNotNull { it.value(x) }.map(atom).distinct()
+        if ((pos + neg + listOfNotNull(bound) + if (kind == Kind.CHOICE) emptyList() else head).any { it.value(x) == null }) return emptyList()
+        val heads = atoms(head)
+        if (kind != Kind.CHOICE) return listOf(GenRule(kind, heads, atoms(pos), atoms(neg), null))
+        // A constant is greater than every number of atoms.
+        val violated = bound?.value?.invoke(x)?.let { b ->
+            when (op) {
+                ">=" -> b.toIntOrNull()?.let { Count(heads, "<", it) } ?: Count(heads, ">=", 0)
+                else -> b.toIntOrNull()?.let { Count(heads, ">=", it + 1) }
+            }
+        }
+        return heads.map { GenRule(Kind.CHOICE, listOf(it), atoms(pos), atoms(neg), null) } +
+            listOfNotNull(violated).map { GenRule(Kind.CONSTRAINT, emptyList(), atoms(pos), atoms(neg), it) }
+    }
+}
+
+private class PartialProgram(domain: List<String>, rules: List<PartialRule>) {
+    val text: String = (rules.map { it.toString() } + domain.map { "d($it)." } + "#show a/1.").joinToString("\n")
+    private val atoms = LinkedHashMap<String, Int>()
+    private val ground = rules.flatMap { r -> domain.flatMap { x -> r.instance(x) { v -> atoms.getOrPut(v) { atoms.size } } } }
+
+    override fun toString(): String = text
+
+    fun oracle(): Set<String> {
+        val values = atoms.keys.toList()
+        return GenProgram(atoms.size, ground).oracle().mapTo(HashSet()) { m ->
+            m.split(' ').filter { it.isNotEmpty() }.map { "a(${values[it.drop(1).toInt()]})" }.sorted().joinToString(" ")
+        }
+    }
+}
+
+/** Small programs over X in 0..2 or a constant, with disjunctions, choices, bounds and bodies that are undefined for some X. */
+private fun partialPrograms(): Arb<PartialProgram> = arbitrary { rs ->
+    val r = rs.random
+    fun terms(sizes: IntRange) = List(sizes.random(r)) { PARTIAL_TERMS.random(r) }
+    fun rule(): PartialRule {
+        val kind = when (r.nextInt(10)) {
+            in 0..4 -> Kind.RULE
+            in 5..8 -> Kind.CHOICE
+            else -> Kind.CONSTRAINT
+        }
+        val head = if (kind == Kind.CONSTRAINT) emptyList() else terms(1..3)
+        val pos = terms(if (kind == Kind.CONSTRAINT) 1..2 else 0..1)
+        val bound = if (kind == Kind.CHOICE && r.nextBoolean()) PARTIAL_TERMS.random(r) else null
+        return PartialRule(kind, head, pos, terms(0..1), listOf("<=", ">=").random(r), bound)
+    }
+    PartialProgram(listOf("0", "1", "2", "k").shuffled(r).take(r.nextInt(1, 5)), List(r.nextInt(1, 5)) { rule() })
 }

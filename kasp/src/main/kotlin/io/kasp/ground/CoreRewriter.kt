@@ -7,6 +7,7 @@ import io.kasp.syntax.AggregateLiteral
 import io.kasp.syntax.Atom
 import io.kasp.syntax.AtomLiteral
 import io.kasp.syntax.Choice
+import io.kasp.syntax.CmpOp
 import io.kasp.syntax.Comparison
 import io.kasp.syntax.Disjunction
 import io.kasp.syntax.Literal
@@ -18,6 +19,7 @@ import io.kasp.syntax.Statement
 import io.kasp.syntax.Term
 import io.kasp.syntax.WeakConstraint
 import io.kasp.syntax.atoms
+import io.kasp.syntax.containsArithmetic
 import io.kasp.syntax.variables
 
 /** Prefix of auxiliary predicates introduced by rewriting; such atoms are never shown. */
@@ -55,9 +57,22 @@ internal object CoreRewriter {
         }
         val count = Aggregate(AggFunction.COUNT, elements, head.lower, head.upper)
         return listOf(
-            Rule(Choice(head.elements), st.body),
+            Rule(Choice(head.elements), st.body + definedBounds(head, st.body)),
             Rule(null, st.body + AggregateLiteral(count, negated = true)),
         )
+    }
+
+    /**
+     * Tests that are true iff the bounds of [head] have values: an instance with an undefined bound is
+     * dropped, with its choice, as in gringo (`{a} X/0 :- d(X).`, issue #33). A bound with a variable
+     * that does not occur in [body] needs none, since the constraint for the bounds is then unsafe.
+     */
+    private fun definedBounds(head: Choice, body: List<Literal>): List<Literal> {
+        val bounds = listOfNotNull(head.lower, head.upper).map { it.term }.filter(::containsArithmetic)
+        if (bounds.isEmpty()) return emptyList()
+        val variables = body.flatMapTo(HashSet()) { it.variables() }
+        // `t <= t`, unlike `t = t`, binds no variable.
+        return bounds.filter { variables.containsAll(it.variables()) }.map { Comparison(it, CmpOp.LE, it) }
     }
 
     /** A term uniquely identifying an atom, used as aggregate tuple when counting chosen atoms. */

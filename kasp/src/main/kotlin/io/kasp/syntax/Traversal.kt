@@ -195,5 +195,12 @@ internal fun Term.hasInterval(): Boolean = when (this) {
     else -> false
 }
 
+/** Whether [t] has arithmetic or an interval, also in the arguments of a function term: such a term may have no value. */
+internal fun containsArithmetic(t: Term): Boolean = when (t) {
+    is Term.BinOp, is Term.Minus, is Term.Abs, is Term.Interval -> true
+    is Term.Fn -> t.args.any(::containsArithmetic)
+    else -> false
+}
+
 internal fun <T> cartesian(lists: List<List<T>>): List<List<T>> =
     lists.fold(listOf(emptyList())) { acc, xs -> acc.flatMap { prefix -> xs.map { prefix + it } } }

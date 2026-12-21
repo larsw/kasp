@@ -618,6 +618,16 @@ ASP-Core-2 syntax plus DLV's `v` for disjunction:
   literals were an error, and others were misread without a message (#30): those in the conditions
   and terms of elements, in weights and in comparisons other than `=` had no value, `1 {p(1..2)} 1.`
   was unsatisfiable, and `p(1..2) | q.` was the one rule `p(1) | p(2) | q.`;
+- arithmetic is undefined for a division by zero or an operand that is not an integer. As in gringo,
+  an undefined term drops the element of a choice, aggregate or `#minimize` that it is in; anywhere
+  else (heads, body literals, the bounds of choices and aggregates, weak constraints, `#external`)
+  it drops the whole instance of the rule. So `a(X) | b(X/0) :- d(X).` derives nothing,
+  `{ a(X) ; b(X/0) } :- d(X).` chooses `a(X)`, and `{ a ; b } X/0 :- d(X).` chooses nothing.
+  Before 0.4.0, only the undefined atom of a disjunction was dropped, so the first rule
+  derived `a(X)`, and a choice whose bound was undefined was a choice without that bound (#33).
+  Unlike in gringo, `-X` is undefined if X is a constant or function term (gringo gives `-c` for `c`),
+  so is a power with a negative exponent (gringo gives 0, for a base other than 0), and a weight or
+  level that has a value but not an integer is an error (gringo drops the instance);
 - `#include "file".`, resolved relative to the including file (or the working directory for
   standard input); each file is read once, so a file included again, or a cycle of includes, is
   skipped as with clingo. Files are read as UTF-8, malformed bytes becoming replacement

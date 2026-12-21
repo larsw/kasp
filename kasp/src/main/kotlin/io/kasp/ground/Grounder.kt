@@ -38,6 +38,7 @@ import io.kasp.syntax.WeakConstraint
 import io.kasp.syntax.cartesian
 import io.kasp.syntax.collectBindable
 import io.kasp.syntax.collectVariables
+import io.kasp.syntax.containsArithmetic
 import io.kasp.syntax.elementVariables
 import io.kasp.syntax.guardVariables
 import io.kasp.syntax.hasInterval
@@ -948,12 +949,6 @@ internal class Grounder private constructor(
 
     private class PlanResult(val steps: List<Step>, val bound: Set<String>)
 
-    private fun containsArithmetic(t: Term): Boolean = when (t) {
-        is Term.BinOp, is Term.Minus, is Term.Abs, is Term.Interval -> true
-        is Term.Fn -> t.args.any { containsArithmetic(it) }
-        else -> false
-    }
-
     /**
      * The variable assigned by `X = #agg{...}` (or `#agg{...} = X`), if this literal is one. A
      * variable that occurs in the elements too is not: it is global there, so each of its values
@@ -1363,6 +1358,22 @@ internal class Grounder private constructor(
         val weight: Ev? = (statement as? WeakConstraint)?.weight?.compile(info.slot)
         val level: Ev? = (statement as? WeakConstraint)?.level?.compile(info.slot)
         val terms: List<Ev> = (statement as? WeakConstraint)?.terms?.map { it.compile(info.slot) } ?: emptyList()
+
+        /**
+         * The head atoms of the instance [b] of a rule without a choice; none if one of them has an
+         * undefined term, which drops the instance, not only that atom: `a(X) | b(X/0) :- d(X).` has
+         * no instance, as in gringo (issue #33).
+         */
+        fun instantiateHeads(b: Bindings): List<Atom> {
+            if (heads.size == 1) return heads[0].expand(b)
+            val out = ArrayList<Atom>(heads.size)
+            for (h in heads) {
+                val atoms = h.expand(b)
+                if (atoms.isEmpty()) return emptyList()
+                out += atoms
+            }
+            return out
+        }
     }
 
     // ==========================================================================================
@@ -2107,7 +2118,7 @@ internal class Grounder private constructor(
             }
             is Rule -> if (em.external is Some) emitExternal(em.external.value, em, body, b) else when (st.head) {
                 null -> if (body.isEmpty) inconsistent = true else addRule(GRule(HeadKind.CONSTRAINT, emptyList(), body))
-                is Disjunction -> emitDisjunction(em.heads, body, b)
+                is Disjunction -> emitDisjunction(em.instantiateHeads(b), em.heads.size == 1, body)
                 is Choice -> emitChoice(em.choices, body, b)
             }
             is ShowDirective -> Unit
@@ -2120,7 +2131,7 @@ internal class Grounder private constructor(
      * a rule may still define it, and the conditions may still turn out false (see [keepExternals]).
      */
     private fun emitExternal(declaration: External, em: Emitter, conditions: GBody, b: Bindings) {
-        for (g in em.heads.flatMap { it.expand(b) }) externals += ExternalInstance(addPossible(g), declaration, conditions)
+        for (g in em.instantiateHeads(b)) externals += ExternalInstance(addPossible(g), declaration, conditions)
     }
 
     /**
@@ -2132,7 +2143,7 @@ internal class Grounder private constructor(
      */
     private fun probe(em: Emitter, b: Bindings, body: GBody) {
         val edges = dependencies!!
-        addDependencies(edges, em.heads.flatMap { h -> h.expand(b).map(::intern) }, body)
+        addDependencies(edges, em.instantiateHeads(b).map(::intern), body)
         for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
                 val condition = groundBody(e.condition, bb) ?: return@execute
@@ -2143,7 +2154,7 @@ internal class Grounder private constructor(
 
     /** The ids of the head atoms of an instance: those of a choice whose conditions are not certainly false. */
     private fun headAtoms(em: Emitter, b: Bindings): List<Int> = buildList {
-        for (h in em.heads) for (g in h.expand(b)) add(intern(g))
+        for (g in em.instantiateHeads(b)) add(intern(g))
         for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
                 if (groundBody(e.condition, bb) != null) for (g in e.atom.expand(bb)) add(intern(g))
@@ -2153,7 +2164,7 @@ internal class Grounder private constructor(
 
     /** Makes the head atoms of an instance possible, without emitting a rule (see [groundComponent]). */
     private fun emitPossible(em: Emitter, b: Bindings) {
-        for (h in em.heads) for (g in h.expand(b)) addPossible(g)
+        for (g in em.instantiateHeads(b)) addPossible(g)
         for (e in em.choices) {
             execute(e.ops, 0, b) { bb ->
                 if (groundBody(e.condition, bb) != null) for (g in e.atom.expand(bb)) addPossible(g)
@@ -2161,12 +2172,13 @@ internal class Grounder private constructor(
         }
     }
 
-    private fun emitDisjunction(atoms: List<CompiledAtom>, body: GBody, b: Bindings) {
-        if (atoms.size == 1) {
-            for (g in atoms.single().expand(b)) addNormal(g, body)
+    /** Emits the rule of the head [atoms]; if they are the values of a [single] atom with intervals, one rule for each. */
+    private fun emitDisjunction(atoms: List<Atom>, single: Boolean, body: GBody) {
+        if (single) {
+            for (g in atoms) addNormal(g, body)
             return
         }
-        val heads = atoms.flatMap { it.expand(b) }.distinct()
+        val heads = atoms.distinct()
         if (heads.isEmpty()) return
         if (heads.size == 1) {
             addNormal(heads.single(), body); return
