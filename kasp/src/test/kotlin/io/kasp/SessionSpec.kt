@@ -58,7 +58,7 @@ internal class SessionSpec : FunSpec({
         val coloring: Option<Set<Colored>> = kasp {
             // One ground program and one solver for these three questions.
             val possible = listOf("red", "green", "blue").filter { color ->
-                session.solve("col(oslo,red), col(voss,$color)").any()
+                session.isSatisfiable("col(oslo,red), col(voss,$color)")
             }
             check(possible == listOf("green", "blue"))
 
@@ -373,6 +373,27 @@ internal class SessionSpec : FunSpec({
         kasp { session.add { constant("m", 5); +"r(m)." } }
         session.all("r(m)") shouldBe setOf("p(1) q(1) r(5)")
         session.toString() shouldBe "AspSession(module)"
+    }
+
+    test("the grounding threads of a session cannot be changed") {
+        val session = kasp { Kasp.session("p.", SolveOptions(threads = 2)) }
+        shouldThrow<IllegalArgumentException> { kasp { session.solve(options = SolveOptions(groundingThreads = 3)) } }
+        shouldThrow<IllegalArgumentException> { kasp { session.isSatisfiable(options = SolveOptions(groundingThreads = 3)) } }
+        session.all(options = SolveOptions(groundingThreads = 2)) shouldBe setOf("p")
+        session.all(options = SolveOptions(threads = 4)) shouldBe setOf("p")
+    }
+
+    test("isSatisfiable says whether some answer set has the assumed literals") {
+        val session = kasp { Kasp.session("{ a; b }. :- a, b. :~ not a. [1]") }
+        kasp {
+            session.isSatisfiable() shouldBe true
+            session.isSatisfiable("b") shouldBe true // not optimal, but an answer set
+            session.isSatisfiable("a, b") shouldBe false
+            session.isSatisfiable("c") shouldBe false
+            session.isSatisfiable(listOf(AtomLiteral(Atom("a"), negated = true))) shouldBe true
+            session.add(":- b.")
+            session.isSatisfiable("b") shouldBe false
+        }
     }
 
     test("many additions and calls") {

@@ -236,7 +236,7 @@ val session = kasp {
 val coloring: Option<Set<Colored>> = kasp {
     // One ground program and one solver for these three questions.
     val possible = listOf("red", "green", "blue").filter { color ->
-        session.solve("col(oslo,red), col(voss,$color)").any()
+        session.isSatisfiable("col(oslo,red), col(voss,$color)")
     }
     check(possible == listOf("green", "blue"))
 
@@ -267,7 +267,7 @@ val coloring: Option<Set<Colored>> = kasp {
   order give the same results on one thread.
 - **Ask for one answer set** where one will do. Once a call asks for a second one, as `toList()` and
   `single()` do by default, the next call starts a new solver, which loses most of the gain below. For a
-  yes or no question, use `any()`, `firstOrNull()` or `models = 1`.
+  yes or no question, use `session.isSatisfiable("...")`.
 - Answer sets of an earlier call stay valid after further calls and additions. A session and its
   answer sets are for one thread at a time; `SolveOptions(threads = N)` works as it does for a module.
 

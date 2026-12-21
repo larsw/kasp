@@ -49,7 +49,7 @@ import io.kasp.syntax.evaluate
  *
  * The solver is kept only while a call asks for one answer set. Once a second one is asked for, as `toList()`
  * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver. For a yes or no
- * question, use `any()`, `firstOrNull()` or `models = 1`.
+ * question, use [isSatisfiable].
  *
  * A session, together with the answer sets it returns, is for one thread at a time.
  */
@@ -112,11 +112,12 @@ public class AspSession private constructor(
      * evaluated. Named notation needs all columns.
      *
      * The search happens while the result is read, see [AnswerSets]. [options] are those given when the
-     * session was made, unless others are given here; the constants cannot be changed any more, and the
-     * grounding threads have no effect. If a [SolveOptions.monitor] is given, it observes this call, with
-     * the time spent on grounding since the previous call.
+     * session was made, unless others are given here. The constants and grounding threads were fixed then:
+     * here they must be left unset or be the same. If a [SolveOptions.monitor] is given, it observes this
+     * call, with the time spent on grounding since the previous call.
      *
-     * @throws IllegalArgumentException if [options] have constants other than those of the session.
+     * @throws IllegalArgumentException if [options] have constants or [SolveOptions.groundingThreads] other
+     * than those of the session.
      */
     context(_: Raise<KaspError>)
     public fun solve(assuming: String = "", options: SolveOptions = this.options): AnswerSets =
@@ -126,6 +127,21 @@ public class AspSession private constructor(
     context(_: Raise<KaspError>)
     public fun solve(assuming: Collection<AtomLiteral>, options: SolveOptions = this.options): AnswerSets =
         search(assuming.toList(), options)
+
+    /**
+     * Whether there is an answer set in which the literals [assuming] hold; see [solve]. Asks for one answer
+     * set and ignores weak constraints, so it keeps the solver for the next call.
+     */
+    context(_: Raise<KaspError>)
+    public fun isSatisfiable(assuming: String = "", options: SolveOptions = this.options): Boolean =
+        solve(assuming, options.toDecide()).any()
+
+    /** Like [isSatisfiable] with text, for literals that are already terms. */
+    context(_: Raise<KaspError>)
+    public fun isSatisfiable(assuming: Collection<AtomLiteral>, options: SolveOptions = this.options): Boolean =
+        solve(assuming, options.toDecide()).any()
+
+    private fun SolveOptions.toDecide(): SolveOptions = copy(models = 1, optimization = Optimization.IGNORE)
 
     /**
      * Objects of [relation] in the first answer set in which the literals [assuming] hold, or
@@ -139,6 +155,10 @@ public class AspSession private constructor(
     private fun search(assuming: List<Literal>, options: SolveOptions): AnswerSets {
         require(options.constants.isEmpty() || options.constants == this.options.constants) {
             "the constants of a session are fixed when it is made: ${this.options.constants}, not ${options.constants}"
+        }
+        require(options.groundingThreads == 0 || options.groundingThreads == this.options.groundingThreadCount) {
+            "the grounding threads of a session are fixed when it is made: " +
+                "${this.options.groundingThreadCount}, not ${options.groundingThreads}"
         }
         val state = state
         val atoms = assumptions(assuming)

@@ -96,7 +96,7 @@ How this relates to what is there:
 | object mapping | Inputs are mapped once, when the session first sees them. The identity map of the entities grows with each `add`, so references in answer sets resolve to objects from any increment. Named notation works in `add` and in assumptions (there with all columns), against the schemas of all inputs so far. Navigation works in `add` only. |
 | database and SPARQL sources | Read once and whole, their columns included; `pushDown` has no effect in a session. |
 | `#const`, `#include` | As if all the text had been given at once: a `#const` in an `add` also applies to the old rules, and constants are replaced in assumptions given as text. `#include` is an error, as in a module. |
-| `SolveOptions` | `models`, `optimization`, `optimizationStrategy`, `threads` and `monitor` may differ for each `solve`; those given to `session` are the defaults. `constants` and `groundingThreads` belong to the session; other `constants` in a `solve` are an `IllegalArgumentException`. |
+| `SolveOptions` | `models`, `optimization`, `optimizationStrategy`, `threads` and `monitor` may differ for each `solve`; those given to `session` are the defaults. `constants` and `groundingThreads` belong to the session; other `constants` or `groundingThreads` in a `solve` are an `IllegalArgumentException`. |
 | `threads` > 1 | Each run starts new engines, as today, on the kept ground program. |
 | weak constraints | The ground program is kept, each solve starts a new engine (see [Optimization](#optimization)). |
 | statistics | A monitor observes one `solve`. The search counters are those of that call, sizes are those of the engine now, and the grounding time is what the session has spent since the previous `solve`. |
