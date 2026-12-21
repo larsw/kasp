@@ -90,6 +90,55 @@ internal class GroundProgram(
 ) {
     val size: Int get() = atoms.size
 
+    /** The id of each atom. */
+    val ids: Map<Atom, Int> by lazy { atoms.withIndex().associate { (id, atom) -> atom to id } }
+
+    /**
+     * This program with the atoms and rules of [old] first, numbered as there, if [old] is a bottom of it, and
+     * neither has weak constraints; else `null`. It is a bottom if
+     *  - its atoms are here, and each is a fact in both programs or in neither;
+     *  - its rules are here, unchanged;
+     *  - no other rule here has one of its atoms in the head;
+     *  - this program is inconsistent if it is.
+     *
+     * Its atoms then split this program (Lifschitz and Turner, "Splitting a logic program", ICLP 1994): an
+     * answer set of this program, restricted to them, is one of [old]. So whatever follows from [old] holds
+     * here too, and its atoms have the same rules, and so the same supports and loops, in both programs.
+     */
+    fun continuing(old: GroundProgram): GroundProgram? {
+        if (weak.isNotEmpty() || old.weak.isNotEmpty() || old.inconsistent && !inconsistent) return null
+        var next = old.size
+        val newId = IntArray(size) { old.ids[atoms[it]] ?: next++ }
+        // Every atom of [old] is here iff the others are the rest.
+        if (next != size || atoms.indices.any { newId[it] < old.size && certain[it] != old.certain[newId[it]] }) return null
+        // Many additions leave the numbers of the old atoms and the order of the old rules as they were.
+        val same = atoms.indices.all { newId[it] == it }
+        var first = 0
+        if (same) while (first < minOf(rules.size, old.rules.size) && rules[first] == old.rules[first]) first++
+        val missing = HashSet(old.rules.subList(first, old.rules.size))
+        val added = ArrayList<GRule>()
+        for (r in rules.subList(first, rules.size)) {
+            val rule = if (same) r else r.renumbered(newId)
+            if (missing.remove(rule)) continue
+            if (rule.head.any { it < old.size }) return null
+            added += rule
+        }
+        if (missing.isNotEmpty()) return null
+        if (same && first == old.rules.size) return this
+        val from = IntArray(size).also { for (i in newId.indices) it[newId[i]] = i }
+        fun flags(of: BooleanArray) = BooleanArray(size) { of[from[it]] }
+        return GroundProgram(from.map { atoms[it] }, flags(certain), flags(shown), old.rules + added, weak, inconsistent)
+    }
+
+    /** This rule with [newId] of each atom; the grounder also gives each conjunction and head in the order of its atoms' ids. */
+    private fun GRule.renumbered(newId: IntArray): GRule {
+        fun ids(xs: List<Int>) = xs.map { newId[it] }.sorted()
+        val aggs = body.aggs.map { a ->
+            a.copy(aggregate = a.aggregate.copy(elements = a.aggregate.elements.map { GAggElement(it.tuple, ids(it.pos), ids(it.neg)) }))
+        }
+        return GRule(kind, ids(head), GBody(ids(body.pos), ids(body.neg), aggs))
+    }
+
     override fun toString(): String = buildString {
         fun body(b: GBody): String = buildList {
             b.pos.forEach { add(atoms[it].toString()) }

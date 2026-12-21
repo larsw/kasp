@@ -173,7 +173,7 @@ private fun words(body: GBody): Int {
  * and bound in an array, each match knows which arguments are bound (its index and key), and
  * terms are compiled to small objects over the array (see [Ev]).
  */
-internal class Grounder private constructor(
+internal class Grounder(
     private val raise: Raise<KaspError>,
     /** The grounder that this one works for on another thread, if any (see [Split]). */
     private val parent: Grounder?,
@@ -217,6 +217,11 @@ internal class Grounder private constructor(
      * grounded, since a rule may still define the atom (see [keepExternals]).
      */
     private val externals = ArrayList<ExternalInstance>()
+
+    /** The atoms that [keepExternals] made facts, for the last ground program. */
+    private val trueExternals = BitSet()
+
+    private val shows = ArrayList<ShowDirective>()
 
     /**
      * An instance of a choice rule whose body is an atom of its own in gringo's output: its ground [rule]
@@ -339,15 +344,23 @@ internal class Grounder private constructor(
     // Driver
     // ==========================================================================================
 
-    private fun run(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
+    /**
+     * Grounds [program] and [facts], in addition to what earlier calls grounded: what these define must be no
+     * predicate that the earlier ones mention (see [KeptGrounder]). After an exception, the grounder is unusable.
+     */
+    fun run(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
         if (parallelism.threads == 1) return groundAll(program, facts)
         return OrderedTasks(parallelism.threads, parallelism.stackSize).use { tasks ->
             this.tasks = tasks
-            groundAll(program, facts)
+            groundAll(program, facts).also { idle.clear() }
         }
     }
 
     private fun groundAll(program: CoreProgram, facts: Collection<Atom>): GroundProgram {
+        // Rules must not see the values of external atoms, which are given at the end. (The choice for a free
+        // one can stay: it says no more than that the atom may be true, as its declaration does.)
+        certain.andNot(trueExternals)
+        trueExternals.clear()
         for (f in facts) certain.set(addPossible(f))
 
         val statements = program.statements.filter { it !is ShowDirective }
@@ -374,7 +387,8 @@ internal class Grounder private constructor(
         }
         for (info in checking) instantiate(info, -1)
 
-        return finish(program.statements.filterIsInstance<ShowDirective>())
+        shows += program.statements.filterIsInstance<ShowDirective>()
+        return finish()
     }
 
     /**
@@ -478,7 +492,7 @@ internal class Grounder private constructor(
         val byStatement = IdentityHashMap<Statement, RuleInfo>()
         statements.zip(infos) { st, info -> byStatement[st] = info }
         for ([rule, constraint] in ownBodies) {
-            val info = byStatement.getValue(rule)
+            val info = byStatement[rule] ?: continue // grounded by an earlier [run]
             val own = OwnBody(constraint.map(byStatement::getValue))
             for (r in info.elements + info) r.ownBody = Some(own)
         }
@@ -2500,7 +2514,7 @@ internal class Grounder private constructor(
     // Finalisation
     // ==========================================================================================
 
-    private fun finish(shows: List<ShowDirective>): GroundProgram {
+    private fun finish(): GroundProgram {
         keepExternals()
         // Atoms that never became possible are false: drop them from negative literals and
         // compact the atom table to the possible atoms only.
@@ -2583,10 +2597,11 @@ internal class Grounder private constructor(
         for ((atom, instances) in selected) {
             if (instances.any { it.declaration.value == "release" }) continue
             when (instances.minBy { it.declaration.order }.declaration.value) {
-                "true" -> certain.set(atom)
+                "true" -> trueExternals.set(atom)
                 "free" -> groundRules += GRule(HeadKind.CHOICE, listOf(atom), GBody.EMPTY)
             }
         }
+        certain.or(trueExternals)
     }
 
     /** Whether a rule with the head atom [head] and this [body] is neither a tautology nor contradictory, nor has [head] in its negative body. */

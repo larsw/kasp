@@ -256,8 +256,10 @@ val coloring: Option<Set<Colored>> = kasp {
   call. `solve("a, not b")` gives the answer sets that contain `a` and not `b`, those of the program with
   `:- not a. :- b.` So an assumption does not derive `a`, and with weak constraints the optimum is the
   best answer set in which the assumptions hold.
-- **`add`** takes effect at once. An error is raised there and leaves the session as it was. Every
-  `add` grounds the whole program again, so put several additions in one `add { ... }`.
+- **`add`** takes effect at once. An error is raised there and leaves the session as it was. What defines
+  only new predicates (constraints, queries, further layers of rules) is ground alone; anything else, such
+  as a fact for a predicate that the rules use, grounds the whole program again. So put several additions
+  in one `add { ... }`.
 - **Nothing can be removed.** Make what must be switched on and off a choice, and assume it:
   `{ closed(R) } :- road(R).` with `solve("closed(e6), not closed(e18)")`.
 - **Inputs are a snapshot**, unlike those of a module: collections, tables and queries are read once,
@@ -268,6 +270,10 @@ val coloring: Option<Set<Colored>> = kasp {
 - **Ask for one answer set** where one will do. Once a call asks for a second one, as `toList()` and
   `single()` do by default, the next call starts a new solver, which loses most of the gain below. For a
   yes or no question, use `session.isSatisfiable("...")`.
+- **What the solver has learnt survives an `add`** if the old ground rules stay as they are and no new one
+  derives an atom that they mention. That holds for constraints, for rules with new predicates and usually
+  for the next time step of a planner; a new rule or fact for an atom the solver already has starts a new
+  solver. The answer sets are the same either way.
 - Answer sets of an earlier call stay valid after further calls and additions. A session and its
   answer sets are for one thread at a time; `SolveOptions(threads = N)` works as it does for a module.
 
@@ -276,8 +282,12 @@ What it gains depends on where the time goes. For 60 questions "is there an answ
 1,000 nodes, 73 ms instead of 1.0 s on a shift roster and 76 ms instead of 1.3 s on 20 queens; 45
 questions about Hamiltonian cycles on a 10 × 10 grid took 0.62 s instead of 0.75 s, since there nearly all
 of it is search. With weak constraints or several threads only the ground program is kept, and every call
-starts new solvers. [docs/multi-shot.md](docs/multi-shot.md) has the design, the measurements and what
-could follow (keeping the solver across an `add`).
+starts new solvers.
+
+A series of additions with a question after each gains less: 60 constraints added one by one to the roster
+took 0.14 s instead of 0.76 s, and to a 3-coloring of a random graph 0.26 s instead of 1.3 s; 60 new edges in
+such a graph 0.31 s instead of 0.52 s; planning step by step in the blocks world or towers of hanoi was 1.2 to
+2.7 times faster. [docs/multi-shot.md](docs/multi-shot.md) has the design and the measurements.
 
 ### Object mapping
 

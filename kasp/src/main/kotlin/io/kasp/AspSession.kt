@@ -7,7 +7,7 @@ import arrow.core.toOption
 import io.kasp.ground.CoreRewriter
 import io.kasp.ground.GroundParallelism
 import io.kasp.ground.GroundProgram
-import io.kasp.ground.Grounder.Companion.ground
+import io.kasp.ground.KeptGrounder
 import io.kasp.mapping.FactWriter
 import io.kasp.module.SchemaRewriter
 import io.kasp.solve.KeptProgram
@@ -44,12 +44,18 @@ import io.kasp.syntax.evaluate
  * weak constraints the solver keeps what it has learnt from call to call. The same calls in the same order
  * give the same results on one thread.
  *
+ * Both also survive many additions. An addition is ground alone if it defines only predicates that nothing
+ * in the session mentions yet, as constraints and rules for new predicates do. The solver goes on if the
+ * ground rules so far stay as they are and none is added for their atoms: also after a fact such as
+ * `time(7).` that gives the rules new instances for new atoms, but not after another rule or fact for an
+ * atom that the solver already has. Otherwise that part starts over, which changes the time only.
+ *
  * Only [add] changes the program, and nothing can be removed from it. What must be switched on and off is
  * a choice with an assumption: `{ closed(R) } :- road(R).` and `solve("closed(a), not closed(b)")`.
  *
  * The solver is kept only while a call asks for one answer set. Once a second one is asked for, as `toList()`
- * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver. For a yes or no
- * question, use [isSatisfiable].
+ * and `single()` do with [SolveOptions.models] 0, the next call starts a new solver, also after an
+ * addition. For a yes or no question, use [isSatisfiable].
  *
  * A session, together with the answer sets it returns, is for one thread at a time.
  */
@@ -57,7 +63,7 @@ public class AspSession private constructor(
     private var state: State,
     private val options: SolveOptions,
     private val tuning: SatTuning,
-    private val parallelism: GroundParallelism,
+    private val grounder: KeptGrounder,
 ) {
     /** The time spent on grounding that no [solve] has reported yet. */
     private var groundNanos = 0L
@@ -65,7 +71,10 @@ public class AspSession private constructor(
     /** Set while [extend] runs: an addition made by a source it reads would be overwritten. */
     private var extending = false
 
-    /** Everything the session was given, and its ground program. Never changed: [add] replaces it as a whole. */
+    /**
+     * Everything the session was given, and its ground program. Never changed, except that the solver engine
+     * moves on to the next [program]: [add] replaces it as a whole.
+     */
     private class State(
         val source: ParseUnit,
         /** The constants and schemas so far, without rules or data. */
@@ -75,10 +84,13 @@ public class AspSession private constructor(
         val program: KeptProgram,
         /** For assumptions, so that a call does not collect the schemas again. */
         val rewriter: () -> SchemaRewriter,
-    ) {
-        /** The id of each atom of the ground program. */
-        val ids: Map<Atom, Int> by lazy { program.gp.atoms.withIndex().associate { (id, atom) -> atom to id } }
-    }
+    )
+
+    /** Whether the next call on one thread goes on with what the solver has learnt; for tests. */
+    internal val hasEngine: Boolean get() = state.program.hasEngine
+
+    /** How many additions were grounded alone; for tests. */
+    internal val extensions: Int get() = grounder.extensions
 
     /** Adds rules, as [add] with a module increment does. */
     context(_: Raise<KaspError>)
@@ -166,9 +178,10 @@ public class AspSession private constructor(
         options.monitor?.attach(counters)
         counters.grounded(state.program.gp, groundNanos)
         groundNanos = 0
-        val assumed = atoms.mapNotNull { (atom, negated) -> state.ids[atom]?.let { if (negated) it * 2 + 1 else it * 2 } }
+        val ids = state.program.gp.ids
+        val assumed = atoms.mapNotNull { (atom, negated) -> ids[atom]?.let { if (negated) it * 2 + 1 else it * 2 } }
         // An atom that the ground program does not have is false in every answer set.
-        val models = if (atoms.any { !it.negated && it.atom !in state.ids }) {
+        val models = if (atoms.any { !it.negated && it.atom !in ids }) {
             ModelSequence.of(emptySequence())
         } else {
             state.program.answerSets(
@@ -216,9 +229,10 @@ public class AspSession private constructor(
         val writer = FactWriter(declarations.mapper, HashMap(state.objects.identity))
         val facts = state.facts + increment.readInputs(writer)
         val start = System.nanoTime()
-        val gp = ground(CoreRewriter.rewrite(program), facts, parallelism)
+        val gp = grounder.ground(CoreRewriter.rewrite(program), facts)
+        val grown = state.program.grownTo(gp)
         groundNanos += System.nanoTime() - start
-        state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), KeptProgram(gp, tuning), rewriter)
+        state = State(source, declarations, facts, ObjectContext(declarations.mapper, writer.identity), grown, rewriter)
     }
 
     private fun constantsWith(declarations: AspModule): Map<String, Term> = declarations.definedConstants + options.constants
@@ -242,7 +256,7 @@ public class AspSession private constructor(
                 // Replaced by `extend` below before any assumption can be read.
                 { SchemaRewriter(emptyMap(), emptyMap(), module.mapper) },
             )
-            return AspSession(nothing, options, tuning, parallelism).also { it.extend(module) }
+            return AspSession(nothing, options, tuning, KeptGrounder(parallelism)).also { it.extend(module) }
         }
     }
 }
