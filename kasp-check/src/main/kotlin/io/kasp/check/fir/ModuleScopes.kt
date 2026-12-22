@@ -21,6 +21,8 @@ import org.jetbrains.kotlin.fir.expressions.FirWhileLoop
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.types.ConstantValueKind
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirReturnExpression
@@ -99,7 +101,7 @@ internal class ModuleScopes(private val session: FirSession) {
                 val lambda = x as? FirAnonymousFunction ?: return null
                 var y = parents[lambda]
                 while (y != null && y !is FirFunctionCall) y = parents[y]
-                (y as? FirFunctionCall)?.takeIf { isAspModule(it) && lambdaOf(it) === lambda }
+                (y as? FirFunctionCall)?.takeIf { (isAspModule(it) || isIncrement(it)) && lambdaOf(it) === lambda }
             }
             is FirPropertyAccessExpression -> {
                 if (e.explicitReceiver != null) return null
@@ -122,9 +124,10 @@ internal class ModuleScopes(private val session: FirSession) {
         (parents[origin] as? FirProperty)?.takeIf { it.initializer === origin && it.isLocal && !it.isVar && it.delegate == null && parents[it] is FirBlock }
 
     private inner class Analyzer(private val origin: FirFunctionCall, private val parents: Map<FirElement, FirElement>) {
-        private val lambda: FirAnonymousFunction? = if (isAspModule(origin)) lambdaOf(origin) else null
-        private val holder: FirProperty? = holderOf(origin, parents)
-        private val mapperDefault = defaultMapper(origin)
+        private val increment = isIncrement(origin)
+        private val lambda: FirAnonymousFunction? = if (isAspModule(origin) || increment) lambdaOf(origin) else null
+        private val holder: FirProperty? = if (increment) null else holderOf(origin, parents)
+        private val mapperDefault = if (increment) sessionMapperDefault(origin, parents) else defaultMapper(origin)
         private val receivers: Set<FirBasedSymbol<*>> = listOfNotNull<FirBasedSymbol<*>>(lambda?.symbol, lambda?.receiverParameter?.symbol).toSet()
 
         private val declarations = ArrayList<ModuleScope.Declaration>()
@@ -140,8 +143,12 @@ internal class ModuleScopes(private val session: FirSession) {
         private fun next() = events++
 
         fun run(): Analysis? {
-            if (!isAspModule(origin) && holder == null) return null
+            if (increment && lambda == null) return null
+            if (!isAspModule(origin) && !increment && holder == null) return null
             if (lambda == null && blockArgument(origin) != null) escapes += next()
+            // An increment of a session adds to declarations the plug-in does not follow: those of the session's
+            // module and of earlier increments. Its scope is open from the start.
+            if (increment) escapes += next()
             inLambda = true
             lambda?.body?.statements?.let { block(it, topLevel = true, used = false) }
             inLambda = false
@@ -150,10 +157,10 @@ internal class ModuleScopes(private val session: FirSession) {
                 val block = parents[holder] as FirBlock
                 val after = block.statements.dropWhile { it !== holder }.drop(1)
                 block(after, topLevel = true, used = parents[block] !is FirFunction)
-            } else {
+            } else if (!increment) {
                 result()
             }
-            val scope = ModuleScope(declarations, escapes, solves, returns, if (lambda != null) 0 until lambdaEnd else null)
+            val scope = ModuleScope(declarations, escapes, solves, returns, if (lambda != null) 0 until lambdaEnd else null, model::mappingOf)
             return Analysis(scope, texts, calls)
         }
 
@@ -271,8 +278,10 @@ internal class ModuleScopes(private val session: FirSession) {
                 val at = next()
                 when (member(call)) {
                     "rules", "plusAssign", "unaryPlus" -> texts[call] = at
-                    "input" -> declare(call, at, topLevel, ModuleScope.Kind.INPUT, dumped(call, input(call)))
-                    "output" -> declare(call, at, topLevel, ModuleScope.Kind.OUTPUT, dumped(call, output(call)))
+                    "input" -> input(call).let { (mapped, predicate) ->
+                        declare(call, at, topLevel, ModuleScope.Kind.INPUT, dumped(call, mapped), roots = roots(call, predicate), failure = mapped)
+                    }
+                    "output" -> output(call).let { mapped -> declare(call, at, topLevel, ModuleScope.Kind.OUTPUT, dumped(call, mapped), failure = mapped) }
                     "schema" -> declare(call, at, topLevel, ModuleScope.Kind.SCHEMA, schema(call))
                     "source", "selectiveSource", "joiningSource", "lazySource" ->
                         declare(call, at, topLevel, ModuleScope.Kind.SOURCE, null, argument(call, "predicate")?.let { constantString(it, session) })
@@ -301,8 +310,17 @@ internal class ModuleScopes(private val session: FirSession) {
             return (mapped as? Mapped.Known)?.value
         }
 
-        private fun declare(call: FirFunctionCall, at: Int, topLevel: Boolean, kind: ModuleScope.Kind, registrations: List<Registration>?, predicate: String? = null) {
-            val d = ModuleScope.Declaration(kind, at, at, topLevel, inLambda, registrations, predicate)
+        private fun declare(
+            call: FirFunctionCall,
+            at: Int,
+            topLevel: Boolean,
+            kind: ModuleScope.Kind,
+            registrations: List<Registration>?,
+            predicate: String? = null,
+            roots: List<Pair<String, String>>? = emptyList(),
+            failure: Mapped<List<Registration>>? = null,
+        ) {
+            val d = ModuleScope.Declaration(kind, at, at, topLevel, inLambda, registrations, predicate, roots, (failure as? Mapped.Fails)?.message)
             declarations += d
             calls[call] = d
         }
@@ -311,33 +329,49 @@ internal class ModuleScopes(private val session: FirSession) {
         private inline fun mapped(block: () -> Mapped<List<Registration>>): Mapped<List<Registration>> =
             if (!mapperDefault) Mapped.Unknown("the module has another Mapper") else block()
 
-        /** The schemas an `input` registers, by its overload: `Iterable<T>`, `Map<K, V>`, `T` or `input(values)`. */
-        private fun input(call: FirFunctionCall): Mapped<List<Registration>> {
+        /**
+         * The schemas an `input` registers, by its overload: `Iterable<T>`, `Map<K, V>`, `T` or `input(values)`; and
+         * its predicate, if known.
+         */
+        private fun input(call: FirFunctionCall): Pair<Mapped<List<Registration>>, String?> {
             val unknown = Mapped.Unknown("the input is not known")
-            val function = call.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*> ?: return unknown
+            val function = call.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*> ?: return unknown to null
             val parameters = function.valueParameterSymbols.map { it.name.asString() }
-            val types = call.typeArguments.map { (it as? FirTypeProjectionWithVariance)?.typeRef?.coneType ?: return unknown }
+            val types = call.typeArguments.map { (it as? FirTypeProjectionWithVariance)?.typeRef?.coneType ?: return unknown to null }
             fun model(i: Int): TypeModel = classes.type(types.getOrNull(i) ?: return TypeModel.Unknown("no type argument"), inClass = false)
             val values = function.valueParameterSymbols.getOrNull(1)?.resolvedReturnType as? ConeClassLikeType
-            return mapped {
-                when {
-                    parameters == listOf("values", "alias") -> when (val p = model.predicateOf(model(0))) {
-                        is Mapped.Known -> model.registrations(p.value, model(0))
-                        is Mapped.Fails -> p
-                        is Mapped.Unknown -> p
-                    }
-                    else -> {
-                        val predicate = argument(call, "predicate")?.let { constantString(it, session) }
-                            ?: return Mapped.Unknown("the predicate is not a constant")
-                        when {
-                            parameters.getOrNull(1) == "value" -> model.registrations(predicate, model(0))
-                            values?.lookupTag?.classId?.asString() == MappingModel.MAP -> model.mapRegistrations(predicate, model(0), model(1))
-                            values?.lookupTag?.classId?.asString() == MappingModel.ITERABLE -> model.registrations(predicate, model(0))
-                            else -> unknown
-                        }
-                    }
+            if (!mapperDefault) return Mapped.Unknown("the module has another Mapper") to null
+            if (parameters == listOf("values", "alias")) {
+                return when (val p = model.predicateOf(model(0))) {
+                    is Mapped.Known -> model.registrations(p.value, model(0)) to p.value
+                    is Mapped.Fails -> p to null
+                    is Mapped.Unknown -> p to null
                 }
             }
+            val predicate = argument(call, "predicate")?.let { constantString(it, session) }
+                ?: return Mapped.Unknown("the predicate is not a constant") to null
+            val mapped = when {
+                parameters.getOrNull(1) == "value" -> model.registrations(predicate, model(0))
+                values?.lookupTag?.classId?.asString() == MappingModel.MAP -> model.mapRegistrations(predicate, model(0), model(1))
+                values?.lookupTag?.classId?.asString() == MappingModel.ITERABLE -> model.registrations(predicate, model(0))
+                else -> unknown
+            }
+            return mapped to predicate
+        }
+
+        /**
+         * The names an `input` of [predicate] makes navigation roots of, with the predicate each stands for: the
+         * predicate, and the alias if one is given (`AspModule.collectSchemas`). Null if the predicate or the alias
+         * is not known.
+         */
+        private fun roots(call: FirFunctionCall, predicate: String?): List<Pair<String, String>>? {
+            predicate ?: return null
+            val alias = when (val a = argument(call, "alias")) {
+                null -> null
+                is FirLiteralExpression if a.kind == ConstantValueKind.Null -> null
+                else -> constantString(a, session) ?: return null
+            }
+            return listOfNotNull(predicate to predicate, alias?.let { it to predicate })
         }
 
         /** The schemas an `output` registers: `output<T>(predicate)` or `output(relation<T>(predicate))`. */
@@ -385,7 +419,43 @@ internal class ModuleScopes(private val session: FirSession) {
 
     private fun blockArgument(call: FirFunctionCall): FirExpression? = argument(call, "block")
 
-    private fun lambdaOf(call: FirFunctionCall): FirAnonymousFunction? = (blockArgument(call) as? FirAnonymousFunctionExpression)?.anonymousFunction
+    private fun lambdaOf(call: FirFunctionCall): FirAnonymousFunction? =
+        ((if (isIncrement(call)) argument(call, "increment") else blockArgument(call)) as? FirAnonymousFunctionExpression)?.anonymousFunction
+
+    /** Whether [call] is `AspSession.add { }`, with a module increment. */
+    private fun isIncrement(call: FirFunctionCall): Boolean {
+        if (call.calleeReference is FirResolvedErrorReference) return false
+        val function = call.calleeReference.toResolvedCallableSymbol() as? FirFunctionSymbol<*> ?: return false
+        val id = function.callableId
+        return id.classId?.asString() == "io/kasp/AspSession" && id.callableName.asString() == "add" &&
+            function.valueParameterSymbols.map { it.name.asString() } == listOf("increment")
+    }
+
+    /**
+     * Whether the session that `add` is called on ([add]) has the default `Mapper`, which its increments get: the
+     * session is a local `val` initialised by, or is itself, `Kasp.session(...)` or `m.session(...)` on a module `m`
+     * made by `aspModule(...)` or `AspModule(...)` with the default `Mapper` (a module's `Mapper` never changes).
+     */
+    private fun sessionMapperDefault(add: FirFunctionCall, parents: Map<FirElement, FirElement>): Boolean {
+        val made = when (val receiver = add.dispatchReceiver) {
+            is FirFunctionCall -> receiver
+            is FirPropertyAccessExpression -> {
+                if (receiver.explicitReceiver != null) return false
+                val property = (receiver.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol)?.fir ?: return false
+                if (!property.isLocal || property.isVar || property.delegate != null) return false
+                property.initializer as? FirFunctionCall ?: return false
+            }
+            else -> return false
+        }
+        if (made.calleeReference is FirResolvedErrorReference) return false
+        val id = made.calleeReference.toResolvedCallableSymbol()?.callableId ?: return false
+        if (id.callableName.asString() != "session") return false
+        return when (id.classId?.asString()) {
+            "io/kasp/Kasp" -> true
+            "io/kasp/AspModule" -> originOf(made.dispatchReceiver ?: return false, made, parents, 0)?.let { defaultMapper(it) } ?: false
+            else -> false
+        }
+    }
 
     /** Whether the module made by [call] has the default `Mapper`: none is given, or `Mapper.Default`. */
     private fun defaultMapper(call: FirFunctionCall): Boolean {

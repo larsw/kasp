@@ -36,6 +36,7 @@ class SchemaDifferentialSpec : FunSpec({
         try {
             val out = File(dir, "classes")
             val sources = mapOf("Classes.kt" to classes.source()) + modules.associate { "Case${it.index}.kt" to it.kotlin }
+            System.getProperty("kasp.fuzz.dumpDir")?.let { d -> sources.forEach { (name, text) -> File(d, name).writeText(text) } }
             // As warnings, so that the classes are written; the errors are the findings other than these two.
             val diagnostics = Compiler.compile(sources, listOf("-Xreport-all-warnings", "-P", "plugin:io.kasp.check:severity=warning"), output = out)
             fun case(d: Diagnostic) = File(d.file).name.removePrefix("Case").removeSuffix(".kt").toIntOrNull()
@@ -47,6 +48,7 @@ class SchemaDifferentialSpec : FunSpec({
             val trace = loader.loadClass("schemas.Trace")
             @Suppress("UNCHECKED_CAST")
             val hits = trace.getMethod("getHits").invoke(trace.getField("INSTANCE").get(null)) as MutableSet<Int>
+            val error = trace.getDeclaredField("error").also { it.isAccessible = true }
             val wrong = ArrayList<String>()
             var failing = 0
             var reported = 0
@@ -54,17 +56,21 @@ class SchemaDifferentialSpec : FunSpec({
             val missed = HashMap<String, Int>()
             val kinds = HashMap<String, Int>()
             val byForm = HashMap<Holder, Int>()
+            val navigations = HashMap<String, Int>()
+            val navigationForms = HashMap<Holder, Int>()
             for (module in modules) {
                 val run = loader.loadClass("schemas.Case${module.index}Kt").getMethod("run${module.index}", Boolean::class.java, Boolean::class.java)
                 // The outcome of each value of the flags, with the statements that ran (each has its Trace.hit).
                 val runs = listOf(false to false, false to true, true to false, true to true).map { (a, b) ->
                     hits.clear()
+                    error.set(null, null)
                     val built = try {
                         run.invoke(null, a, b) as AspModule
                     } catch (e: InvocationTargetException) {
                         throw AssertionError("Case${module.index} throws when built\n${module.kotlin}", e.targetException)
                     }
-                    solve(built) to hits.toSet()
+                    // A session case records the error of its session (opening it or an add) and returns an empty module.
+                    ((error.get(null) as KaspError?) ?: solve(built)) to hits.toSet()
                 }
                 if (runs.all { it.first != null }) failing++
                 val found = errors[module.index].orEmpty()
@@ -74,6 +80,8 @@ class SchemaDifferentialSpec : FunSpec({
                 }
                 reported++
                 if (!module.heldChain && found.any { it.name in STAGE_2 }) byForm.merge(module.holder, 1, Int::plus)
+                found.filter { it.name == "KASP_NAVIGATION" }.forEach { navigations.merge(navigationOutcome(it.message), 1, Int::plus) }
+                if (module.closed && !module.heldChain && found.any { it.name == "KASP_NAVIGATION" }) navigationForms.merge(module.holder, 1, Int::plus)
                 val lines = module.kotlin.lines()
                 for (d in found) {
                     kinds.merge(d.name!!, 1, Int::plus)
@@ -87,22 +95,44 @@ class SchemaDifferentialSpec : FunSpec({
                     }
                 }
             }
-            println("schema differential: $cases modules, $failing always fail when solved, $reported with errors at compile time ($kinds), $dead in code that never runs; modules with stage-2 findings by form: $byForm")
+            println("schema differential: $cases modules, $failing always fail when solved, $reported with errors at compile time ($kinds), $dead in code that never runs; modules with stage-2 and 3 findings by form: $byForm; navigation findings: $navigations, closed modules with them by form: $navigationForms")
             println("not reported: ${missed.entries.sortedByDescending { it.value }.joinToString("\n")}")
             wrong.forEach { println("WRONG $it\n") }
             wrong.shouldBeEmpty()
             reported shouldBeGreaterThan cases / 8
             (kinds["KASP_ARITY"] ?: 0) shouldBeGreaterThan cases / 20
             (kinds["KASP_COLUMN"] ?: 0) shouldBeGreaterThan cases / 40
+            (kinds["KASP_MAPPING"] ?: 0) shouldBeGreaterThan cases / 40
+            (kinds["KASP_NAVIGATION"] ?: 0) shouldBeGreaterThan cases / 20
             // Every form the plug-in claims to follow gives findings: a form it never analyses fails here.
             for (form in Holder.entries) withClue(form) { (byForm[form] ?: 0) shouldBeGreaterThan cases / 60 }
+            // And every kind of navigation error comes up.
+            for (outcome in NAVIGATION_ERRORS) withClue(outcome) { (navigations[outcome] ?: 0) shouldBeGreaterThan 0 }
+            // Navigation is checked in closed scopes of each form that makes a module (sessions are open).
+            for (form in listOf(Holder.LAMBDA, Holder.CHAIN, Holder.VAL, Holder.LAMBDA_IN_VAL)) withClue("navigation in $form") {
+                (navigationForms[form] ?: 0) shouldBeGreaterThan 0
+            }
         } finally {
             dir.deleteRecursively()
         }
     }
 })
 
-private val STAGE_2 = setOf("KASP_ARITY", "KASP_COLUMN", "KASP_SCHEMA")
+private val STAGE_2 = setOf("KASP_ARITY", "KASP_COLUMN", "KASP_SCHEMA", "KASP_NAVIGATION", "KASP_MAPPING")
+
+/** The kinds of navigation errors, by kasp's message. */
+private val NAVIGATION_ERRORS = listOf("unknown root", "not mapped", "not an entity", "unknown step", "past a basic value", "transient", "arity")
+
+private fun navigationOutcome(message: String): String = when {
+    message.contains("no schema is known") -> "unknown root"
+    message.contains("is not mapped to a class") -> "not mapped"
+    message.contains("navigation must start from an entity") -> "not an entity"
+    message.contains("has no column") -> "unknown step"
+    message.contains("cannot navigate past a basic value") -> "past a basic value"
+    message.contains("is transient") -> "transient"
+    message.contains("is mapped with arity") -> "arity"
+    else -> "other"
+}
 
 private val HIT = Regex("""Trace\.hit\((\d+)\)""")
 
@@ -114,6 +144,9 @@ private fun solve(module: AspModule): KaspError? = try {
 
 /** What the generator believes a class registers: the generator's guess guides the texts; kasp decides. */
 private class ClassInfo(val name: String, val predicate: String, val columns: List<String>, val generated: Set<Int>, val key: List<String>?) {
+    /** The names of the constructor parameters and of the association predicates: the steps of navigation paths. */
+    val steps = ArrayList<String>()
+
     /** The other schemas registering this class registers: referenced entities, associations. */
     val extra = ArrayList<Pair<String, List<String>>>()
 }
@@ -140,10 +173,12 @@ private class Classes(private val random: Random) {
         val generated = HashSet<Int>()
         val extra = ArrayList<Pair<String, List<String>>>()
         val associations = ArrayList<String>()
+        val steps = ArrayList<String>()
         if (entity) {
             parameters += "@AspId val id: ${pick(listOf("Int", "String", "Long"))}"
             generated += 0
             columns += "id"
+            steps += "id"
         }
         repeat(random.nextInt(if (entity) 0 else 1, 4)) { j ->
             when (random.nextInt(10)) {
@@ -152,11 +187,13 @@ private class Classes(private val random: Random) {
                     val column = if (rename) "n${i}x$j" else "c$j"
                     parameters += (if (rename) "@AspColumn(\"$column\") " else "") + "val c$j: ${pick(listOf("Int", "String", "Long", "Color", "Int?"))}"
                     columns += column
+                    steps += "c$j"
                 }
-                4 -> parameters += "@AspTransient val x$j: Int = 0"
+                4 -> { parameters += "@AspTransient val x$j: Int = 0"; steps += "x$j" }
                 in 5..7 -> if (i + 1 < count) {
                     val target = infos[random.nextInt(i + 1, count)]!!
-                    parameters += "val r$j: ${target.name}"
+                    parameters += "val r$j: ${target.name}${if (chance(0.2)) "?" else ""}"
+                    steps += "r$j"
                     if (target.key != null) {
                         columns += if (target.key.size == 1) listOf("r$j") else target.key.map { "r$j.$it" }
                         extra += target.predicate to target.columns
@@ -168,22 +205,37 @@ private class Classes(private val random: Random) {
                 } else {
                     parameters += "val c$j: Int"
                     columns += "c$j"
+                    steps += "c$j"
                 }
                 else -> if (entity) {
-                    val element = if (chance(0.7) || i + 1 >= count) "String" else infos[random.nextInt(i + 1, count)]!!.name
-                    parameters += "@AspAssociation val t$j: ${pick(listOf("Set", "List"))}<$element>"
-                    associations += "t$j"
+                    val element = if (chance(0.6) || i + 1 >= count) "String" else infos[random.nextInt(i + 1, count)]!!.name
+                    val renamed = chance(0.3)
+                    val map = chance(0.15)
+                    val type = if (map) "Map<String, $element>" else "${pick(listOf("Set", "List"))}<$element>"
+                    parameters += "@AspAssociation${if (renamed) "(\"as$i$j\")" else ""} val t$j: $type"
+                    associations += if (renamed) "as$i$j" else "t$j"
+                    steps += "t$j"
+                    if (renamed) steps += "as$i$j"
                 } else {
                     parameters += "val c$j: Boolean"
                     columns += "c$j"
+                    steps += "c$j"
                 }
             }
+        }
+        // A transient property of an entity: a navigation step kasp rejects.
+        if (entity && chance(0.5)) {
+            parameters += "@AspTransient val x9: Int = 0"
+            steps += "x9"
         }
         for (a in associations) extra += a to listOf(predicate, a)
         val name = "K$i"
         val annotation = if (predicate == "kp$i") "@AspPredicate(\"kp$i\") " else ""
         declarations[i] = "${annotation}data class $name(${parameters.joinToString(", ")})"
-        infos[i] = ClassInfo(name, predicate, columns, if (entity) generated else emptySet(), if (entity) listOf("id") else null).also { it.extra += extra }
+        infos[i] = ClassInfo(name, predicate, columns, if (entity) generated else emptySet(), if (entity) listOf("id") else null).also {
+            it.extra += extra
+            it.steps += steps
+        }
     }
 
     fun source(): String = buildString {
@@ -196,16 +248,20 @@ private class Classes(private val random: Random) {
         appendLine("enum class Color { RED, GREEN }")
         appendLine("class Box<T>(val value: T)")
         appendLine("fun io.kasp.AspModule.addSource(p: String) = source(p, listOf(\"x\")) { emptyList() }")
-        appendLine("object Trace { val hits = HashSet<Int>(); fun hit(i: Int) { hits += i } }")
+        appendLine("object Trace { val hits = HashSet<Int>(); @JvmStatic var error: io.kasp.KaspError? = null; fun hit(i: Int) { hits += i } }")
+        // Classes that kasp cannot map: a constructor parameter that is no property, a collection without association.
+        appendLine("class F0(val a: Int, b: Int)")
+        appendLine("data class F1(val tags: List<String>)")
         declarations.forEach { appendLine(it) }
     }
 }
 
 /**
  * The forms of module the plug-in follows: the receiver of `aspModule { }`, the same with calls chained on its result,
- * a `val` holding `AspModule()`, and a `val` holding `aspModule { }`.
+ * a `val` holding `AspModule()`, a `val` holding `aspModule { }`, and the increments of a session (`add { }`) made by
+ * `m.session()` on such a `val` or by `Kasp.session(text)`.
  */
-private enum class Holder { LAMBDA, CHAIN, VAL, LAMBDA_IN_VAL }
+private enum class Holder { LAMBDA, CHAIN, VAL, LAMBDA_IN_VAL, SESSION, KASP_SESSION }
 
 private class Case(private val random: Random, private val classes: Classes, val index: Int) {
     private fun chance(p: Double) = random.nextDouble() < p
@@ -213,11 +269,20 @@ private class Case(private val random: Random, private val classes: Classes, val
 
     val holder = pick(Holder.entries)
 
+    private val session = holder == Holder.SESSION || holder == Holder.KASP_SESSION
+
+    /**
+     * Whether the module is solved where it is made and not returned: a closed scope, unless something in it escapes,
+     * which [noEscapes] mostly avoids. Navigation and a missing schema are checked only in closed scopes.
+     */
+    val closed = !session && chance(0.5)
+    private val noEscapes = closed && chance(0.75)
+
     /**
      * A `val` that holds the result of calls chained on the new module (`val mod = AspModule().input(...)`): not a form
      * the plug-in follows, so the uses of the `val` are not read; such modules do not count for the form's floor.
      */
-    val heldChain = holder in listOf(Holder.VAL, Holder.LAMBDA_IN_VAL) && chance(0.3)
+    val heldChain = holder in listOf(Holder.VAL, Holder.LAMBDA_IN_VAL) && chance(if (closed) 0.1 else 0.3)
 
     /** A third of the modules are plain: declarations and texts only, in a closed scope. */
     private val plain = chance(0.35)
@@ -228,6 +293,10 @@ private class Case(private val random: Random, private val classes: Classes, val
     private val generatedOf = HashMap<String, Set<Int>>()
     private val helpers = ArrayList<String>()
     private var hits = 0
+
+    /** The names the generator believes are navigation roots (predicates of classes, aliases), with a class each. */
+    private val roots = LinkedHashMap<String, ClassInfo?>()
+    private var aliases = 0
 
     /** A call that records that the statement after it (on the same line) ran. */
     private fun hit() = "Trace.hit(${hits++}); "
@@ -244,6 +313,8 @@ private class Case(private val random: Random, private val classes: Classes, val
     private fun believeClass(p: String, c: ClassInfo) {
         believe(p, c.columns, c.generated)
         c.extra.forEach { (q, cols) -> believe(q, cols) }
+        roots.putIfAbsent(p, c)
+        c.extra.forEach { roots.putIfAbsent(it.first, classes.infos.firstOrNull { k -> k!!.predicate == it.first }) }
     }
 
     /** A declaration, as a call on [receiver] ("" for the implicit receiver). */
@@ -265,7 +336,20 @@ private class Case(private val random: Random, private val classes: Classes, val
                 1 -> { believe(p, listOf("a", "b")); "${r}source(\"$p\", listOf(\"a\", \"b\")) { emptyList() }" }
                 else -> { believe(p, listOf("x")); "${r}addSource(\"$p\")" }
             }
-            6 -> if (chance(0.3)) "${r}input(\"$p\", emptyList<Box<Int>>())" else cls().let { c -> believeClass(p, c); "${r}input(\"$p\", listOf<${c.name}>())" }
+            6 -> when {
+                // A type the plug-in does not know, or a class kasp cannot map: rarer in closed modules, where either
+                // leaves every navigation root unknown.
+                chance(if (closed) 0.05 else 0.25) -> "${r}input(\"$p\", emptyList<Box<Int>>())"
+                chance(if (closed) 0.1 else 0.35) -> pick(listOf("${r}input(\"$p\", emptyList<F0>())", "${r}output<F1>(\"$p\")", "${r}input(\"$p\", emptyMap<String, F1>())"))
+                else -> cls().let { c -> believeClass(p, c); "${r}input(\"$p\", listOf<${c.name}>())" }
+            }
+            // An input with an alias, a navigation root.
+            9 if chance(0.5) -> cls().let { c ->
+                believeClass(p, c)
+                val alias = "al${aliases++}"
+                roots[alias] = c
+                "${r}input(\"$p\", emptyList<${c.name}>(), alias = \"$alias\")"
+            }
             else -> {
                 val columns = (believed[p] ?: listOf("a", "b", "c").take(random.nextInt(1, 4))).let { if (chance(0.3)) it.dropLast(1) + "zz" else it }
                 believe(p, columns)
@@ -282,7 +366,7 @@ private class Case(private val random: Random, private val classes: Classes, val
         val columns = believed[p]
         val named = columns != null && chance(0.45) || chance(0.05)
         if (named) {
-            val all = columns ?: listOf("a", "b")
+            val all = columns?.takeIf { it.isNotEmpty() } ?: listOf("a", "b")
             val generated = generatedOf[p].orEmpty()
             var names = when {
                 head && chance(0.6) -> all.filterIndexed { k, _ -> k !in generated }
@@ -303,7 +387,40 @@ private class Case(private val random: Random, private val classes: Classes, val
         return "$minus$p(${(0 until arity).joinToString(", ") { term(head, it) }})"
     }
 
-    private fun statement(): String = when (random.nextInt(8)) {
+    /** A navigation atom in a body: from a believed root or another name, through steps of the classes, mostly two arguments. */
+    private fun navigation(): String {
+        // A class's predicate mostly; else a predicate with a schema that is not a class's (a basic value, a map, a
+        // source), one that may have no schema, or one that has none.
+        val plain = believed.keys.filter { it !in roots }
+        val root = when (random.nextInt(10)) {
+            in 0..6 -> if (roots.isNotEmpty()) pick(roots.keys.toList()) else pick(predicates)
+            7 -> if (plain.isNotEmpty()) pick(plain) else "zz"
+            8 -> "zz"
+            else -> pick(predicates)
+        }
+        val steps = classes.infos.flatMap { it!!.steps }.distinct() + "zz"
+        val info = roots[root]
+        val own = info?.steps.orEmpty()
+        // Some paths from an entity root aim at an outcome that random paths reach rarely: a basic property with
+        // another arity than the key and the value, a step past it, a transient property, a step the class does not
+        // have. kasp decides what they are.
+        val basic = own.filter { info != null && it in info.columns }
+        val key = info?.key?.size
+        val aim = if (key != null) random.nextInt(8) else 7
+        val (path, arity) = when {
+            aim == 0 && basic.isNotEmpty() -> listOf(root, pick(basic)) to key!! + pick(listOf(0, 2))
+            aim == 1 && basic.isNotEmpty() -> listOf(root, pick(basic), pick(own + "zz")) to key!! + 1
+            aim == 2 && "x9" in own -> listOf(root, "x9") to key!! + 1
+            aim == 3 -> listOf(root, "zz") to key!! + 1
+            else -> listOf(root) + (0 until if (chance(0.7)) 1 else 2).map { k -> if (k == 0 && own.isNotEmpty() && chance(0.7)) pick(own) else pick(steps) } to
+                if (chance(0.6)) 2 else random.nextInt(1, 4)
+        }
+        return "[${path.joinToString(".")}](${(0 until arity).joinToString(", ") { "N$it" }})"
+    }
+
+    private fun statement(): String = when (random.nextInt(if (roots.isEmpty()) 8 else if (closed) 14 else 11)) {
+        8, 10, 11, 12, 13 -> "h :- ${navigation()}."
+        9 -> ":- ${navigation()}, ${atom(false)}."
         0, 1 -> "${atom(true)}."
         2, 3 -> ":- ${atom(false)}."
         4 -> "{ ${atom(true)} }."
@@ -314,7 +431,7 @@ private class Case(private val random: Random, private val classes: Classes, val
 
     /** A text, added through [receiver] ("" for the lambda's own `+`). */
     private fun text(receiver: String): String {
-        val body = (0 until random.nextInt(1, 3)).joinToString(" ") { statement() }
+        val body = (0 until random.nextInt(1, 4)).joinToString(" ") { statement() } + if (closed && chance(0.5)) " h :- ${navigation()}." else ""
         return when {
             receiver.isEmpty() -> pick(listOf("+\"$body\"", "rules(\"$body\")"))
             receiver == "this" -> pick(listOf("+\"$body\"", "this.rules(\"$body\")"))
@@ -333,7 +450,8 @@ private class Case(private val random: Random, private val classes: Classes, val
     private fun line(self: String, implicit: Boolean, leave: String, depth: Int = 0): String {
         val receiver = if (implicit && chance(0.75)) "" else self
         val alias = if (implicit) "this" else self
-        return when (random.nextInt(if (depth > 0 || plain) 4 else 14)) {
+        val choice = random.nextInt(if (depth > 0 || plain) 4 else 14).let { if (noEscapes && it in 8..11) 0 else it }
+        return when (choice) {
             0, 1 -> hit() + declaration(receiver)
             2, 3 -> hit() + text(if (implicit && receiver.isEmpty()) "" else alias)
             4, 5 -> hit() + declaration(receiver)
@@ -353,7 +471,7 @@ private class Case(private val random: Random, private val classes: Classes, val
         (0 until random.nextInt(1, 7)).joinToString("\n") { "$indent${line(self, implicit, leave)}" }
 
     /** What the function returning the module does with it: nothing, or more declarations and text. */
-    private fun caller(): String = when (if (plain) 4 else random.nextInt(5)) {
+    private fun caller(): String = when (if (plain || session || closed) 4 else random.nextInt(5)) {
         0 -> ".also { ${hit()}${declaration("it")} }"
         1 -> ".also { ${hit()}${text("it")} }"
         else -> ""
@@ -372,15 +490,40 @@ private class Case(private val random: Random, private val classes: Classes, val
     private fun held(): String = if (heldChain) (0 until random.nextInt(1, 3)).joinToString("") { chained() } else ""
 
     val kotlin: String = run {
-        val function = when (holder) {
+        // A closed case solves its module in place, records the error, if any, and returns an empty module.
+        fun solved(body: String) = "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    Trace.error = either {\n$body\n    }.leftOrNull()\n    return AspModule()\n}"
+        val function = if (closed) when (holder) {
+            Holder.LAMBDA -> solved("        aspModule {\n${block("this", true, "return@aspModule", "            ")}\n        }.solve().firstOrNull()")
+            Holder.CHAIN -> solved(
+                "        aspModule {\n${block("this", true, "return@aspModule", "            ")}\n        }" +
+                    (0 until random.nextInt(1, 3)).joinToString("") { chained() } + ".solve().firstOrNull()",
+            )
+            Holder.VAL -> solved("        val mod = AspModule()${held()}\n${block("mod", false, "Unit", "        ")}\n        val answers = mod.solve()\n        answers.firstOrNull()")
+            else -> solved(
+                "        val mod = aspModule {\n${block("this", true, "return@aspModule", "            ")}\n        }${held()}\n" +
+                    "${block("mod", false, "Unit", "        ")}\n        val answers = mod.solve()\n        answers.firstOrNull()",
+            )
+        } else when (holder) {
             Holder.LAMBDA -> "fun case$index(f0: Boolean, f1: Boolean): AspModule = aspModule {\n${block("this", true, "return@aspModule", "    ")}\n}"
             Holder.CHAIN -> "fun case$index(f0: Boolean, f1: Boolean): AspModule = aspModule {\n${block("this", true, "return@aspModule", "    ")}\n}" +
                 (0 until random.nextInt(1, 3)).joinToString("") { chained() }
             Holder.VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = AspModule()${held()}\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
             Holder.LAMBDA_IN_VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = aspModule {\n" +
                 "${block("this", true, "return@aspModule", "        ")}\n    }${held()}\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
+            // The increments run in the session; the error of the session, if any, is recorded, and an empty module returned.
+            Holder.SESSION, Holder.KASP_SESSION -> {
+                val base = if (holder == Holder.SESSION) "    val base = aspModule {\n${block("this", true, "return@aspModule", "        ")}\n    }\n" else ""
+                val opened = if (holder == Holder.SESSION) "base.session()" else "Kasp.session(\"${statement()}\")"
+                val adds = (0 until random.nextInt(1, 3)).joinToString("\n") { k ->
+                    val add = "s.add {\n${block("this", true, "return@add", "            ")}\n        }"
+                    "        " + if (k > 0 && chance(0.5)) "if (f1) $add" else add
+                }
+                "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n$base    Trace.error = either {\n        val s = $opened\n$adds\n    }.leftOrNull()\n    return AspModule()\n}"
+            }
         }
         val run = "fun run$index(f0: Boolean, f1: Boolean): AspModule = case$index(f0, f1)${caller()}"
-        listOf("package schemas", "import io.kasp.AspModule", "import io.kasp.aspModule", function, run, *helpers.toTypedArray()).joinToString("\n\n")
+        listOf(
+            "package schemas", "import arrow.core.raise.either\nimport io.kasp.AspModule\nimport io.kasp.Kasp\nimport io.kasp.aspModule", function, run, *helpers.toTypedArray(),
+        ).joinToString("\n\n")
     }
 }

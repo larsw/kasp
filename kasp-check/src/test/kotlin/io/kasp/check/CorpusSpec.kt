@@ -99,6 +99,17 @@ class CorpusSpec : FunSpec({
                 to "ArityMismatch, context conflicting mappings",
             "ModuleSpec.kt KASP_COLUMN: either { aspModule { input(\"person\", listOf(Human(\"ann\", Gender.F))); +\"person(name: bob).\" }.solve() }"
                 to "MappingError: column 'gender' must be given in the head atom",
+            // Stage 3: navigation and mappings
+            "MappingSpec.kt KASP_MAPPING: either { aspModule { input(\"tree\", listOf(Tree(\"a\", null))) }.solve() }.shouldBeLeft()"
+                to "MappingError: recursive type definitions",
+            "MappingSpec.kt KASP_MAPPING: either { aspModule { input(\"bag\", listOf(Bag(listOf(\"x\")))) }.solve() }.shouldBeLeft()"
+                to "MappingError: collection-valued property needs @AspAssociation",
+            "ModuleSpec.kt KASP_NAVIGATION: either { aspModule { input(\"company\", b, alias = \"b\"); +\"p(N) :- [b.planes](_, N).\" }.solve() }"
+                to "UnknownColumn planes",
+            "ModuleSpec.kt KASP_NAVIGATION: either { aspModule { input(\"company\", b, alias = \"b\"); +\"p(N) :- [b.flights](N).\" }.solve() }"
+                to "ArityMismatch",
+            "ModuleSpec.kt KASP_NAVIGATION: either { aspModule { input(\"emp\", listOf(Emp(1, \"Ann\")), alias = \"e\"); +\"c(E, C) :- [e.cache](E, C).\" }.solve() }"
+                to "MappingError: 'cache' is transient",
         )
 
         /** What the README's Kotlin blocks use without declaring it. */

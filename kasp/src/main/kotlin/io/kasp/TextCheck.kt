@@ -182,6 +182,18 @@ public object TextCheck {
     }
 
     /**
+     * The error that rewriting [text] raises in a module with these inputs (a predicate, the type that `input` passes
+     * on and an alias) and outputs (named notation, navigation and arities against the schemas the module collects),
+     * or null if there is none. For the test that compares kasp-check's navigation with kasp's.
+     */
+    public fun rewriteError(inputs: List<Triple<String, KType, String?>>, outputs: List<Pair<String, KType>>, text: String): KaspError? {
+        val module = AspModule().rules(text)
+        inputs.forEach { (predicate, type, alias) -> module.addInput(predicate, null, type, alias) }
+        outputs.forEach { (predicate, type) -> module.output(Relation<Any>(predicate, type)) }
+        return either { module.program() }.leftOrNull()
+    }
+
+    /**
      * The errors that solving a module with [statements] raises for them, whatever its schemas and data,
      * once its text parses: a navigation atom in a head, unsafe variables and the grounding errors that one
      * statement decides (an aggregate without comparison). Empty if there are none.

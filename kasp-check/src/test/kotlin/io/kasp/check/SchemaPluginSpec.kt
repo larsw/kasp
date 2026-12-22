@@ -167,6 +167,8 @@ class SchemaPluginSpec : FunSpec({
             +"old(N) :- person(nom: N)."
         }
 
+        // kasp cannot map Box at all (a property of type T), which stage 3 reports; the arity is not checked.
+        @Suppress("KASP_MAPPING")
         fun <T> generic(values: List<Box<T>>) = aspModule {
             input("box", values)
             +"b(X) :- box(X, Y)."

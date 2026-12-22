@@ -3,6 +3,7 @@ package io.kasp.check
 import arrow.core.raise.either
 import io.kasp.KaspError
 import io.kasp.TextCheck
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -26,10 +27,12 @@ class MapperComparisonSpec : FunSpec({
     val seed = 18L + (System.getProperty("kasp.fuzz.seedOffset")?.toLong() ?: 0L)
     val worlds = 60 * (System.getProperty("kasp.fuzz.factor")?.toInt() ?: 1)
 
-    test("the plug-in's schemas are kasp's: a corpus of mapped classes and $worlds random sets of classes") {
+    test("the plug-in's schemas and navigation are kasp's: a corpus of mapped classes and $worlds random sets of classes") {
         val random = Random(seed)
-        val sources = mapOf("Corpus.kt" to CORPUS) + (0 until worlds).associate { k -> "World$k.kt" to World(random, k).source() }
-        val result = compare(sources)
+        val generated = (0 until worlds).map { k -> World(random, k) }
+        val sources = mapOf("Corpus.kt" to CORPUS) + generated.associate { w -> "World${w.k}.kt" to w.source() }
+        System.getProperty("kasp.fuzz.dumpDir")?.let { d -> sources.forEach { (name, text) -> File(d, name).writeText(text) } }
+        val result = compare(sources, CORPUS_NAVIGATIONS + generated.flatMap { it.navigations })
         println("mapper comparison: ${result.known} known, ${result.fails} certain to fail, ${result.unknown} unknown (${result.reasons}); failures: ${result.failures}")
         result.wrong.shouldBeEmpty()
         // Both known schemas and certain failures are compared with kasp; few declarations may go unchecked.
@@ -39,6 +42,17 @@ class MapperComparisonSpec : FunSpec({
         // A plug-in that gives up on a kind of class (say, enums) would still agree with kasp; these must be decided.
         CORPUS_KNOWN.filter { result.outcomes[it] != "known" }.map { "$it: ${result.outcomes[it]}" }.shouldBeEmpty()
         CORPUS_FAILS.filter { result.outcomes[it] != "fails" }.map { "$it: ${result.outcomes[it]}" }.shouldBeEmpty()
+
+        // Navigation: every path the plug-in decides is decided as kasp's rewriting does; most are decided, and every
+        // kind of outcome comes up.
+        val nav = result.navigation
+        println("navigation comparison: ${nav.counts}")
+        nav.wrong.shouldBeEmpty()
+        val decided = nav.counts.filterKeys { it != "unknown" && it != "unchecked" && !it.startsWith("declaration") }.values.sum()
+        decided shouldBeGreaterThan 300
+        (nav.counts["unknown"] ?: 0) + (nav.counts["unchecked"] ?: 0) shouldBeLessThan decided / 4
+        for (kind in NAVIGATION_OUTCOMES) withClue(kind) { (nav.counts[kind] ?: 0) shouldBeGreaterThan 2 }
+        CORPUS_NAVIGATIONS.filter { nav.outcomes[it.head] != it.expected }.map { "${it.text}: ${nav.outcomes[it.head]}, expected ${it.expected}" }.shouldBeEmpty()
     }
 })
 
@@ -46,6 +60,54 @@ private class Comparison(
     val known: Int, val fails: Int, val unknown: Int, val wrong: List<String>, val reasons: Map<String, Int>, val failures: Map<String, Int>,
     /** What the plug-in said for each predicate: known, fails or unknown. */
     val outcomes: Map<String, String>,
+    val navigation: NavigationComparison,
+)
+
+/**
+ * A module with one declaration of [predicate] with the class [cls] (`input` of an `Iterable`, with [alias] if not
+ * null, `output`, or `map`: an input of a `Map` with values of the class), and one text, [text], a rule with one
+ * navigation atom in its body and a head that no other case has. [expected] is for the corpus: the outcome the
+ * plug-in must give.
+ */
+private class NavigationCase(val predicate: String, val cls: String, val kind: String, val alias: String?, val text: String, val expected: String? = null) {
+    val head: String get() = text.substringBefore(" :-")
+}
+
+/** The outcomes of the navigation comparison by kind, the plug-in's outcome by root, and the cases where it differs from kasp. */
+private class NavigationComparison(val counts: Map<String, Int>, val outcomes: Map<String, String>, val wrong: List<String>)
+
+/** The kinds of navigation outcomes, by the message kasp gives; each must come up in the comparison. */
+private val NAVIGATION_OUTCOMES = listOf("fine", "unknown root", "not mapped", "not an entity", "unknown step", "past a basic value", "transient", "arity")
+
+private fun outcomeOf(message: String?): String = when {
+    message == null -> "fine"
+    message.startsWith("no schema is known") -> "unknown root"
+    message.endsWith("is not mapped to a class") -> "not mapped"
+    message.contains("navigation must start from an entity") -> "not an entity"
+    message.contains("has no column") -> "unknown step"
+    message.contains("cannot navigate past a basic value") -> "past a basic value"
+    message.endsWith("is transient") -> "transient"
+    message.contains("is mapped with arity") -> "arity"
+    else -> "other: $message"
+}
+
+/** Corpus navigation atoms whose outcome the plug-in must decide (see the corpus's classes). */
+private val CORPUS_NAVIGATIONS = listOf(
+    NavigationCase("n0", "corpus.Employee", "input", null, "h0 :- [n0.skills](E, S).", "fine"), // skills: the association hasSkill to Skill
+    NavigationCase("n1", "corpus.Employee", "input", null, "h1 :- [n1.hasSkill.isCrucial](E, C).", "fine"),
+    NavigationCase("n2", "corpus.Employee", "input", null, "h2 :- [n1.skills](E, S).", "unknown root"),
+    NavigationCase("n3", "corpus.Employee", "input", "e3", "h3 :- [e3.name.first](E, F).", "past a basic value"),
+    NavigationCase("n4", "corpus.Shift", "input", null, "h4 :- [n4.needed](S, K, N).", "fine"), // a map from Skill to Int
+    NavigationCase("n5", "corpus.Team", "input", null, "h5 :- [n5.lead.fullName](T, N).", "unknown step"), // lead: a Collection<Emp>, whose property is name (column fullName)
+    NavigationCase("n6", "corpus.Emp", "input", null, "h6 :- [n6.note](E, N).", "transient"),
+    NavigationCase("n7", "corpus.Address", "input", null, "h7 :- [n7.city](A, C).", "not an entity"),
+    NavigationCase("n8", "corpus.Values", "input", null, "h8 :- [n8.byName](V, N, C, Z).", "fine"), // a map to an embedded Address
+    NavigationCase("n9", "corpus.Composite", "input", null, "h9 :- [n9.key](C, K).", "arity"), // the key is embedded: two columns
+    NavigationCase("n10", "corpus.Tagged", "output", null, "h10 :- [n10.friends.tags](T, G).", "fine"), // from a Tagged to the tags of its friends
+    NavigationCase("n11", "corpus.Ref", "input", null, "h11 :- [n11.target.value](R, V).", "not an entity"),
+    NavigationCase("n12", "corpus.Address", "map", null, "h12 :- [n12.city](A, C).", "not mapped"),
+    NavigationCase("n14", "corpus.Team", "input", null, "h14 :- [n14.lead.name](T, N).", "fine"),
+    NavigationCase("n13", "corpus.Employee", "input", null, "h13 :- [skill.isCrucial](S, C).", "fine"), // Employee registers Skill
 )
 
 /** Declarations of the corpus whose schemas the plug-in must know: basic values, enums, embedded values, entities, references, associations, codecs, annotations on every target, maps, arrays, outputs. */
@@ -58,16 +120,20 @@ private val CORPUS_FAILS = listOf(12, 14, 15, 16, 17, 18, 20, 44).map { "c$it" }
  * Compiles [sources], each of which declares `val types: Map<String, Pair<String, KType>>` (a predicate to
  * `input` or `output` and the type that declaration passes to kasp) next to the modules that declare them.
  */
-private fun compare(sources: Map<String, String>): Comparison {
+private fun compare(sources: Map<String, String>, navigations: List<NavigationCase>): Comparison {
     val dir = Files.createTempDirectory("kasp-mapper").toFile()
     try {
         val dump = File(dir, "dump.txt")
+        val navigationDump = File(dir, "navigation.txt")
         val out = File(dir, "classes")
         System.setProperty("kasp.check.dumpSchemas", dump.path)
+        System.setProperty("kasp.check.dumpNavigation", navigationDump.path)
+        val navigationSource = "Navigation.kt" to navigationSource(navigations)
         val diagnostics = try {
-            Compiler.compile(sources, listOf("-P", "plugin:io.kasp.check:severity=warning"), output = out)
+            Compiler.compile(sources + navigationSource, listOf("-P", "plugin:io.kasp.check:severity=warning"), output = out)
         } finally {
             System.clearProperty("kasp.check.dumpSchemas")
+            System.clearProperty("kasp.check.dumpNavigation")
         }
         val errors = diagnostics.filter { it.isError }
         check(errors.isEmpty()) { errors.joinToString("\n") }
@@ -133,10 +199,88 @@ private fun compare(sources: Map<String, String>): Comparison {
                 }
             }
         }
-        return Comparison(known, fails, unknown, wrong, reasons, failures, dumped.mapValues { it.value.first })
+        val navigation = compareNavigation(navigations, if (navigationDump.exists()) navigationDump.readLines() else emptyList(), loader, dumped.mapValues { it.value.first })
+        return Comparison(known, fails, unknown, wrong, reasons, failures, dumped.mapValues { it.value.first }, navigation)
     } finally {
         dir.deleteRecursively()
     }
+}
+
+/**
+ * The navigation cases as Kotlin: each a module in a closed scope (solved where it is made, so that the plug-in checks
+ * its navigation), and `navigationTypes`, the type that each declaration passes to kasp. The classes are those of the
+ * corpus and the worlds, by their package.
+ */
+private fun navigationSource(cases: List<NavigationCase>): String = buildString {
+    appendLine("package navigation")
+    appendLine("import io.kasp.aspModule")
+    appendLine("import io.kasp.kasp")
+    appendLine("import kotlin.reflect.KType")
+    appendLine("import kotlin.reflect.typeOf")
+    val types = ArrayList<String>()
+    for ((i, c) in cases.withIndex()) {
+        val cls = c.cls
+        val declaration = when (c.kind) {
+            "output" -> "output<$cls>(\"${c.predicate}\")"
+            "map" -> "input(\"${c.predicate}\", emptyMap<String, $cls>())"
+            else -> "input(\"${c.predicate}\", emptyList<$cls>()${c.alias?.let { ", alias = \"$it\"" } ?: ""})"
+        }
+        appendLine("fun nav$i() = kasp { aspModule { $declaration; +\"${c.text}\" }.program() }")
+        val type = when (c.kind) {
+            "output" -> "typeOf<$cls>()"
+            "map" -> "typeOf<Map<String, $cls>>()"
+            else -> "typeOf<Iterable<$cls>>()"
+        }
+        types += "\"${c.predicate}\" to $type"
+    }
+    // In parts: one initializer with all of them exceeds the JVM's method size at a few hundred worlds.
+    val parts = types.chunked(200)
+    for ((k, part) in parts.withIndex()) appendLine("private fun navigationTypes$k(): List<Pair<String, KType>> = listOf(${part.joinToString(",\n    ")})")
+    appendLine("val navigationTypes: Map<String, KType> = listOf(${parts.indices.joinToString { "navigationTypes$it()" }}).flatten().toMap()")
+}
+
+/**
+ * Compares what the plug-in made of each navigation atom ([dump]: the statement, then `fine`, `unknown` or `error` and
+ * kasp's message) with the error kasp's own rewriting raises for the same module.
+ */
+private fun compareNavigation(cases: List<NavigationCase>, dump: List<String>, loader: ClassLoader, declarations: Map<String, String>): NavigationComparison {
+    val verdicts = dump.map { it.split('\t') }.associate { it[0] to it.drop(1) }
+    val facade = loader.loadClass("navigation.NavigationKt")
+    @Suppress("UNCHECKED_CAST")
+    val types = facade.getMethod("getNavigationTypes").invoke(null) as Map<String, KType>
+    val counts = HashMap<String, Int>()
+    val outcomes = HashMap<String, String>()
+    val wrong = ArrayList<String>()
+    for (c in cases) {
+        val type = types.getValue(c.predicate)
+        val error = try {
+            when (c.kind) {
+                "output" -> TextCheck.rewriteError(emptyList(), listOf(c.predicate to type), c.text)
+                else -> TextCheck.rewriteError(listOf(Triple(c.predicate, type, c.alias)), emptyList(), c.text)
+            }
+        } catch (e: Throwable) {
+            if (e is VirtualMachineError && e !is StackOverflowError) throw e
+            KaspError.GroundingError("kasp threw $e")
+        }
+        val verdict = verdicts[c.text]
+        val outcome = when (verdict?.first()) {
+            null -> "unchecked"
+            // The declaration itself: kasp cannot map it (and fails), or the plug-in does not know its schemas.
+            "unknown" -> if (declarations[c.predicate] == "known") "unknown" else "declaration ${declarations[c.predicate]}"
+            "fine" -> {
+                if (error != null) wrong += "${c.text} (${c.kind} ${c.cls} ${c.alias ?: ""}): plug-in fine, kasp ${error.message}"
+                "fine"
+            }
+            else -> {
+                val message = verdict[1]
+                if (error?.message != message) wrong += "${c.text} (${c.kind} ${c.cls} ${c.alias ?: ""}): plug-in $message, kasp ${error?.message}"
+                outcomeOf(message)
+            }
+        }
+        counts.merge(outcome, 1, Int::plus)
+        outcomes[c.head] = outcome
+    }
+    return NavigationComparison(counts, outcomes, wrong)
 }
 
 private fun packageOf(source: String): String = Regex("^package (\\S+)", RegexOption.MULTILINE).find(source)!!.groupValues[1]
@@ -344,7 +488,7 @@ val types: Map<String, Pair<String, KType>> = mapOf(
  * association annotations, kasp's and JPA's annotations on every place kotlin-reflect reads, nullable types,
  * type aliases, type parameters and plain constructor parameters. Only valid Kotlin.
  */
-private class World(private val random: Random, private val k: Int) {
+private class World(private val random: Random, val k: Int) {
     private fun <T> pick(xs: List<T>): T = xs[random.nextInt(xs.size)]
     private fun chance(p: Double) = random.nextDouble() < p
 
@@ -414,6 +558,33 @@ private class World(private val random: Random, private val k: Int) {
         val n = if (chance(0.05) && !data) 0 else random.nextInt(1, 5)
         val parameters = (0 until n).joinToString(", ") { parameter(i, it, data, generic[i], entity) }
         return "$classAnnotation $form C$i${if (generic[i]) "<T>" else ""}($parameters)".trim()
+    }
+
+    /**
+     * Navigation atoms on modules with one declaration of a class of this world: from the declaration's predicate or
+     * alias, from the predicate of a class it may register, or from a name that is no root; through property names,
+     * association predicates and names that are neither; with one to four arguments.
+     */
+    val navigations: List<NavigationCase> by lazy {
+        val steps = (0 until 4).map { "p$it" } + (0 until count).flatMap { i -> (0 until 4).flatMap { j -> listOf("a$k$i$j", "j$k$i$j", "t$k$i$j") } } + "zz"
+        val classRoots = (0 until count).flatMap { i -> listOf("c$i", "pred$k$i", "tab$k$i", "ent$k$i") }
+        (0 until count).flatMap { i ->
+            (0 until 4).map { j ->
+                val predicate = "w${k}v${i}_$j"
+                val kind = random.nextInt(100).let { r -> when { r < 70 -> "input"; r < 82 -> "alias"; r < 92 -> "output"; else -> "map" } }
+                val alias = if (kind == "alias") "w${k}e${i}_$j" else null
+                val root = when {
+                    alias != null && chance(0.7) -> alias
+                    chance(0.75) -> predicate
+                    chance(0.6) -> pick(classRoots)
+                    else -> "zz$k"
+                }
+                val path = listOf(root) + (0 until random.nextInt(1, 4)).map { if (it == 0 || chance(0.6)) pick(steps.take(4)) else pick(steps) }
+                // Mostly two: an entity's key and one value or key, which most fine paths have.
+                val arguments = (0 until if (chance(0.5)) 2 else random.nextInt(1, 5)).joinToString(", ") { "V$it" }
+                NavigationCase(predicate, "w$k.${className(i)}", if (kind == "alias") "input" else kind, alias, "w${k}h${i}_$j :- [${path.joinToString(".")}]($arguments).")
+            }
+        }
     }
 
     fun source(): String = buildString {
