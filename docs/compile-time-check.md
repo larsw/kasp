@@ -743,8 +743,8 @@ above, and why:
   from 390 to 420 lines, as ordering by evaluation took more than the alias handling it replaced), 80 in
   the core, and 1,500 lines of tests (estimated 600), of which 310 are the review's probes. Compiling
   kasp's tests (57 files, 11,000 lines) took about 5 to 8 % longer with the plug-in, stage 1 and 2
-  together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about 12
-  seconds to kasp-check's build.
+  together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about 18
+  seconds to kasp-check's build (the mapper comparison 7, the differential test 6, the review's probes 5).
 
 ## Prototypes
 
