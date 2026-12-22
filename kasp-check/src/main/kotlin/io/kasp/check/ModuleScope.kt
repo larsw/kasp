@@ -22,6 +22,8 @@ internal class ModuleScope(
     val returns: List<Int>,
     /** The places of the events in the `aspModule { }` lambda, if the module is made by one. */
     val lambda: IntRange? = null,
+    /** The mapping of a class that a navigation path reaches through a reference or an association. */
+    private val mappings: (ClassModel) -> Mapped<MappingModel.ClassMapping> = { Mapped.Unknown("no classes") },
 ) {
     /** Whether every use of the module is in the scope: then the scope shows all its declarations. */
     val closed: Boolean get() = escapes.isEmpty()
@@ -45,6 +47,13 @@ internal class ModuleScope(
         val registrations: List<Registration>?,
         /** For a source: its predicate if it is a constant. */
         val predicate: String? = null,
+        /**
+         * For an input, the names it makes navigation roots of, each with the predicate it stands for: its predicate,
+         * and its alias if it has one (null if either is not known). Others make no names roots this way.
+         */
+        val roots: List<Pair<String, String>>? = emptyList(),
+        /** For an input or output, the message of the `MappingError` kasp certainly raises for it when the module is solved. */
+        val failure: String? = null,
     ) {
         /** Whether this declaration may register a schema for [p] (anything, if not known). */
         fun mayRegister(p: String): Boolean = when (kind) {
@@ -54,6 +63,16 @@ internal class ModuleScope(
 
         /** The first schema of [p] this declaration registers, if it is known to register one. */
         fun first(p: String): Registration? = registrations?.firstOrNull { it.predicate == p }
+
+        /**
+         * Whether this declaration may make [name] a navigation root: an input whose predicate or alias it is, or an
+         * input or output that registers a class mapping for the predicate [name] (`AspModule.collectSchemas`).
+         */
+        fun mayRoot(name: String): Boolean = when (kind) {
+            Kind.INPUT -> (roots?.any { it.first == name } ?: true) || (registrations?.any { it.mapping != null && it.predicate == name } ?: true)
+            Kind.OUTPUT -> registrations?.any { it.mapping != null && it.predicate == name } ?: true
+            Kind.SOURCE, Kind.SCHEMA -> false
+        }
 
         /** Whether the schemas it registers for [p] all have one arity (else kasp rejects it alone). */
         fun consistent(p: String): Boolean = registrations.orEmpty().filter { it.predicate == p }.map { it.arity }.distinct().size <= 1
@@ -115,7 +134,15 @@ internal class ModuleScope(
      * passed anywhere before it); an output or a declared schema wins only in a closed scope where no input or
      * source registers [p].
      */
-    fun winner(p: String, at: Int): Registration? {
+    fun winner(p: String, at: Int): Registration? = winning(p, at)?.schema
+
+    /**
+     * The schema of [p] that wins (see [winner]), with the [candidates] that may be the one kasp registers first: all
+     * have the same columns, but they may come from different classes.
+     */
+    private class Winning(val schema: Registration, val candidates: List<Registration>)
+
+    private fun winning(p: String, at: Int): Winning? {
         val inputs = declarations.filter { it.kind == Kind.INPUT || it.kind == Kind.SOURCE }
         val firstInput = inputs.filter { it.kind == Kind.INPUT && it.first(p) != null && certain(it, at) }.minByOrNull { it.start }
         if (firstInput != null) {
@@ -123,7 +150,7 @@ internal class ModuleScope(
             val before = inputs.filter { it.start < firstInput.start }
             val harmless = escapes.none { it < firstInput.start } &&
                 before.all { e -> e.kind == Kind.INPUT && e.registrations != null && (e.first(p) == null || e.first(p) == schema) }
-            return schema.takeIf { harmless && arity(p, at) == it.arity }
+            return Winning(schema, before.mapNotNull { it.first(p) } + schema).takeIf { harmless && arity(p, at) == schema.arity }
         }
         if (!closed || inputs.any { it.mayRegister(p) }) return null
         val outputs = declarations.filter { it.kind == Kind.OUTPUT }
@@ -131,11 +158,36 @@ internal class ModuleScope(
         val firstOutput = outputs.filter { it.first(p) != null && certain(it, at) }.minByOrNull { it.start }
         if (firstOutput != null) {
             val schema = firstOutput.first(p)!!
-            val harmless = outputs.filter { it.start < firstOutput.start }.all { e -> e.first(p) == null || e.first(p) == schema }
-            return schema.takeIf { harmless && arity(p, at) == it.arity }
+            val before = outputs.filter { it.start < firstOutput.start }
+            val harmless = before.all { e -> e.first(p) == null || e.first(p) == schema }
+            return Winning(schema, before.mapNotNull { it.first(p) } + schema).takeIf { harmless && arity(p, at) == schema.arity }
         }
         if (outputs.any { it.mayRegister(p) }) return null
-        return declaredSchema(p, at)
+        return declaredSchema(p, at)?.let { Winning(it, listOf(it)) }
+    }
+
+    /**
+     * What the navigation root [name] stands for when the module is solved with a text added at [at]
+     * (`AspModule.collectSchemas`): an input makes its predicate and its alias roots, the last input winning, and
+     * every class mapping registered for a predicate makes that predicate a root of itself if nothing did before.
+     * The path then starts from the class mapping of the predicate's winning schema. Certain only in a closed scope
+     * where every declaration that may make [name] a root is known and certain; [name] is certainly no root if no
+     * declaration may make it one.
+     */
+    fun root(name: String, at: Int): Navigation.Root {
+        if (!closed) return Navigation.Root.Unknown
+        val rooting = declarations.filter { it.mayRoot(name) }
+        if (rooting.isEmpty()) return Navigation.Root.Missing
+        if (rooting.any { it.registrations == null || it.roots == null || !certain(it, at) }) return Navigation.Root.Unknown
+        val explicit = rooting.filter { d -> d.kind == Kind.INPUT && d.roots!!.any { it.first == name } }.maxByOrNull { it.start }
+        val p = explicit?.roots?.last { it.first == name }?.second ?: name
+        val winning = winning(p, at) ?: return Navigation.Root.Unknown
+        val classes = winning.candidates.map { it.mapping?.cls?.id }.distinct()
+        return when {
+            classes.size != 1 -> Navigation.Root.Unknown
+            classes.single() == null -> Navigation.Root.NotMapped
+            else -> Navigation.Root.Mapped(winning.schema.mapping ?: winning.candidates.first { it.mapping != null }.mapping!!)
+        }
     }
 
     /** Whether no declaration of the module can give [p] a schema: the scope is closed and shows none. */
@@ -170,6 +222,8 @@ internal class ModuleScope(
         override fun arity(p: String): Int? = this@ModuleScope.arity(p, at)
         override fun winner(p: String): Registration? = this@ModuleScope.winner(p, at)
         override fun noSchema(p: String): Boolean = this@ModuleScope.noSchema(p)
+        override fun root(name: String): Navigation.Root = this@ModuleScope.root(name, at)
+        override fun mapping(cls: ClassModel): Mapped<MappingModel.ClassMapping> = mappings(cls)
     }
 }
 
@@ -183,6 +237,12 @@ internal interface Schemas {
 
     /** Whether [p] certainly has no schema. */
     fun noSchema(p: String): Boolean
+
+    /** What the navigation root [name] certainly stands for. */
+    fun root(name: String): Navigation.Root = Navigation.Root.Unknown
+
+    /** The mapping of a class that a navigation path reaches. */
+    fun mapping(cls: ClassModel): Mapped<MappingModel.ClassMapping> = Mapped.Unknown("no classes")
 
     object None : Schemas {
         override fun arity(p: String): Int? = null

@@ -26,11 +26,15 @@ internal enum class Kind(val diagnostic: String, val warning: Boolean = false) {
     ARITY("KASP_ARITY"),
     COLUMN("KASP_COLUMN"),
     SCHEMA("KASP_SCHEMA"),
+    MAPPING("KASP_MAPPING"),
     INCOMPLETE("KASP_INCOMPLETE", warning = true),
 
     /** kasp-check itself failed on a text (a bug, or a compiler it does not fit). */
     FAILED("KASP_CHECK_FAILED", warning = true),
 }
+
+/** What the plug-in made of a navigation atom in a statement (its text); for a test. */
+internal typealias NavigationObserver = (statement: String, result: Navigation.Result) -> Unit
 
 /** A finding at the source offsets [start] (inclusive) to [end] (exclusive). */
 internal data class Finding(val kind: Kind, val message: String, val start: Int, val end: Int)
@@ -48,14 +52,14 @@ internal object StatementChecks {
      * module may hold ends inside a statement, a string or a comment. This text may continue it, and then
      * where its statements start and end is unknown; only [Kind.INCOMPLETE] is reported.
      */
-    fun check(text: AspText, boundsKnown: Boolean = true, schemas: Schemas = Schemas.None): List<Finding> {
+    fun check(text: AspText, boundsKnown: Boolean = true, schemas: Schemas = Schemas.None, observer: NavigationObserver? = null): List<Finding> {
         val assembled = text.assemble()
         val split = TextCheck.statements(assembled.text)
         val findings = ArrayList<Finding>()
         for ((index, range) in split.ranges.withIndex()) {
             val uncertain = !boundsKnown || index == 0 && continuesExternal(assembled.text, range)
             if (uncertain || assembled.unknownNear(range)) continue
-            findings += statement(assembled, range, schemas)
+            findings += statement(assembled, range, schemas, observer)
         }
         when (val rest = split.rest) {
             is TextCheck.Rest.Error -> {
@@ -114,7 +118,7 @@ internal object StatementChecks {
         return if (next >= text.length) truncated || hasHole(range) else hasHole(range.first..next)
     }
 
-    private fun statement(assembled: Assembled, range: IntRange, schemas: Schemas): List<Finding> {
+    private fun statement(assembled: Assembled, range: IntRange, schemas: Schemas, observer: NavigationObserver?): List<Finding> {
         val source = assembled.source(range)
         val text = assembled.text.substring(range)
         val program = either { parseProgram(text) }.fold({ e ->
@@ -122,7 +126,7 @@ internal object StatementChecks {
             return listOf(syntax(assembled, minOf(range.first + offsetIn(text, error.line, error.column), range.last), error.detail))
         }, { it })
         val mayBind = program.statements.any { it.constantMayBind() }
-        return mapping(assembled, range, program.statements, schemas) + TextCheck.compileErrors(program.statements).mapNotNull { e ->
+        return mapping(assembled, range, program.statements, schemas, observer) + TextCheck.compileErrors(program.statements).mapNotNull { e ->
             val kind = when (e) {
                 is KaspError.MappingError -> Kind.NAVIGATION
                 is KaspError.UnsafeRule -> if (mayBind) return@mapNotNull null else Kind.UNSAFE_RULE
@@ -138,7 +142,7 @@ internal object StatementChecks {
      * notation, the columns a head atom must give, and named notation on a predicate without a schema. [schemas]
      * holds only what is certain when the module is solved, so each finding is an error kasp raises then.
      */
-    private fun mapping(assembled: Assembled, range: IntRange, statements: List<Statement>, schemas: Schemas): List<Finding> {
+    private fun mapping(assembled: Assembled, range: IntRange, statements: List<Statement>, schemas: Schemas, observer: NavigationObserver?): List<Finding> {
         if (schemas === Schemas.None) return emptyList()
         val text = assembled.text.substring(range)
         val sites by lazy { TextCheck.sites(text) }
@@ -153,7 +157,18 @@ internal object StatementChecks {
         }
         for (st in statements) {
             for ((atom, head) in TextCheck.atoms(st)) {
-                if (atom.isNavigation) continue
+                if (atom.isNavigation) {
+                    // In a head it is an error whatever the schemas are, which compileErrors reports.
+                    if (head) continue
+                    val path = atom.path!!
+                    val result = Navigation.check(path, atom.args.size, atom.toString(), schemas.root(path.first()), schemas::mapping)
+                    observer?.invoke(text, result)
+                    if (result is Navigation.Result.Error) {
+                        val (offset, length) = navigationSite(text, path, result.step)
+                        report(Kind.NAVIGATION, result.error, offset, length)
+                    }
+                    continue
+                }
                 val p = atom.predicate
                 val names = atom.names
                 if (names == null) {
@@ -186,6 +201,19 @@ internal object StatementChecks {
             }
         }
         return findings.distinct()
+    }
+
+    /**
+     * Where in [text], a statement, the navigation [path] has its step [step] (the root for 0, the whole path for -1),
+     * as an offset and a length; the start of the statement if it cannot be found (a comment in the path).
+     */
+    private fun navigationSite(text: String, path: List<String>, step: Int): Pair<Int?, Int> {
+        val match = Regex("""\[\s*""" + path.joinToString("""\s*\.\s*""") { "(${Regex.escape(it)})" } + """\s*]""").find(text)
+            ?: return null to 1
+        return when (step) {
+            -1 -> match.range.first to match.value.length
+            else -> match.groups[step + 1]!!.range.first to path[step].length
+        }
     }
 
     private fun syntax(assembled: Assembled, offset: Int, detail: String): Finding {

@@ -250,15 +250,17 @@ would reject whatever else the module holds:
 | `KASP_SYNTAX` | a syntax error, at kasp's token |
 | `KASP_UNSAFE_RULE` | a variable that nothing binds |
 | `KASP_GROUNDING` | an aggregate without a comparison |
-| `KASP_NAVIGATION` | a navigation atom in a rule head |
+| `KASP_NAVIGATION` | a navigation atom in a rule head; a path that kasp cannot follow (`[e.salary]` when `Employee` has no `salary`, a transient property, a step past a basic value, a root that names no input or entity) or an atom with another arity than its path |
+| `KASP_MAPPING` | an input or output whose class kasp's `Mapper` cannot map (a constructor parameter that is no property, a property type without a mapping) |
 | `KASP_ARITY` | an atom with another arity than the predicate's schema; two inputs or outputs that map one predicate with two arities |
 | `KASP_COLUMN` | a column that the schema does not have (`person(agee: A)`), or a head atom in named notation that leaves out a column |
 | `KASP_SCHEMA` | named notation on a predicate that has no schema |
 | `KASP_INCOMPLETE` (warning) | a text that ends inside a statement, string or comment |
 | `KASP_CHECK_FAILED` (warning) | the plug-in could not check a text (for example a term nested hundreds deep) |
 
-The last three compare the text with the schemas that the module gets in the same function: from `input`
-and `output`, through the columns of the mapped classes, and from `schema(...)`. The messages are kasp's:
+`KASP_ARITY`, `KASP_COLUMN`, `KASP_SCHEMA` and the paths of `KASP_NAVIGATION` compare the text with the
+schemas that the module gets in the same function: from `input` and `output`, through the columns of the
+mapped classes, and from `schema(...)`. The messages are kasp's:
 
 ```
 [ERROR] .../Team.kt:12:31 ASP: predicate 'person' has no column 'agee' (columns: name, age, address.city, address.zip) [KASP_COLUMN]
@@ -294,16 +296,31 @@ and the JPA annotations), and checks a text only against what it is sure of:
 - **The types and predicates must be known**: a predicate in a variable, a class from a library or another
   Maven module, a Java class, a value class, a type parameter or a module with its own `Mapper` makes the
   plug-in check that predicate for syntax only.
+- **Navigation paths are checked only in a module that is never passed on**, since an input added
+  elsewhere can make the root an alias of another predicate. Every input whose predicate or alias is the
+  root, and every input or output that maps a class to it, must be made always, with the alias a constant
+  string; and all that may register the root's predicate first must map one class. A path through a class
+  the plug-in does not know is not checked.
 
-Navigation paths (`[e.hasSkill]`), the columns of `fromTable`, `fromQuery`, `fromSparql` and `fromGraph`,
-and sessions are not checked against schemas yet.
+`KASP_MAPPING` needs less: an input or output of a known class, made in a module in one of the forms above
+that has kasp's own `Mapper`, is reported also inside an `if` or in a module that is passed on, since
+solving the module raises the error whenever the call was made.
+
+An increment `session.add { ... }` is checked like a module that is passed on before its first statement:
+the arity of an atom against the inputs and outputs the increment itself made before the text, two of them that map one
+predicate with two arities, and `KASP_MAPPING`; not against what the session's module declares. It is
+checked only if the session is `Kasp.session(...)` or `module.session()` of a module in one of the forms
+above, held in a local `val` or called on directly, since another `Mapper` maps the increment's inputs
+otherwise.
+
+The columns of `fromTable`, `fromQuery`, `fromSparql` and `fromGraph` are not checked against schemas yet.
 
 Text is followed through string literals, raw strings, `+`, `const val`s, and `trimIndent`, `trimMargin`,
 `trim`, `trimStart` and `trimEnd`, which the plug-in applies as Kotlin does.
 A statement with a template hole (`${x}`) is not checked, nor anything after a hole whose type is not a
 number or `Boolean`, nor text the compiler does not know (a variable, a function result). Predicates that
-nothing defines are not errors in ASP and are not reported. `Kasp.solve(text)`, sessions and assumptions
-are not checked yet.
+nothing defines are not errors in ASP and are not reported. `Kasp.solve(text)`, `Kasp.session(text)`,
+`session.add(text)` and assumptions are not checked yet.
 
 The check is sound only under a rule kasp itself does not enforce: **each text given to `rules`, `+=` or
 `+` holds whole statements.** kasp joins a module's texts with line breaks, so a statement split over two

@@ -2,6 +2,8 @@ package io.kasp.check.fir
 
 import io.kasp.check.AspText
 import io.kasp.check.Kind
+import io.kasp.check.Navigation
+import io.kasp.check.NavigationObserver
 import io.kasp.KaspError
 import io.kasp.check.Schemas
 import io.kasp.check.StatementChecks
@@ -56,7 +58,7 @@ internal class ModuleTextChecker(private val session: FirSession, private val di
             val boundsKnown = open != null &&
                 (open.isEmpty() || analysis != null && at != null && analysis.scope.closed && analysis.texts.keys.none { it in open })
             val schemas = if (analysis != null && at != null) analysis.scope.schemasAt(at) else Schemas.None
-            for (finding in StatementChecks.check(text, boundsKnown, schemas)) {
+            for (finding in StatementChecks.check(text, boundsKnown, schemas, NAVIGATION_DUMP?.let(::dumpNavigation))) {
                 reporter.reportOn(KtOffsetsOnlySourceElement(finding.start, finding.end), diagnostics.factories.getValue(finding.kind), finding.message)
             }
         } catch (e: LinkageError) {
@@ -68,13 +70,19 @@ internal class ModuleTextChecker(private val session: FirSession, private val di
         }
     }
 
-    /** An `input` or `output` that registers a schema conflicting with one registered before it. */
+    /**
+     * An `input` or `output` whose type kasp cannot map, or that registers a schema conflicting with one registered
+     * before it.
+     */
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun checkDeclaration(expression: FirFunctionCall) {
         val id = expression.calleeReference.toResolvedCallableSymbol()?.callableId ?: return
         if (id.classId?.asString() != "io/kasp/AspModule" || id.callableName.asString() !in DECLARATIONS) return
         val analysis = analysis(expression) ?: return
         val declaration = analysis.declarations[expression] ?: return
+        declaration.failure?.let { message ->
+            expression.source?.let { reporter.reportOn(it, diagnostics.factories.getValue(Kind.MAPPING), "ASP: $message") }
+        }
         for (conflict in analysis.scope.conflicts().filter { it.declaration === declaration }) {
             val error = KaspError.ArityMismatch(conflict.predicate, conflict.expected, conflict.actual, "conflicting mappings")
             val source = expression.source ?: continue
@@ -123,6 +131,19 @@ internal class ModuleTextChecker(private val session: FirSession, private val di
     }
 
     private companion object {
+        /** A test hook: where to write what the plug-in made of each navigation atom it checked. */
+        val NAVIGATION_DUMP: String? get() = System.getProperty("kasp.check.dumpNavigation")
+
+        fun dumpNavigation(file: String): NavigationObserver = { statement, result ->
+            val verdict = when (result) {
+                Navigation.Result.Fine -> "fine"
+                Navigation.Result.Unknown -> "unknown"
+                is Navigation.Result.Error -> "error\t${result.error.message}"
+            }
+            val line = "${statement.replace(Regex("\\s+"), " ")}\t$verdict".replace('\n', ' ')
+            synchronized(ModuleTextChecker) { java.io.File(file).appendText("$line\n") }
+        }
+
         val TEXT_CALLS = setOf("rules", "plusAssign", "unaryPlus")
         val DECLARATIONS = setOf("input", "output")
 

@@ -363,8 +363,8 @@ a class may be a basic type through a custom codec, so no mapping check runs.
 | Unknown column in named notation | closed scope and every declaration of the predicate is certain (the first registration's columns win, as in `collectSchemas`) |
 | Named notation or navigation on a predicate without schema | closed scope, no source with a non-constant predicate |
 | Missing non-generated column in a head | as for unknown columns, with the entity's key columns as generated |
-| Navigation path errors (unknown root, step, non-entity root, past a basic value) | closed scope, every class on the path mapped |
-| Mapping errors of a class used by `input` or `output` | the error is certain for the class (no primary constructor, collection without association annotation, recursive embedding, ...) |
+| Navigation path errors (unknown root, step, non-entity root, past a basic value) | closed scope, every class on the path mapped (as built: see stage 3) |
+| Mapping errors of a class used by `input` or `output` | the error is certain for the class (no primary constructor, collection without association annotation, recursive embedding, ...); as built also in branches and open scopes |
 
 A fragment in a branch or loop is still checked against the certain declarations: whenever it is added, they
 are there too. A source whose columns are read from a database at run time (`fromTable`) makes its
@@ -448,10 +448,11 @@ kasp-rdf/
 | 0 | core entry points: spans, statement check without grounding; KDoc for the fragment contract | 120 | 150 |
 | 1 | plug-in skeleton, version guard, options, diagnostics; text model; statement checks for all text entry points | 550 | 500 |
 | 2 | module scopes, closedness and certainty; FIR mapping of basic, enum, embedded, reference and entity types; arity, columns, schemas, head columns; differential mapping test; core schema entry | 700 | 600 |
-| 3 | associations and navigation; mapping errors at `input`/`output`; `session.add { }` increments; known source functions | 500 | 400 |
+| 3 | associations and navigation; mapping errors at `input`/`output`; `session.add { }` increments; known source functions (left out, see "Stage 3 as built") | 500 | 400 |
 | 4 (optional) | test-time `checkModule(module)` on the same checking core, collecting all findings; README section | 150 | 150 |
 
-Lines are estimates from the prototype, which does part of stages 1 and 2 in 350 lines. Each stage is
+Lines are estimates from the prototype, which does part of stages 1 and 2 in 350 lines. As built, stage 2
+took about 1,350 lines of main code and 1,500 of tests, stage 3 about 400 and 1,100. Each stage is
 mergeable alone; stage 1 is useful without any mapping.
 
 ## Maintenance per Kotlin release
@@ -615,7 +616,7 @@ above, and why:
   that certainly has no schema). The messages are kasp's own, built from `KaspError`. kasp's `UnknownColumn`
   lists the columns and makes no "did you mean" suggestion, so neither does the plug-in. `KASP_MAPPING`
   (a class that kasp cannot map, at its `input` or `output`) is left for stage 3: the plug-in knows these
-  failures (`Mapped.Fails`, tested below), but does not report them yet.
+  failures (`Mapped.Fails`, tested below), but does not report them yet. (Stage 3 reports them.)
 - **Module scopes.** The plug-in follows a module only through the simplest forms, and every other way the
   module value flows is an escape. A scope is the statements of the lambda of `aspModule { }`, and of the block
   of a local `val` whose initializer is the `aspModule(...)` or `AspModule(...)` call itself; calls of members
@@ -745,6 +746,123 @@ above, and why:
   kasp's tests (57 files, 11,000 lines) took about 5 to 8 % longer with the plug-in, stage 1 and 2
   together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about 18
   seconds to kasp-check's build (the mapper comparison 7, the differential test 6, the review's probes 5).
+
+## Stage 3 as built
+
+Stage 3 checks navigation paths and reports the classes kasp cannot map; it also checks the simplest
+`session.add { }` increments. What it reports is in the
+[README](../README.md#checking-module-text-at-compile-time-optional). Where it differs from the design
+above, and why:
+
+- **Diagnostics.** `KASP_NAVIGATION` now also covers a path that kasp's `SchemaRewriter.defineNavigation`
+  rejects: an unknown root (`UnknownSchema`), a root that is not a class's ("not mapped to a class") or not an
+  entity's, a step that is neither a property nor an association predicate of the class reached
+  (`UnknownColumn`, listing the property names as kasp does), a transient step, a step past a basic value, and
+  a navigation atom with another arity than its path. kasp reports that last one as `ArityMismatch`; the
+  plug-in uses `KASP_NAVIGATION` for every finding about a path, so that one `@Suppress` covers them. The
+  finding is placed at the root or step it is about, or at the whole path for the arity (a scan for
+  `[a.b...]` in the statement), and at the statement when the scan does not find it. `KASP_MAPPING` reports,
+  at an `input` or `output` call, the `MappingError` kasp raises for its class (the message is kasp's:
+  "cannot map demo.Bad: ...").
+- **Navigation, the model.** `Navigation.check` follows `defineNavigation` step by step over
+  `MappingModel`'s class mappings, which now keep each field's kind and name (`Field.Basic`, `Reference`,
+  `Embedded`, `Association`, `Transient`). An association step leads to the element's class if the element is
+  an entity and the property is not a `Map`; otherwise, like a basic or embedded step, it ends the path with
+  its columns as values. The expected arity is the root's key plus the values, or plus the key of the entity
+  reached. A reference or entity element whose class mapping the plug-in does not know makes the path unknown.
+- **Navigation, the root.** `ModuleScope.root` follows `collectSchemas`: every input makes its predicate and
+  its alias roots, the last input winning, and every class mapping registered for a predicate (by an input or
+  output, also through references and association elements) makes that predicate a root of itself if nothing
+  did before. The path starts from the class mapping of the root's predicate's winning schema. The root is
+  certain only in a **closed** scope (an input added by a caller can make the name an alias of another
+  predicate), and only if every declaration that may make the name a root is known (type, predicate and
+  alias, which must be absent, `null` or a constant string) and certain, the winning schema is certain (stage
+  2's rule), and every declaration that may register that predicate first maps the same class: two classes
+  with the same columns give the same schema but different paths. A name that no declaration of a closed scope
+  may make a root is certainly missing. This is narrower than the design's "closed scope, every class on the
+  path mapped"; the probes below show why each condition is needed.
+- **Where navigation is not checked.** In an open scope (a module returned from `aspModule { }` included, which
+  covers many real modules), in a head (stage 1 reports navigation there anyway), and when a source (`source`,
+  `fromTable`, ...) may register the root's predicate. A source with columns that comes before the input makes
+  kasp reject every path from that predicate ("not mapped to a class"); the plug-in leaves it unknown, a miss
+  that `NavigationProbesSpec` records.
+- **Mapping errors** are reported wherever the plug-in sees an `input` or `output` of a known type in a
+  module with kasp's own `Mapper`: also inside an `if`, after a `return`, and in open scopes. `collectSchemas`
+  maps every input and output each time the module is solved (and when a session is opened or extended), so
+  the error is certain whenever the call was made, the same rule as for texts in branches. A declaration whose
+  mapping fails is reported before its conflicts.
+- **A quirk of kasp's `Mapper`.** The mapper comparison found one stage-2 difference with the new random
+  classes: an entity whose `@EmbeddedId` key refers back to the entity. `keyColumnsOf` maps the key's class with
+  the entity in `visiting`, and `mapping` returns a cached mapping before it checks `visiting`. Whether the key
+  maps (and so the columns of every class that refers to the entity) therefore depends on what the global
+  `Mapper.Default` mapped earlier in the JVM. The model now gives up on that case (unknown) and computes key
+  mappings as a fresh mapper would. This is a kasp bug worth an issue of its own; the plug-in does not depend on
+  how it is fixed.
+- **Session increments.** A `session.add { ... }` lambda is a module scope of its own, open from its first
+  statement: kasp merges the increment with the session's module (`declarationsWith`), whose declarations the
+  plug-in does not track. So only what holds in open scopes is checked: the arity from the increment's own
+  certain inputs and outputs before the text, conflicts between them, and `KASP_MAPPING`; not columns, missing
+  schemas or navigation. The increment's inputs are mapped by the session's `Mapper`, so the receiver must be
+  `Kasp.session(...)` (kasp's own `Mapper`) or `m.session()` on a module scope with kasp's own `Mapper`, called
+  directly or held in a local `val` initialized by that call. Any other session (a `var`, a parameter, a helper's
+  result) is not checked. `session.add(text)` and `Kasp.session(text)` stay at stage 1.
+- **Left out: the known source functions.** `fromTable`, `fromQuery`, `fromSparql` and `fromGraph` are
+  extension functions that take the module as receiver; they remain escapes, as in stage 2. Treating them as
+  members would mean modelling what each registers (their columns come from a database or a query at run time,
+  so they only make a predicate's schema unknown) and would buy closedness for modules that use them, nothing
+  else. That is more than the "if small" in the brief.
+- **Core entry point** (`@KaspInternalApi`, no behaviour change): `TextCheck.rewriteError(inputs, outputs, text)`
+  builds a module from types (with aliases) and a text and returns the error `program()` raises, if any. The
+  mapper comparison uses it to hold the plug-in's navigation verdicts against kasp.
+- **Test hook.** With the system property `kasp.check.dumpNavigation` set to a file, the plug-in appends, for
+  every navigation atom it looks at, the statement, `fine`, `unknown` or `error` and the message. Only the tests
+  set it. The two random tests also take `kasp.fuzz.dumpDir`, which writes the generated sources there, for
+  debugging a failure.
+- **Tests.**
+  - `NavigationModelSpec`: `Navigation.check` and `ModuleScope.root` on hand-made class mappings (each error,
+    association by property and by predicate, maps, embedded values, unknown classes; roots by predicate,
+    alias, a referenced entity and an output; the last input winning; open scopes, branches, unknown aliases,
+    two classes with the same columns).
+  - `NavigationPluginSpec`: snippets with positions for paths, roots, mapping errors and increments, kasp's
+    message for each (the snippets are also run and must fail with that message), and a file of modules that
+    must stay quiet (open, branches, aliases in branches, escapes, another `Mapper`, generics, a source first,
+    twin classes, increments of sessions the plug-in cannot trace or that return early).
+  - `NavigationProbesSpec`: 25 probes in the form of `Review18eSpec`, each compiled, run for both values of a
+    flag and checked against what kasp does: aliases (later, after the text, in a branch, constant and not,
+    through a context parameter, through the `val` after a `return` in the lambda), roots from referenced
+    entities and outputs, twin classes, sources, overriding and inherited properties, nullable references and
+    embedded values, generic classes, lists of embedded values, maps, collection tables, `@AspAssociation`
+    through a type alias, embedded keys, aggregates and negation, codecs, mapping errors in returned modules,
+    and increments (a return before the input, another `Mapper`, a `var` session, a helper, the module's own
+    declarations). Each control asserts that kasp rejects the snippet and the plug-in reports it.
+  - `MapperComparisonSpec` now also compares navigation: 15 hand-made cases and four random paths per random
+    class (random roots, aliases and steps, the right arity half the time), each as a closed module, compared
+    with `TextCheck.rewriteError`. The plug-in's verdict must equal kasp's where it decides; it must decide more
+    than 300 of the about 870 paths, every outcome (each error kind, fine) must occur, and fewer than a quarter
+    of the decided count may be unknown or unchecked. In the default run (seed 18) no verdict differed: fine
+    17, unknown root 100, unknown step 74, past a basic value 66, not an entity 90, not mapped 26, transient 8,
+    arity 15; the rest are declarations that fail to map (413) or that the plug-in does not know (62).
+  - `SchemaDifferentialSpec` now generates navigation (roots that are classes' predicates, other predicates
+    with or without a schema, and unknown names; random steps, the first mostly from the root's class; and some
+    paths aimed at the rare outcomes: a wrong arity, a step past a basic value, a transient property, an unknown
+    step), associations with renamed predicates and maps, nullable references, transient properties, classes
+    that fail to map, aliases, closed modules solved in place in every form, and session increments (one or two
+    `add { }`, the second possibly in a branch, on `Kasp.session` or on a module's session). It asserts minimum
+    counts of `KASP_MAPPING` and `KASP_NAVIGATION` findings, of each navigation error kind, of findings in each
+    form, and that every finding fails every run in which its statement ran. Default run: 300 modules, 117
+    with findings (79 navigation, 31 mapping), every navigation kind between 3 and 37 times.
+  - `CorpusSpec`: kasp's tests now give five more findings, each on a module the test expects kasp to reject
+    (a recursive tree, a bag, an unknown association step, an arity mismatch of a path, a transient step).
+  - **More seeds**, without a false error: both random tests at three times their size with seed offsets 1
+    and 2 (about 2,700 navigation paths and 900 modules per run), and the differential test at its default
+    size with offsets 0 to 7 (2,400 modules, with the final generator). These runs found two bugs in the
+    tests, not in the plug-in (a generated initializer above the JVM's method size, a column list that could
+    be empty), and showed that the minimum per navigation kind depended on the seed: before the aimed paths,
+    three of four seeds missed a kind.
+- **Size and cost.** About 390 lines added to kasp-check's main code (65 removed), of which `Navigation.kt` is
+  95, 12 in the core, and about 1,100 lines of tests. The stage-3 tests add about 35 seconds to kasp-check's build (the probes 23,
+  the navigation half of the mapper comparison 7, the snippets 2, the differential test a little); the whole
+  kasp-check suite takes about two and a half minutes, most of it `CorpusSpec` (67 seconds).
 
 ## Prototypes
 

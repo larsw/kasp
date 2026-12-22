@@ -71,8 +71,20 @@ internal class ParameterModel(
     val property: List<AnnotationModel>?,
 )
 
-/** A schema that a declaration gives a predicate: its [columns] and the [generated] key columns of an entity. */
+/**
+ * A schema that a declaration gives a predicate: its [columns] and the [generated] key columns of an entity. Two
+ * registrations are equal if their columns are; [mapping], the class mapping a navigation path starts from (null if
+ * the schema is not a class's: a basic value, a map, an association, `schema(...)`), is not compared.
+ */
 internal data class Registration(val predicate: String, val columns: List<String>, val generated: Set<Int>) {
+    constructor(predicate: String, columns: List<String>, generated: Set<Int>, mapping: MappingModel.ClassMapping?) :
+        this(predicate, columns, generated) {
+        this.mapping = mapping
+    }
+
+    var mapping: MappingModel.ClassMapping? = null
+        private set
+
     val arity: Int get() = columns.size
 }
 
@@ -108,11 +120,26 @@ internal class MappingModel {
         val fields: List<Field>,
     )
 
+    /** A constructor parameter as `Mapper` maps it (`FieldMapping`), by its [name]. */
     sealed interface Field {
-        data class Reference(val target: ClassModel) : Field
-        data class Embedded(val mapping: ClassMapping) : Field
-        data class Association(val predicate: String, val columns: List<String>, val element: Shape, val key: Shape?) : Field
-        data object Other : Field
+        val name: String
+
+        data class Basic(override val name: String, val column: Int) : Field
+        data class Reference(override val name: String, val target: ClassModel, val keySize: Int) : Field
+        data class Embedded(override val name: String, val mapping: ClassMapping) : Field
+
+        /** [ownerKeySize] of the [columns] are the owner's key; [isMap] for a `Map` property, whose [key] is not null. */
+        data class Association(
+            override val name: String,
+            val predicate: String,
+            val columns: List<String>,
+            val element: Shape,
+            val key: Shape?,
+            val ownerKeySize: Int,
+            val isMap: Boolean,
+        ) : Field
+
+        data class Transient(override val name: String) : Field
     }
 
     sealed interface Shape {
@@ -145,6 +172,9 @@ internal class MappingModel {
     fun mapRegistrations(predicate: String, key: TypeModel, value: TypeModel): Mapped<List<Registration>> = attempt {
         listOf(Registration(predicate, columnsOf(key, "key") + columnsOf(value, "value"), emptySet()))
     }
+
+    /** The mapping of [cls], `Mapper.mapping(cls)`. */
+    fun mappingOf(cls: ClassModel): Mapped<ClassMapping> = attempt { mapping(cls) }
 
     /** The predicate of `input(values)`, `Mapper.predicateOf(T::class)`. */
     fun predicateOf(type: TypeModel): Mapped<String> = attempt {
@@ -190,7 +220,7 @@ internal class MappingModel {
     }
 
     private fun registerClass(predicate: String, m: ClassMapping, out: MutableList<Registration>, visited: MutableSet<String>) {
-        out += Registration(predicate, m.columns, if (m.isEntity) m.keyColumns.toSet() else emptySet())
+        out += Registration(predicate, m.columns, if (m.isEntity) m.keyColumns.toSet() else emptySet(), m)
         if (!visited.add(m.cls.id)) return
         fun entity(cls: ClassModel) {
             val target = mapping(cls)
@@ -211,7 +241,7 @@ internal class MappingModel {
                 shape(f.element)
                 shape(f.key)
             }
-            Field.Other -> Unit
+            is Field.Basic, is Field.Transient -> Unit
         }
     }
 
@@ -234,6 +264,9 @@ internal class MappingModel {
         classPredicate(known(cls)) ?: cls.simpleName?.replaceFirstChar { it.lowercase() } ?: throw Unsure("${cls.id} has no simple name")
 
     private fun mapping(cls: ClassModel, visiting: Set<String> = emptySet()): ClassMapping {
+        // The key of an entity is mapped with the entity as visiting (keyColumnsOf). kasp's Mapper then returns the
+        // entity's mapping if it has made it before, and fails if not: what it has made depends on what ran before.
+        if (cls.id in visiting && cls.id !in inProgress) throw Unsure("whether kasp's Mapper maps the key of ${cls.id} depends on what it mapped before")
         mappings[cls.id]?.let { return it }
         if (cls.id in inProgress && cls.id !in visiting) throw Unsure("kasp's Mapper does not finish on ${cls.id}")
         inProgress += cls.id
@@ -261,7 +294,7 @@ internal class MappingModel {
         for (p in ctor) {
             val anns = annotationsOf(p)
             if (anns.isTransient()) {
-                fields += Field.Other
+                fields += Field.Transient(p.name)
                 continue
             }
             if (p.property == null) fail("constructor parameter '${p.name}' is not a property")
@@ -280,11 +313,11 @@ internal class MappingModel {
                     }
                     if (!entity) fail("property '${p.name}': only entities (classes with an @AspId) can own associations")
                     pending += fields.size to p
-                    fields += Field.Other
+                    fields += Field.Transient(p.name) // replaced below
                 }
                 isBasic(pc) -> {
                     if (isId) idColumns += columns.size
-                    fields += Field.Other
+                    fields += Field.Basic(p.name, columns.size)
                     columns += column
                 }
                 keyColumnsOf(pc) != null -> {
@@ -292,7 +325,7 @@ internal class MappingModel {
                     val offset = columns.size
                     if (isId) idColumns += offset until offset + key.size
                     columns += if (key.size == 1) listOf(column) else key.map { "$column.$it" }
-                    fields += Field.Reference(pc)
+                    fields += Field.Reference(p.name, pc, key.size)
                 }
                 else -> {
                     val sub = mapping(pc, visiting + cls.id)
@@ -300,7 +333,7 @@ internal class MappingModel {
                     val offset = columns.size
                     if (isId) idColumns += offset until offset + sub.columns.size
                     columns += sub.columns.map { "$column.$it" }
-                    fields += Field.Embedded(sub)
+                    fields += Field.Embedded(p.name, sub)
                 }
             }
         }
@@ -331,10 +364,10 @@ internal class MappingModel {
         return if (type.cls.isSubclassOf(MAP)) {
             val key = shapeOf(argument(0), visiting + owner.id)
             val value = shapeOf(argument(1), visiting + owner.id)
-            Field.Association(predicate, ownerColumns + key.columns("key") + value.columns("value"), value, key)
+            Field.Association(p.name, predicate, ownerColumns + key.columns("key") + value.columns("value"), value, key, ownerKey.size, isMap = true)
         } else {
             val element = shapeOf(argument(0), visiting + owner.id)
-            Field.Association(predicate, ownerColumns + element.columns(p.name), element, null)
+            Field.Association(p.name, predicate, ownerColumns + element.columns(p.name), element, null, ownerKey.size, isMap = false)
         }
     }
 
@@ -366,11 +399,14 @@ internal class MappingModel {
                         is TypeModel.Class -> when {
                             !anns.isId() -> emptyList()
                             isBasic(t.cls) -> listOf(column)
-                            // A key that cannot be mapped is not a key; the mapping of the class reports why.
-                            else -> try {
-                                mapping(t.cls, setOf(cls.id)).columns.map { "$column.$it" }
-                            } catch (_: Fail) {
-                                emptyList()
+                            // A key that cannot be mapped is not a key; the mapping of the class reports why. It is
+                            // mapped as by a Mapper that has mapped nothing, which reaches the entity if anything can.
+                            else -> fresh {
+                                try {
+                                    mapping(t.cls, setOf(cls.id)).columns.map { "$column.$it" }
+                                } catch (_: Fail) {
+                                    emptyList()
+                                }
                             }
                         }
                     }
@@ -380,6 +416,20 @@ internal class MappingModel {
             }
         }
         return key.ifEmpty { null }
+    }
+
+    /**
+     * [block] with no class mappings made yet, as for a new `Mapper`: one made before stops the walk through
+     * embedded values, so a cycle back to the class whose key is mapped would go unseen. The mappings made stay.
+     */
+    private fun <T> fresh(block: () -> T): T {
+        val made = HashMap(mappings)
+        mappings.clear()
+        try {
+            return block()
+        } finally {
+            mappings.putAll(made)
+        }
     }
 
     // ------------------------------------------------------------------------------------------
