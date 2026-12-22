@@ -333,7 +333,7 @@ public class AspModule(
     }
 
     context(raise: Raise<KaspError>)
-    private fun collectSchemas(): Triple<Map<String, PredicateSchema>, Map<String, String>, Set<String>> {
+    internal fun collectSchemas(): Triple<Map<String, PredicateSchema>, Map<String, String>, Set<String>> {
         val schemas = LinkedHashMap<String, PredicateSchema>()
         val roots = LinkedHashMap<String, String>()
         val visited = HashSet<KClass<*>>()

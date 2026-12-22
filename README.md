@@ -218,8 +218,8 @@ the current contents of the collections it was given.
 ### Checking module text at compile time (optional)
 
 `kasp-check` is a plug-in for the Kotlin compiler that checks the ASP text given to modules while the
-Kotlin code compiles. A syntax error or an unsafe rule then fails the build at its line and column inside
-the string, instead of failing the first `solve()`. Add it to `kotlin-maven-plugin` as a dependency, in
+Kotlin code compiles. A syntax error, an unsafe rule or a column that the mapped class does not have then
+fails the build at its line and column inside the string, instead of failing the first `solve()`. Add it to `kotlin-maven-plugin` as a dependency, in
 the same version as kasp:
 
 ```xml
@@ -251,8 +251,37 @@ would reject whatever else the module holds:
 | `KASP_UNSAFE_RULE` | a variable that nothing binds |
 | `KASP_GROUNDING` | an aggregate without a comparison |
 | `KASP_NAVIGATION` | a navigation atom in a rule head |
+| `KASP_ARITY` | an atom with another arity than the predicate's schema; two inputs or outputs that map one predicate with two arities |
+| `KASP_COLUMN` | a column that the schema does not have (`person(agee: A)`), or a head atom in named notation that leaves out a column |
+| `KASP_SCHEMA` | named notation on a predicate that has no schema |
 | `KASP_INCOMPLETE` (warning) | a text that ends inside a statement, string or comment |
 | `KASP_CHECK_FAILED` (warning) | the plug-in could not check a text (for example a term nested hundreds deep) |
+
+The last three compare the text with the schemas that the module gets in the same function: from `input`
+and `output`, through the columns of the mapped classes, and from `schema(...)`. The messages are kasp's:
+
+```
+[ERROR] .../Team.kt:12:31 ASP: predicate 'person' has no column 'agee' (columns: name, age, address.city, address.zip) [KASP_COLUMN]
+```
+
+The plug-in works the columns out from the classes as kasp's `Mapper` does (basic values, enums, embedded
+values, entities and references, associations, `@AspId`, `@AspColumn`, `@AspTransient`, `@AspPredicate`
+and the JPA annotations), and checks a text only against what it is sure of:
+
+- **The module must be in view**: the receiver of `aspModule { }` or a local `val` that holds a module,
+  used only through its own members. A module that is passed to a function, returned or stored may get
+  other declarations there. Then an input made before the text still counts, if nothing that could register
+  the same predicate comes before it, but a missing schema, an output's columns and those of `schema(...)`
+  are not checked: a later `schema` call replaces an earlier one.
+- **A declaration must always be made**: one in a branch, a loop or a lambda (`if`, `forEach`, `run`) does
+  not count, nor one after a `return` out of the `aspModule { }` lambda, a call that passes the module on,
+  or `solve`.
+- **The types and predicates must be known**: a predicate in a variable, a class from a library or another
+  Maven module, a Java class, a value class, a type parameter or a module with its own `Mapper` makes the
+  plug-in check that predicate for syntax only.
+
+Navigation paths (`[e.hasSkill]`), the columns of `fromTable`, `fromQuery`, `fromSparql` and `fromGraph`,
+and sessions are not checked against schemas yet.
 
 Text is followed through string literals, raw strings, `+`, `const val`s, and `trimIndent`, `trimMargin`,
 `trim`, `trimStart` and `trimEnd`, which the plug-in applies as Kotlin does.
@@ -265,7 +294,8 @@ The check is sound only under a rule kasp itself does not enforce: **each text g
 `+` holds whole statements.** kasp joins a module's texts with line breaks, so a statement split over two
 texts still runs, but the plug-in checks the parts alone. It warns about a text that ends inside a
 statement (`KASP_INCOMPLETE`), and then checks no other text in the same compilation, since a module can be
-passed anywhere; that stays so if you `@Suppress("KASP_INCOMPLETE")` the warning.
+passed anywhere; that stays so if you `@Suppress("KASP_INCOMPLETE")` the warning. The exception is a module
+in view, as above, that is never passed on: its texts are still checked, unless one of them is the open one.
 
 What the plug-in cannot see, it cannot warn about:
 

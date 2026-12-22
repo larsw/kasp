@@ -5,10 +5,14 @@ import io.kasp.ground.CoreRewriter
 import io.kasp.ground.Grounder
 import io.kasp.module.withoutSchemas
 import io.kasp.syntax.Lexer
+import io.kasp.syntax.Atom
+import io.kasp.syntax.AtomPosition
 import io.kasp.syntax.Program
 import io.kasp.syntax.Statement
 import io.kasp.syntax.Tok
 import io.kasp.syntax.Token
+import io.kasp.syntax.atoms
+import kotlin.reflect.KType
 
 /**
  * What `kasp-check`, the compile-time check of ASP text, needs of the core: where the statements of a text
@@ -99,6 +103,82 @@ public object TextCheck {
             else -> Rest.None
         }
         return Statements(ranges, rest, tokens.lastOrNull()?.let { start(it) })
+    }
+
+    /**
+     * The atoms of [statement] that the schema rewriting of a module reads, each with whether it is in the head
+     * (where named notation must give the columns that are not generated): those whose arities are checked
+     * against the schemas, in the order the check reads them.
+     */
+    public fun atoms(statement: Statement): List<Pair<Atom, Boolean>> = statement.atoms().map { (atom, position) -> atom to (position == AtomPosition.HEAD) }.toList()
+
+    /**
+     * Where a predicate name may stand in [text] as the name of an atom: at [offset], the [predicate] (with a '-'
+     * right before it, classical negation, also as `-p`), the number of arguments of each of its argument vectors
+     * (one, or several for a pool `p(1,2;3)`, none for `p`), and the column names of named notation in its
+     * parentheses with their offsets. Function terms look the same and come too; the lexer stops at the first
+     * character it rejects.
+     */
+    public class Site(public val predicate: String, public val offset: Int, public val arities: Set<Int>, public val columns: List<Pair<String, Int>>)
+
+    public fun sites(text: String): List<Site> {
+        var lexer: Lexer? = null
+        either { Lexer(text, this).also { lexer = it }.tokenize() }
+        val tokens = lexer!!.tokens.filter { it.type != Tok.EOF }
+        val lineStarts = text.indices.filter { text[it] == '\n' }.map { it + 1 }.let { listOf(0) + it }
+        fun start(t: Token) = lineStarts[t.line - 1] + t.col - 1
+        val sites = ArrayList<Site>()
+        for ((i, t) in tokens.withIndex()) {
+            if (t.type != Tok.IDENT) continue
+            val arities = LinkedHashSet<Int>()
+            val columns = ArrayList<Pair<String, Int>>()
+            if (i + 1 < tokens.size && tokens[i + 1].type == Tok.LPAREN) {
+                var depth = 0
+                var arguments = 1
+                var j = i + 1
+                var argumentStart = true
+                while (j < tokens.size) {
+                    val type = tokens[j].type
+                    when {
+                        type == Tok.LPAREN || type == Tok.LBRACK || type == Tok.LBRACE -> depth++
+                        type == Tok.RPAREN || type == Tok.RBRACK || type == Tok.RBRACE -> depth--
+                    }
+                    if (depth == 0) break
+                    if (depth == 1 && type == Tok.COMMA) arguments++
+                    if (depth == 1 && type == Tok.SEMI) { arities += arguments; arguments = 1 }
+                    if (depth == 1 && argumentStart && type == Tok.IDENT) {
+                        var k = j
+                        while (k + 2 < tokens.size && tokens[k + 1].type == Tok.DOT && tokens[k + 2].type == Tok.IDENT) k += 2
+                        if (k + 1 < tokens.size && tokens[k + 1].type == Tok.COLON) {
+                            columns += (j..k step 2).joinToString(".") { tokens[it].text } to start(tokens[j])
+                        }
+                    }
+                    argumentStart = depth == 1 && (type == Tok.COMMA || type == Tok.SEMI) || depth == 1 && j == i + 1
+                    j++
+                }
+                val empty = j == i + 2
+                arities += if (empty) 0 else arguments
+            } else {
+                arities += 0
+            }
+            sites += Site(t.text, start(t), arities, columns)
+            if (i > 0 && tokens[i - 1].type == Tok.MINUS) sites += Site("-${t.text}", start(tokens[i - 1]), arities, columns)
+        }
+        return sites
+    }
+
+    /**
+     * The schemas that a module with these inputs and outputs (each a predicate with the type that `input` or
+     * `output` passes on, such as `typeOf<Iterable<T>>()`) collects when it is solved, by predicate: the columns
+     * and the key columns that a rule head may leave out. For the test that compares kasp-check's own mapping
+     * with kasp's.
+     */
+    context(_: arrow.core.raise.Raise<KaspError>)
+    public fun schemas(inputs: List<Pair<String, KType>>, outputs: List<Pair<String, KType>>): Map<String, Pair<List<String>, Set<Int>>> {
+        val module = AspModule()
+        inputs.forEach { (predicate, type) -> module.addInput(predicate, null, type, null) }
+        outputs.forEach { (predicate, type) -> module.output(Relation<Any>(predicate, type)) }
+        return module.collectSchemas().first.mapValues { (_, schema) -> schema.columns to schema.generatedColumns }
     }
 
     /**

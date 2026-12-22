@@ -602,6 +602,113 @@ differs from the design above:
   purpose. `Review18Spec`, `Review18bSpec` and `Review18cSpec` hold the reviews' cases; the trimming functions are compared with the standard library over random strings
   with `\r`, tabs, unicode white space and holes.
 
+## Stage 2 as built
+
+Stage 2 checks module texts against the schemas the module gets in the same function. What it reports is in
+the [README](../README.md#checking-module-text-at-compile-time-optional). Where it differs from the design
+above, and why:
+
+- **Diagnostics.** `KASP_ARITY` (a positional atom with another arity than the schema; and, at the second
+  declaration, an `input` or `output` that maps a predicate with another arity than one before it,
+  "conflicting mappings"), `KASP_COLUMN` (a column the winning schema does not have; a head atom in named
+  notation that leaves out a column that is not generated) and `KASP_SCHEMA` (named notation on a predicate
+  that certainly has no schema). The messages are kasp's own, built from `KaspError`. kasp's `UnknownColumn`
+  lists the columns and makes no "did you mean" suggestion, so neither does the plug-in. `KASP_MAPPING`
+  (a class that kasp cannot map, at its `input` or `output`) is left for stage 3: the plug-in knows these
+  failures (`Mapped.Fails`, tested below), but does not report them yet.
+- **Module scopes.** A scope starts at an origin: the lambda of `aspModule { }` (its receiver), or a local
+  `val` that holds `aspModule(...)` or `AspModule()`; the `val`'s block is part of the scope. Every reference
+  to the module in the scope is classified: the receiver of an `AspModule` member (a text, `input`,
+  `output`, `schema`, `source` and its kin, `facts`, `constant`, the settable properties; `solve`,
+  `program`, `first`, `selection` and `session` count as solving), a statement whose value is dropped, a
+  local `val` that aliases it (`val m = this`), the result of a member that returns the module (`rules`,
+  `input`, `schema`, `source`, `facts`, `constant`), or a `return` that ends the lambda. Anything else is an
+  **escape** at that offset: passing it to a function (also an extension such as `fromTable`), returning it
+  from the function, storing it, capturing it in another lambda, a member the plug-in does not know. A
+  scope without escapes is **closed**. The module returned by the lambda counts as an escape only at the end
+  of the `aspModule(...)` call, so the declarations inside stay usable.
+- **Certain declarations.** A declaration is relied on for a text at offset `at` if it is a statement of
+  the scope's own block (not in `if`, `when`, a loop, `try` or a lambda such as `run { }`, though through
+  an alias or a chain of members that return the module), and either it ends before `at` (and no `return`
+  can leave the lambda before it, unless the text is in the lambda after that `return`), or nothing before
+  it escapes, solves the module or returns from the lambda. The differential test found the second half of
+  the first case: a declaration after `if (f) return@aspModule` inside the lambda, and a text added to the
+  `val` that holds the module after the lambda, gave a false error.
+- **Arity** comes from a certain `input` or `output` if every known `input` and `output` of the scope
+  that registers the predicate gives it one arity. That holds in open scopes too, as the design says: two
+  registrations of one predicate with two arities always fail in `collectSchemas`, whichever comes first.
+  From `schema(...)` it is taken only in a closed scope where every `schema` call that may be for the
+  predicate is for it with the same columns: a later `schema` call, in a caller, replaces an earlier one.
+  The design table allowed `schema` in open scopes too, which was wrong.
+- **Columns and head columns** need the schema that wins. That is the first certain `input` that registers
+  the predicate if no escape and no source comes before it and every input before it is known and registers
+  the predicate with the same columns or not at all. Otherwise, in a closed scope with no input or source
+  that may register the predicate, it is the first certain `output` (with every output known), and then a
+  declared schema as above. This is narrower than the design, which wanted every declaration of the
+  predicate to be certain. An input that comes first wins whatever else is added later, so a later escape
+  does not matter.
+- **No schema** (`KASP_SCHEMA`): a closed scope where no declaration may register the predicate. A source
+  with a predicate that is not a constant, an input of an unknown type or under another `Mapper` may
+  register anything.
+- **Conflicts** are reported at an `input` or `output` (a statement of the scope, with known
+  registrations) that registers a predicate with another arity than an `input` or `output` before it in
+  kasp's order (inputs in code order, then outputs) that is certain when it runs. A first version ignored a
+  `return` between the two; the snippet test `conflictAfterReturn` keeps that case. Conflicts with
+  `schema(...)` and sources are not checked.
+- **Not checked**: navigation atoms (stage 3), `#show` (kasp does not check it either), the columns of
+  sources (`source(p, columns)`, `fromTable`, `fromQuery`, `fromSparql`, `fromGraph`: read when the module
+  is solved), sessions and `session.add { }`, predicates that are not constants, modules with another
+  `Mapper` (a class may be a basic value through a codec), and types the plug-in does not read (below).
+- **Mapping without reflection** is the design's first option: `MappingModel` (in `io.kasp.check`, no
+  compiler classes) mirrors `Mapper.buildMapping`, `keyColumnsOf`, `shapeOf` and `AspModule.collectSchemas`
+  case by case over a small class model; `FirClasses` builds that model from FIR. The result is three-valued.
+  A class is **unknown**, which skips every check that needs it, if it is not a Kotlin class of this
+  compilation (a library, another Maven module, the JDK: their annotations and properties are not read),
+  local, inner, a value class, an `expect` class, an object or annotation, or a subclass of a Java class; if
+  a plain constructor parameter may match a property declared in a supertype or the class body; or if an
+  annotation argument is not a constant. A type parameter is unknown at the call (`input("box", values)`
+  with `values: List<Box<T>>`) and unsupported inside a class, as for kasp. Kotlin's built-in interfaces
+  (`List`, `Set`, `Map`, ...) are read as interfaces without a constructor, which is what kotlin-reflect sees.
+  Where kasp's `Mapper` would not finish (a class whose key embeds itself), the plug-in gives up too.
+- **Closed scopes and split statements.** Stage 1 switches off every text of a compilation when one text in
+  it ends inside a statement. A closed scope cannot receive a text from anywhere else, so its texts are now
+  checked unless one of them is the open one; the warning itself is unchanged. This is the only softening:
+  an open scope still switches off with the compilation.
+- **Core entry points** (`@KaspInternalApi`, no behaviour change): `TextCheck.atoms(statement)` (the atoms
+  that `validateArities` and the rewriter visit, with whether each is in a head), `TextCheck.sites(text)` (the
+  offsets of predicate names, their arities per argument vector and the names and offsets of named columns,
+  by a token scan, to place findings), and `TextCheck.schemas(inputs, outputs)` for the comparison test,
+  which builds a module from types and returns what `collectSchemas` makes of it. `collectSchemas` became
+  `internal` instead of `private` for that.
+- **Test hook.** With the system property `kasp.check.dumpSchemas` set to a file, the plug-in appends what
+  it computed for every `input` and `output` (known registrations, a certain failure or why it does not
+  know). Only the tests set it.
+- **Tests.**
+  - `SchemaPluginSpec`: snippets with positions (arities, columns, heads, entities and references,
+    outputs with generated ids, maps, declared schemas, conflicts, text before the input, a return in the
+    lambda), and a file of modules where kasp may accept the text or the plug-in cannot be sure (branches,
+    escapes, solving, returns, parameters, custom mapper, open scopes, generics, reified and non-constant
+    predicates, conflicts in branches or after a return).
+  - `MapperComparisonSpec`: a hand-made corpus (about 55 declarations: basic values, enums, embedded values,
+    entities with `@AspId`, `@Id` and `@EmbeddedId`, references, associations through every annotation,
+    maps, `@AspColumn` and JPA names on parameter, property, field and getter, transient parameters, codecs,
+    nullable types, type aliases, generics, interfaces, objects, value classes, Java and library classes,
+    failures) and 60 random sets of classes, each declared as an `Iterable` input, a `Map` input and an output.
+    The plug-in's schemas are compared with what kasp's `collectSchemas` makes of the compiled classes:
+    equal where known, `ArityMismatch` where the plug-in's registrations conflict, `MappingError` where it
+    says the mapping fails. About 690 declarations per build (323 known, 311 failing, 35 unknown); two more
+    seeds at four times the size (about 5,000 declarations) showed no difference.
+  - `SchemaDifferentialSpec`: 300 random modules over random classes, declaring inputs, outputs, schemas
+    and sources in random order, in branches, after early returns, through aliases, in `run { }` and
+    `forEach { }`, passed to helpers that declare more, and extended by the function that returns them.
+    Each is built and solved for every value of its two flags, and every statement records whether it ran;
+    each finding must fail every run in which its statement ran. Two soundness bugs came out of it (the
+    conflict and the certainty cases above). About a fifth of the modules get findings.
+  - `CorpusSpec`: kasp's tests now give five stage-2 findings, each on a module that the test expects kasp
+    to reject (listed with what kasp says); the README's Kotlin blocks with modules are compiled with a small
+    prelude and must give no finding while the plug-in knows the schemas of `node`, `arc`, `people` and
+    `inTeam`.
+
 ## Prototypes
 
 The prototypes are not in the repository. They lived in the session's scratch directory and used a separate
