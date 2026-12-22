@@ -215,6 +215,90 @@ module.constant("limit", 3)            // #const limit = 3.
 Inputs are mapped when the module is *solved*, not when they are declared, so a module sees
 the current contents of the collections it was given.
 
+### Checking module text at compile time (optional)
+
+`kasp-check` is a plug-in for the Kotlin compiler that checks the ASP text given to modules while the
+Kotlin code compiles. A syntax error or an unsafe rule then fails the build at its line and column inside
+the string, instead of failing the first `solve()`. Add it to `kotlin-maven-plugin` as a dependency, in
+the same version as kasp:
+
+```xml
+<plugin>
+    <groupId>org.jetbrains.kotlin</groupId>
+    <artifactId>kotlin-maven-plugin</artifactId>
+    <version>${kotlin.version}</version>
+    <!-- executions and configuration as before -->
+    <dependencies>
+        <dependency>
+            <groupId>io.kasp</groupId>
+            <artifactId>kasp-check</artifactId>
+            <version>${kasp.version}</version>
+        </dependency>
+    </dependencies>
+</plugin>
+```
+
+```
+[ERROR] .../Team.kt:9:9 ASP: unsafe variable(s) Y in rule: lonely(Y) :- person(X). [KASP_UNSAFE_RULE]
+```
+
+It checks the text of `AspModule.rules`, `+=` and `+`, statement by statement, and reports only what kasp
+would reject whatever else the module holds:
+
+| Diagnostic | What |
+|---|---|
+| `KASP_SYNTAX` | a syntax error, at kasp's token |
+| `KASP_UNSAFE_RULE` | a variable that nothing binds |
+| `KASP_GROUNDING` | an aggregate without a comparison |
+| `KASP_NAVIGATION` | a navigation atom in a rule head |
+| `KASP_INCOMPLETE` (warning) | a text that ends inside a statement, string or comment |
+| `KASP_CHECK_FAILED` (warning) | the plug-in could not check a text (for example a term nested hundreds deep) |
+
+Text is followed through string literals, raw strings, `+`, `const val`s, and `trimIndent`, `trimMargin`,
+`trim`, `trimStart` and `trimEnd`, which the plug-in applies as Kotlin does.
+A statement with a template hole (`${x}`) is not checked, nor anything after a hole whose type is not a
+number or `Boolean`, nor text the compiler does not know (a variable, a function result). Predicates that
+nothing defines are not errors in ASP and are not reported. `Kasp.solve(text)`, sessions and assumptions
+are not checked yet.
+
+The check is sound only under a rule kasp itself does not enforce: **each text given to `rules`, `+=` or
+`+` holds whole statements.** kasp joins a module's texts with line breaks, so a statement split over two
+texts still runs, but the plug-in checks the parts alone. It warns about a text that ends inside a
+statement (`KASP_INCOMPLETE`), and then checks no other text in the same compilation, since a module can be
+passed anywhere; that stays so if you `@Suppress("KASP_INCOMPLETE")` the warning.
+
+What the plug-in cannot see, it cannot warn about:
+
+- **Other compilations.** A text left open in the main sources when the tests are compiled, in another
+  Maven module, or in a library goes unnoticed, and a text that continues it can get a false error such as
+  `KASP_UNSAFE_RULE`, with no warning. The same goes for incremental compilation
+  (`-Dkotlin.compiler.incremental=true` with Maven, the default with Gradle), which compiles only the
+  changed files: a clean build can warn and succeed and the next incremental build fail.
+- **Template values.** A text that ends with a template (`"p(X) :- $rest"`) is taken to be whole, and a
+  template value is taken to open or close no string, comment or bracket (`"person(\"$name\")."` is
+  fine; a `$header` that ends in a `%` comment is not).
+
+If you meet one of these, finish the statement in the text that starts it.
+
+`@Suppress("KASP_UNSAFE_RULE")` (or another name from the table) on a declaration silences that kind there.
+To make every finding a warning, pass an option to the compiler:
+
+```xml
+<configuration>
+    <args>
+        <arg>-P</arg>
+        <arg>plugin:io.kasp.check:severity=warning</arg>
+    </args>
+</configuration>
+```
+
+The plug-in is built for the Kotlin version of its kasp release (2.5.0 for this one). Under another
+Kotlin version it gives one warning and checks nothing; the build goes on, unless warnings are errors
+(`-Werror`, `<arg>-Werror</arg>`). That warning has no place in the source, so `@Suppress` cannot reach it;
+`<arg>plugin:io.kasp.check:versionWarning=false</arg>` (after `<arg>-P</arg>`) leaves it out.
+`-Werror` also fails the build on `KASP_INCOMPLETE` and `KASP_CHECK_FAILED`, which `@Suppress` can
+silence. IntelliJ does not run the plug-in while you type.
+
 ### Solving repeatedly
 
 A *session* is a program that is solved several times, under different assumptions, and grows in
@@ -811,7 +895,10 @@ kasp/src/main/kotlin/io/kasp/        the library (io.kasp:kasp)
   cli/       command-line front end
 kasp-rdf/src/main/kotlin/io/kasp/rdf/   RDF via SPARQL on Apache Jena (io.kasp:kasp-rdf)
 kasp-rdf/src/test/kotlin/io/kasp/rdf/   Fuseki integration tests; demo/ the map-coloring demo
+kasp-check/src/main/kotlin/io/kasp/check/   compile-time check of module text (io.kasp:kasp-check):
+                                            checks in io.kasp.check, the compiler plug-in in fir/
 docs/
+  compile-time-check.md   design of kasp-check
   whitepaper/        whitepaper source (LaTeX) and benchmark programs (bench/)
 scripts/             benchmark, Fuseki demo, and whitepaper build
 ```

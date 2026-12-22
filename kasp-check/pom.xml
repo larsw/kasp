@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.kasp</groupId>
+        <artifactId>kasp-parent</artifactId>
+        <version>0.7.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>kasp-check</artifactId>
+    <packaging>jar</packaging>
+
+    <name>kasp-check</name>
+    <description>
+        A Kotlin compiler plug-in (K2) that checks the ASP text of kasp modules while the code is compiled:
+        syntax errors, unsafe rules and other errors of single statements fail the build at their place
+        in the string. Built for one Kotlin version: the kotlin.version of this release.
+    </description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.kasp</groupId>
+            <artifactId>kasp</artifactId>
+        </dependency>
+        <!-- The compiler that loads the plug-in provides its classes -->
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-compiler-embeddable</artifactId>
+            <version>${kotlin.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Test -->
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-runner-junit5-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-assertions-core-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-property-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kotest</groupId>
+            <artifactId>kotest-assertions-arrow-jvm</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The class path of the corpus check, which compiles the tests of kasp and kasp-rdf with the plug-in -->
+        <dependency>
+            <groupId>io.kasp</groupId>
+            <artifactId>kasp-rdf</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.persistence</groupId>
+            <artifactId>jakarta.persistence-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.jena</groupId>
+            <artifactId>jena-fuseki-main</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- the Kotlin version the plug-in is built for, read by its version guard -->
+                <directory>src/main/resources-filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.jetbrains.kotlin</groupId>
+                <artifactId>kotlin-maven-plugin</artifactId>
+                <configuration>
+                    <args combine.children="append">
+                        <arg>-opt-in=io.kasp.KaspInternalApi</arg>
+                        <arg>-opt-in=org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi</arg>
+                    </args>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The tests run the compiler in process -->
+                    <argLine>@{argLine} -Xmx1g</argLine>
+                    <systemPropertyVariables>
+                        <kasp.check.classes>${project.build.outputDirectory}</kasp.check.classes>
+                        <kasp.root>${project.basedir}/..</kasp.root>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Coverage of kasp-check only, not of the compiler its tests run -->
+                    <includes>
+                        <include>io/kasp/check/**</include>
+                    </includes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

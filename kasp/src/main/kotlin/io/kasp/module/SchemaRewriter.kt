@@ -67,27 +67,13 @@ internal class SchemaRewriter(
     private fun statement(st: Statement): Statement {
         var fresh = 0
         val anonymous = { Term.Var("_n${++fresh}") }
-        val inBody = { a: Atom -> atom(a, head = false, anonymous) }
-        val inHead = { a: Atom -> atom(a, head = true, anonymous) }
-        fun body(ls: List<Literal>) = ls.map { it.mapAtoms(inBody) }
-        return when (st) {
-            is Rule -> Rule(
-                when (val h = st.head) {
-                    null -> null
-                    is Disjunction -> Disjunction(h.atoms.map(inHead))
-                    is Choice -> h.copy(elements = h.elements.map { ChoiceElement(inHead(it.atom), body(it.condition)) })
-                },
-                body(st.body),
-            )
-            is WeakConstraint -> st.copy(body = body(st.body))
-            is ShowDirective -> st
-        }
+        return st.mapAtoms(inHead = { atom(it, head = true, anonymous) }, inBody = { atom(it, head = false, anonymous) })
     }
 
     context(_: Raise<KaspError>)
     private fun atom(a: Atom, head: Boolean, anonymous: () -> Term): Atom = when {
         a.isNavigation -> {
-            if (head) raise(KaspError.MappingError(a.toString(), "navigation atoms cannot occur in rule heads"))
+            if (head) navigationInHead(a)
             navigation(a)
         }
         a.isNamed -> named(a, head, anonymous)
@@ -221,3 +207,39 @@ internal class SchemaRewriter(
         }
     }
 }
+
+/** [st] with [inHead] applied to the atoms of its head and [inBody] to all others. */
+private fun Statement.mapAtoms(inHead: (Atom) -> Atom, inBody: (Atom) -> Atom): Statement {
+    fun literals(ls: List<Literal>) = ls.map { it.mapAtoms(inBody) }
+    return when (this) {
+        is Rule -> Rule(
+            when (val h = head) {
+                null -> null
+                is Disjunction -> Disjunction(h.atoms.map(inHead))
+                is Choice -> h.copy(elements = h.elements.map { ChoiceElement(inHead(it.atom), literals(it.condition)) })
+            },
+            literals(body),
+        )
+        is WeakConstraint -> copy(body = literals(body))
+        is ShowDirective -> this
+    }
+}
+
+context(_: Raise<KaspError>)
+private fun navigationInHead(a: Atom): Nothing = raise(KaspError.MappingError(a.toString(), "navigation atoms cannot occur in rule heads"))
+
+/**
+ * [st] as the checks before grounding see it after [SchemaRewriter], whatever the schemas are: a named atom
+ * is the atom of the terms it gives (the last one of a column named twice), a navigation atom in a body the
+ * atom of its arguments. The rewriter only adds anonymous variables or constants for the columns left out,
+ * and defines the path by a rule of its own, so it binds and needs the same variables. A navigation atom in a
+ * head is an error with any schemas.
+ */
+context(_: Raise<KaspError>)
+internal fun withoutSchemas(st: Statement): Statement = st.mapAtoms(
+    inHead = { a -> if (a.isNavigation) navigationInHead(a) else a.positional() },
+    inBody = { a -> if (a.isNavigation) Atom("${AUX_PREFIX}nav", a.args) else a.positional() },
+)
+
+private fun Atom.positional(): Atom =
+    if (names == null) this else Atom(predicate, names.indices.associateBy { names[it] }.values.sorted().map { args[it] })
