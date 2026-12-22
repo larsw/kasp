@@ -28,6 +28,18 @@ class TextCheckSpec : FunSpec({
         statements("a.\nb & c.").second shouldBe TextCheck.Rest.Error(3, 5, "unexpected character '&'")
     }
 
+    test("a text may begin with the value of an #external before it, and then its first statement may be one too") {
+        statements("[false] #external e. [true] :- q.").first shouldBe listOf("[false] #external e. [true]", ":- q.")
+        statements("[true] :~ p. [1@1] q.").first shouldBe listOf("[true] :~ p. [1@1]", "q.")
+    }
+
+    test("the offset of the last token, before a comment, an unterminated string or a rejected character") {
+        TextCheck.statements("a. b(c) % d").lastToken shouldBe 6
+        TextCheck.statements("a. b(\"c").lastToken shouldBe 4
+        TextCheck.statements("a & b").lastToken shouldBe 0
+        TextCheck.statements(" % x").lastToken shouldBe null
+    }
+
     test("errors before grounding, whatever the schemas: unsafe variables, aggregates without comparison, navigation in heads") {
         errors("p(X) :- q(Y). r(N) :- not person(name: N). s(X) :- [e.p](X). t :- #count{ X : u(X) }.").map { it::class } shouldBe
             listOf(KaspError.UnsafeRule::class, KaspError.UnsafeRule::class, KaspError.GroundingError::class)

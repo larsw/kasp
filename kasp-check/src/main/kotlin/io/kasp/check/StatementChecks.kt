@@ -76,17 +76,31 @@ internal object StatementChecks {
     fun endsInsideStatement(text: AspText): Boolean = openEnd(text) != null
 
     /**
-     * The source range of the unfinished statement, string or comment at the end of [text], or null. After a
-     * hole that is not numeric, the known text that follows it is read alone: `"$s p(X) :- q(X),"` ends
-     * inside a statement whatever `s` is. A hole that itself leaves a statement, string or comment open is
-     * not seen, nor is one at the very end.
+     * The source range of the unfinished statement, string or comment at the end of [text], or null.
+     *
+     * After a hole that is not numeric, the end counts as unfinished only if that cannot depend on the hole's
+     * value, taken to open or close no string, comment or bracket: the known text after the hole, read alone,
+     * ends inside a statement and holds no '"', '%', '[' or ']' (which a value could pair with), and the
+     * whole text, with each such hole as a space, ends inside a statement with its last token in that rest,
+     * so that a hole inside an ASP string or comment (`person("$name").`, `% about $who`) is read as being
+     * there, and the rest is code, not part of a comment that known text before the hole began. A hole that is not
+     * [neutral][Piece.Hole.neutral] makes the end unknown. Not seen: a text that
+     * ends with such a hole, and a value that opens or closes a string, comment or bracket.
      */
     private fun openEnd(text: AspText): IntRange? {
         val last = text.pieces.indexOfLast { it is Piece.Hole && !it.numeric }
-        val assembled = (if (last < 0) text else AspText(text.pieces.drop(last + 1))).assemble()
-        val rest = TextCheck.statements(assembled.text).rest as? TextCheck.Rest.Open ?: return null
-        return assembled.source(rest.start until assembled.text.length)
+        val tail = (if (last < 0) text else AspText(text.pieces.drop(last + 1))).assemble()
+        val rest = TextCheck.statements(tail.text).rest as? TextCheck.Rest.Open ?: return null
+        if (last >= 0) {
+            if (tail.text.any { it in PAIRED } || text.pieces.any { it is Piece.Hole && !it.neutral }) return null
+            val whole = text.withHolesAsSpaces()
+            val read = TextCheck.statements(whole)
+            if (read.rest !is TextCheck.Rest.Open || (read.lastToken ?: -1) < whole.length - tail.text.length) return null
+        }
+        return tail.source(rest.start until tail.text.length)
     }
+
+    const val PAIRED = "\"%[]"
 
     /**
      * Whether a text the compiler does not know is in [range] or right after it. The lexer looks one character

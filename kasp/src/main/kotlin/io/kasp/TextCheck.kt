@@ -17,8 +17,11 @@ import io.kasp.syntax.Token
  */
 @KaspInternalApi
 public object TextCheck {
-    /** The statements of a text: [ranges] of character offsets, and what comes after the last one. */
-    public class Statements(public val ranges: List<IntRange>, public val rest: Rest)
+    /**
+     * The statements of a text: [ranges] of character offsets, what comes after the last one, and the offset
+     * of the last token the lexer read ([lastToken], null if none).
+     */
+    public class Statements(public val ranges: List<IntRange>, public val rest: Rest, public val lastToken: Int? = null)
 
     /** The text after the last whole statement. */
     public sealed interface Rest {
@@ -68,7 +71,9 @@ public object TextCheck {
                 Tok.RBRACK -> depth = maxOf(0, depth - 1)
                 Tok.DOT -> if (depth == 0 && !inColumn(i)) {
                     var last = i
-                    val opening = tokens[first]
+                    // The value of an `#external` at the end of the text before may come first: `[true] :~ p.`
+                    val value = at(first, Tok.LBRACK) && at(first + 1, Tok.IDENT) && at(first + 2, Tok.RBRACK) && first + 3 < i
+                    val opening = tokens[if (value) first + 3 else first]
                     if (opening.type == Tok.WIF && at(i + 1, Tok.LBRACK)) {
                         last = (i + 1 until tokens.size).firstOrNull { at(it, Tok.RBRACK) } ?: break
                     } else if (opening.type == Tok.WIF && i + 1 == tokens.size) {
@@ -78,7 +83,7 @@ public object TextCheck {
                     ) {
                         last = i + 3
                     }
-                    ranges += start(opening)..start(tokens[last])
+                    ranges += start(tokens[first])..start(tokens[last])
                     first = last + 1
                     i = last
                 }
@@ -93,7 +98,7 @@ public object TextCheck {
             from != null -> Rest.Open(from)
             else -> Rest.None
         }
-        return Statements(ranges, rest)
+        return Statements(ranges, rest, tokens.lastOrNull()?.let { start(it) })
     }
 
     /**

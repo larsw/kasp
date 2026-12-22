@@ -261,14 +261,24 @@ number or `Boolean`, nor text the compiler does not know (a variable, a function
 nothing defines are not errors in ASP and are not reported. `Kasp.solve(text)`, sessions and assumptions
 are not checked yet.
 
-The check relies on a rule kasp itself does not enforce: **each text given to `rules`, `+=` or `+` holds
-whole statements.** kasp joins a module's texts with line breaks, so a statement split over two texts
-still runs, but the plug-in would check the parts alone. It warns about a text that ends inside a
-statement, and then checks no other text in the same compilation (the main or the test sources of a
-Maven module), since a module can be passed anywhere; it stays so if you `@Suppress("KASP_INCOMPLETE")`
-the warning. A text whose end the compiler does not know (`"p(X) :- $rest"`) is taken to be whole, and
-so is one whose template value leaves a string or comment open; split statements there go unnoticed and
-may give false errors.
+The check is sound only under a rule kasp itself does not enforce: **each text given to `rules`, `+=` or
+`+` holds whole statements.** kasp joins a module's texts with line breaks, so a statement split over two
+texts still runs, but the plug-in checks the parts alone. It warns about a text that ends inside a
+statement (`KASP_INCOMPLETE`), and then checks no other text in the same compilation, since a module can be
+passed anywhere; that stays so if you `@Suppress("KASP_INCOMPLETE")` the warning.
+
+What the plug-in cannot see, it cannot warn about:
+
+- **Other compilations.** A text left open in the main sources when the tests are compiled, in another
+  Maven module, or in a library goes unnoticed, and a text that continues it can get a false error such as
+  `KASP_UNSAFE_RULE`, with no warning. The same goes for incremental compilation
+  (`-Dkotlin.compiler.incremental=true` with Maven, the default with Gradle), which compiles only the
+  changed files: a clean build can warn and succeed and the next incremental build fail.
+- **Template values.** A text that ends with a template (`"p(X) :- $rest"`) is taken to be whole, and a
+  template value is taken to open or close no string, comment or bracket (`"person(\"$name\")."` is
+  fine; a `$header` that ends in a `%` comment is not).
+
+If you meet one of these, finish the statement in the text that starts it.
 
 `@Suppress("KASP_UNSAFE_RULE")` (or another name from the table) on a declaration silences that kind there.
 To make every finding a warning, pass an option to the compiler:

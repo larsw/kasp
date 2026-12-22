@@ -524,16 +524,34 @@ differs from the design above:
   may start inside a string, a comment or a navigation path, so where its statements end is unknown too.
   A text that ends inside a statement is always a warning, also when the next text completes the statement,
   and its last statement is not checked. `@Suppress("KASP_INCOMPLETE")` hides the warning but the checks
-  stay off. After a hole that is not numeric, the known rest of the text is read alone for this:
-  `"$s p(X) :- q(X),"` ends inside a statement. Not seen, and left to the contract: a text that ends with
-  such a hole, and a hole whose value leaves a string, comment or bracket open. The files are found through
-  the session's `FirProvider` (`getFirFilesByPackage` for every package name), read once per compilation.
-  Main and test sources are separate compilations, and so are the modules of a multiplatform project.
+  stay off. After a hole that is not numeric, a text counts as ending inside a statement only when that
+  cannot depend on the hole's value, which is taken to open or close no string, comment or bracket: the
+  known rest after the hole, read alone, ends inside a statement and holds no `"`, `%`, `[` or `]`, and the
+  whole text with each such hole as a space ends inside a statement too, with its last token in that rest
+  (not in a comment that known text before the hole began). So `"$s p(X) :- q(X),"` ends inside
+  a statement, and `person("$name").` and `%* about $who *% p.` do not. (63048c7 read the rest alone
+  only, which gave false warnings for a hole in an ASP string or comment, and with them switched off the
+  checks of the whole compilation: second review.) A hole made by trimming a text with a hole in it, whose
+  known parts hold one of those characters, makes the end unknown. Not seen: a text that ends with such a
+  hole, a value that opens or closes a string, comment or bracket (`$header` ending in a `%` comment), and
+  a `"` or `%` after the hole (`person("$name"). p(X) :- q(X),`). The files are found through the
+  session's `FirProvider` (`getFirFilesByPackage` for every package name), read once per compilation.
+- **Across compilations.** The contract is what makes the check sound, and it cannot be enforced beyond one
+  compilation. A text left open in another compilation (main sources when the tests are compiled, another
+  Maven module, a library, a multiplatform module) is not seen, so a text that continues it can get a false
+  `KASP_UNSAFE_RULE` without any warning. Incremental compilation (`-Dkotlin.compiler.incremental=true`,
+  Gradle's default) shows only the changed files, so a clean build can warn and succeed and the next
+  incremental build fail. Nothing is built against this: remembering open texts in a file between builds
+  would need a place in the build output that the compiler does not give a plug-in, and an incremental
+  build does not recompile the files that continue a changed text anyway. The README says so and gives the
+  fix, finishing the statement in the text that starts it; the review's test of it is kept, disabled, in
+  `Review18bSpec`.
 - **Statement boundaries.** A `.` ends a statement only outside square brackets (navigation paths) and
   outside a dotted column name (`address.city:`). Where the splitter is unsure it keeps two statements
   together, which still parse as in the whole text. The weight of a weak constraint and the `[true]` value of
   `#external` after the `.` belong to the statement. A text that starts with what can be such a value
-  (`[x]`) does not have its first statement checked, since it may continue the text before.
+  (`[x]`) does not have its first statement checked, since it may continue the text before; what follows
+  such a value is read as the statement it opens, so that `[false] #external e. [true]` keeps its own value.
 - **Look-ahead at holes.** kasp's lexer reads one character ahead (`#` before `show`, `.` before `.`,
   `!` before `=`), so a statement or a rejected character right before a hole or at the end of a truncated
   text is not checked either.
@@ -554,11 +572,15 @@ differs from the design above:
   no check, the build succeeds. Kotlin 2.3.21 cannot compile against kasp itself (its `kotlin-reflect`
   2.5.0 dependency), with or without kasp-check.
 - **Core entry points** (`@KaspInternalApi`, no behaviour change): `TextCheck.statements(text)` (statement
-  ranges by kasp's lexer, and what follows the last one), `TextCheck.compileErrors(statements)` (schema-free
+  ranges by kasp's lexer, what follows the last one, and the offset of the last token), `TextCheck.compileErrors(statements)` (schema-free
   rewriting, core rewriting and `Grounder.compile`, which runs `compileAll`'s checks without grounding),
   `withoutSchemas` in `SchemaRewriter` (named atoms as positional ones, navigation in a body as an atom,
-  in a head the mapping error), and `Lexer.tokens`, the tokens read before a lexer error. Parse spans were not
-  needed: kasp's parse errors carry a line and column, which map back through the text model.
+  in a head the mapping error), and `Lexer.tokens`, the tokens read before a lexer error. Two of these touch
+  existing code without changing what it does: the lexer now keeps its token list in a field (so that the
+  tokens before an error can be read), and `SchemaRewriter` takes the walk over a statement's atoms out
+  into `mapAtoms`, which `withoutSchemas` shares; `GroundingGoldenSpec` and kasp's other tests pass
+  unchanged. Parse spans were not needed: kasp's parse errors carry a line and column, which map back
+  through the text model.
 - **Tests.** Snippets compiled in process with the plug-in, with positions (`PluginSpec`); the checking core
   on hand-made texts, and `trimMargin` against the standard library (`StatementChecksSpec`); every program in
   kasp's and kasp-rdf's tests, `examples/` and the README must give no finding, except three in tests that
@@ -566,8 +588,10 @@ differs from the design above:
   every reported error must be an error at run time and a syntax error a parse error (`DifferentialSpec`,
   400 modules per build, more with `-Dkasp.fuzz.factor=N -Dkasp.fuzz.seedOffset=K`). Its texts include
   trimmed parts followed by more text, and half its modules are mostly valid. It compiles all cases
-  together (where only `KASP_INCOMPLETE` may come), then those without such a text. `Review18Spec` holds
-  the review's cases; the trimming functions are compared with the standard library over random strings
+  together (where only `KASP_INCOMPLETE` may come, and only for a text that ends inside a statement at run
+  time unless a template value holds one of `"%[]*`), then those without such a text; templates inside
+  ASP strings and comments are generated on purpose. `Review18Spec` and `Review18bSpec` hold the reviews'
+  cases; the trimming functions are compared with the standard library over random strings
   with `\r`, tabs, unicode white space and holes.
 
 ## Prototypes

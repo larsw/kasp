@@ -65,6 +65,7 @@ class StatementChecksSpec : FunSpec({
 
     test("a text that begins with what may be the value of an #external declaration before it") {
         findings("[true] p(X).").shouldBeEmpty()
+        findings(" [false] #external e(X) : q(X,Y). [true] :- q(X,Y), Y < 2, X = Y.").shouldBeEmpty()
         findings("[e.p](X) :- q(X).") shouldBe listOf(Triple(Kind.NAVIGATION, 0, 17))
     }
 
@@ -135,6 +136,24 @@ class StatementChecksSpec : FunSpec({
         StatementChecks.endsInsideStatement(text(null, " p(X) :- q(X),")) shouldBe true
         StatementChecks.endsInsideStatement(text("a(", null, " p(X).")) shouldBe false
         StatementChecks.endsInsideStatement(text("a(", null)) shouldBe false
+    }
+
+    test("a hole inside an ASP string or comment does not make the known end after it unfinished") {
+        fun open(vararg parts: Any?) = StatementChecks.endsInsideStatement(text(*parts))
+        open("person(\"", null, "\").") shouldBe false
+        open("p(f(\"", null, "\")).") shouldBe false
+        open("%* about ", null, " *% p.") shouldBe false
+        open("%* ", null, "*% p.") shouldBe false
+        open("p. % about ", null, " and (more") shouldBe false
+        open("p. % about ", null, "\nq(X) :- r(X),") shouldBe true
+        open("q. ", null, " p(X) :- q(X),") shouldBe true
+        open("p(X) :- q(X", null, "\n% a", null, "ment. with dots\n") shouldBe false // the rest is in a comment
+        open("p(X) :- q(X", null, "% a ", null, "and (more") shouldBe false
+        open("person(\"", null, "\"). p(X) :- q(X),") shouldBe false // a '"' after the hole: not seen
+        findings("person(\"", null, "\"). u(X).").shouldBeEmpty()
+        // A trimmed text with a hole becomes one hole; with a '%' in its known parts it may open a comment.
+        val trimmedComment = AspText(listOf(Piece.Hole(numeric = false, 0, 2, neutral = false), Piece.Known.at(" p(X) :- q(X),", 2, 16)))
+        StatementChecks.endsInsideStatement(trimmedComment) shouldBe false
     }
 
     test("a '#' or '[' right before a hole at the start of a text") {

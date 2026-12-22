@@ -21,9 +21,11 @@ internal sealed interface Piece {
     /**
      * A value known only at run time, at source offsets [start] to [end]. It is [numeric] if its text is an
      * integer or a Boolean (`-`, digits and lower-case letters, never a '.', quote, '%', bracket or white space),
-     * so that it cannot change where a statement, string or comment ends.
+     * so that it cannot change where a statement, string or comment ends. A hole that is not numeric is
+     * [neutral] unless it stands for text with known parts that hold a '"', '%', '[' or ']' (a trimmed text
+     * with a hole in it), which may open or close a string, comment or bracket.
      */
-    class Hole(val numeric: Boolean, val start: Int, val end: Int) : Piece
+    class Hole(val numeric: Boolean, val start: Int, val end: Int, val neutral: Boolean = true) : Piece
 }
 
 /** The text of a `rules`, `+=` or `+` argument: its [pieces] in order. */
@@ -57,6 +59,14 @@ internal class AspText(val pieces: List<Piece>) {
             }
         }
         return Assembled(text.toString(), starts.toIntArray(), ends.toIntArray(), holes, truncated)
+    }
+
+    /** The text with each numeric hole as `0` and each other hole as a space. */
+    internal fun withHolesAsSpaces(): String = pieces.joinToString("") { p ->
+        when (p) {
+            is Piece.Known -> p.text
+            is Piece.Hole -> if (p.numeric) "0" else " "
+        }
     }
 
     companion object {

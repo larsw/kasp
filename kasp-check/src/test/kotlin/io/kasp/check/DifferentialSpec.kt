@@ -4,6 +4,7 @@ import arrow.core.raise.either
 import io.kasp.AspModule
 import io.kasp.KaspError
 import io.kasp.SolveOptions
+import io.kasp.TextCheck
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -33,6 +34,17 @@ class DifferentialSpec : FunSpec({
         val all = compile(modules)
         all.filter { it.isError && it.name == null }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
         all.filter { it.name != null && it.name != "KASP_INCOMPLETE" }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
+        // KASP_INCOMPLETE only for a text that ends inside a statement at run time, unless a String hole's value
+        // could open or close a string, comment or bracket (which the plug-in assumes it does not).
+        all.filter { it.name == "KASP_INCOMPLETE" }.mapNotNull { d ->
+            val module = modules[case(d)]
+            val j = module.fragmentAt(d.line)
+            val text = module.texts()[j]
+            val fragment = module.fragments[j]
+            val endsInside = TextCheck.statements(text).rest is TextCheck.Rest.Open
+            val stateHoles = fragment.all.any { it is Part.StringHole && it.value.any { c -> c in "\"%[]*" } }
+            if (endsInside || stateHoles) null else "$d: the text ends with whole statements at run time:\n$text\n${module.kotlin()}"
+        }.shouldBeEmpty()
         val open = all.filter { it.name == "KASP_INCOMPLETE" }.map { case(it) }.toSet()
         // Then the cases without such a text, together: they are checked.
         val diagnostics = compile(modules.filter { it.index !in open })
@@ -121,7 +133,16 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
         }
     }
 
+    /** The index of the fragment that is written on [line] of [kotlin]. */
+    fun fragmentAt(line: Int): Int {
+        kotlin()
+        return fragmentLines.indexOfFirst { line in it }.also { require(it >= 0) { "no fragment on line $line" } }
+    }
+
+    private val fragmentLines = ArrayList<IntRange>()
+
     fun kotlin(): String = buildString {
+        fragmentLines.clear()
         appendLine("package cases")
         appendLine("import io.kasp.aspModule")
         val constants = fragments.withIndex().filter { it.value.form == Form.CONST }
@@ -160,7 +181,9 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
                     "+(\"\"\"$head\"\"\".trimIndent() + \"${template(false, f.tail)}\")"
                 }
             }
+            val first = count { it == '\n' } + 1
             appendLine("    $line")
+            fragmentLines += first..count { it == '\n' }
         }
         appendLine("}")
     }
@@ -199,6 +222,9 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
         fun margined(s: String): String = "\n" + s.lines().joinToString("\n") { "        |$it" } + "\n    "
     }
 }
+
+/** The inside of an ASP string, block comment or line comment. */
+private val INSIDE = Regex("\"([^\"\n]*)\"|%\\*(.*?)\\*%|%([^*\n][^\n]*)")
 
 /**
  * Random ASP programs with errors of every kind the checks find, and near misses. Every other module is
@@ -326,11 +352,24 @@ private class Generator(val random: Random) {
 
     /** [text] with some numbers as Int holes and some pieces of text as String holes, filled in with the same text. */
     private fun templated(text: String): List<Part> {
+        // Sometimes a String hole inside an ASP string or comment: `person("$name").`, `%* about $who *%`.
+        val insides = INSIDE.findAll(text).flatMap { m -> m.groups.drop(1).filterNotNull().filter { it.value.isNotEmpty() }.map { it.range } }.toList()
+        val forced = if (insides.isNotEmpty() && chance(0.4)) {
+            val r = pick(insides)
+            val a = random.nextInt(r.first, r.last + 1)
+            a..random.nextInt(a, r.last + 1)
+        } else {
+            null
+        }
         val parts = ArrayList<Part>()
         var i = 0
         while (i < text.length) {
             val number = Regex("^-?[0-9]+").find(text.substring(i))
             when {
+                forced != null && i == forced.first -> {
+                    parts += Part.StringHole(text.substring(forced))
+                    i = forced.last + 1
+                }
                 number != null && chance(0.3) -> {
                     parts += Part.IntHole(number.value.toInt())
                     i += number.value.length

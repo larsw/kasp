@@ -2,6 +2,7 @@ package io.kasp.check.fir
 
 import io.kasp.check.AspText
 import io.kasp.check.Piece
+import io.kasp.check.StatementChecks
 import io.kasp.check.trim
 import io.kasp.check.trimIndent
 import io.kasp.check.trimMargin
@@ -70,11 +71,11 @@ internal class TextExtraction(private val session: FirSession) {
                         "trimStart" -> text.trim(end = false)
                         "trimEnd" -> text.trim(start = false)
                         else -> text.trim()
-                    } ?: hole(e)
+                    } ?: hole(e, text)
                 }
             id.classId == null && id.packageName.asString() == "kotlin.text" && name == "trimMargin" && receiver.isString() -> {
-                val prefix = if (args.isEmpty()) "|" else args.singleOrNull()?.let { constant(it, depth + 1) } ?: return hole(e)
-                text(receiver, depth + 1).trimMargin(prefix) ?: hole(e)
+                val prefix = if (args.isEmpty()) "|" else args.singleOrNull()?.let { constant(it, depth + 1) } ?: return hole(e, text(receiver, depth + 1))
+                text(receiver, depth + 1).let { it.trimMargin(prefix) ?: hole(e, it) }
             }
             id.classId?.asString() == "kotlin/String" && name == "plus" && args.size == 1 ->
                 text(receiver, depth + 1) + text(args.single(), depth + 1)
@@ -119,11 +120,18 @@ internal class TextExtraction(private val session: FirSession) {
         return AspText(listOf(Piece.Known.at(value, source.startOffset, source.endOffset)))
     }
 
-    private fun hole(e: FirExpression): AspText {
+    /** A hole for [e]; [from] is the text it was made from, if it is a trimmed text with a hole in it. */
+    private fun hole(e: FirExpression, from: AspText? = null): AspText {
         val type = e.resolvedType.fullyExpandedType(session) as? ConeClassLikeType
         val numeric = type != null && !type.isMarkedNullable && type.lookupTag.classId.asString() in NUMERIC
+        val neutral = from == null || from.pieces.all { p ->
+            when (p) {
+                is Piece.Known -> p.text.none { it in StatementChecks.PAIRED }
+                is Piece.Hole -> p.neutral
+            }
+        }
         val source = e.source
-        return AspText(listOf(Piece.Hole(numeric, source?.startOffset ?: -1, source?.endOffset ?: -1)))
+        return AspText(listOf(Piece.Hole(numeric, source?.startOffset ?: -1, source?.endOffset ?: -1, neutral)))
     }
 
     /**
