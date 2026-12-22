@@ -131,7 +131,8 @@ internal class TextExtraction(private val session: FirSession) {
             }
         }
         val source = e.source
-        return AspText(listOf(Piece.Hole(numeric, source?.startOffset ?: -1, source?.endOffset ?: -1, neutral)))
+        val boolean = numeric && type?.lookupTag?.classId?.asString() == "kotlin/Boolean"
+        return AspText(listOf(Piece.Hole(numeric, source?.startOffset ?: -1, source?.endOffset ?: -1, neutral, boolean)))
     }
 
     /**

@@ -552,6 +552,10 @@ differs from the design above:
   `#external` after the `.` belong to the statement. A text that starts with what can be such a value
   (`[x]`) does not have its first statement checked, since it may continue the text before; what follows
   such a value is read as the statement it opens, so that `[false] #external e. [true]` keeps its own value.
+  Missed reports that this leaves (no false ones): a text that is only `[true]` after `+"#external e."`
+  gets `KASP_INCOMPLETE` and switches off the checks; and `[maybe] p.` right after an `#external` in
+  another text, `[true] [e.p](X) :- q(X).` as the first statement of a text, and the `[maybe]` in
+  `[true] #external f. [maybe] p.` are not reported.
 - **Look-ahead at holes.** kasp's lexer reads one character ahead (`#` before `show`, `.` before `.`,
   `!` before `=`), so a statement or a rejected character right before a hole or at the end of a truncated
   text is not checked either.
@@ -561,7 +565,10 @@ differs from the design above:
   (`"d(1. ".trim() + ".2)."` is `d(1..2).`); trimIndent also turns a lone `\r` into a line break (review
   finding; the first version passed over all but `trimMargin`). A numeric hole stands for one non-white
   character, which its text always is to these functions; a hole that is not numeric makes the result
-  unknown. Constant `Char`, `Boolean`, integer and `null` values in templates are folded.
+  unknown. That character is `0` for an integer hole and `b` for a `Boolean` one, which then reads as
+  `true` and `false` do: as an identifier, so that `[$on]` is an `#external` value and `${b}X` one token.
+  Until the third review a `Boolean` hole was `0` too, and `#external on. [$initial]` gave a false
+  `KASP_INCOMPLETE` (which switched off the checks) and a following `[false]` a false `KASP_SYNTAX`. Constant `Char`, `Boolean`, integer and `null` values in templates are folded.
 - **Options.** `kotlin-maven-plugin` passes `<pluginOptions>` only to plug-ins that ship a Maven extension,
   which kasp-check does not; the options are given as `<args>` with `-P
   plugin:io.kasp.check:severity=warning`. A second option, `versionWarning=false`, leaves out the
@@ -588,10 +595,11 @@ differs from the design above:
   every reported error must be an error at run time and a syntax error a parse error (`DifferentialSpec`,
   400 modules per build, more with `-Dkasp.fuzz.factor=N -Dkasp.fuzz.seedOffset=K`). Its texts include
   trimmed parts followed by more text, and half its modules are mostly valid. It compiles all cases
-  together (where only `KASP_INCOMPLETE` may come, and only for a text that ends inside a statement at run
-  time unless a template value holds one of `"%[]*`), then those without such a text; templates inside
-  ASP strings and comments are generated on purpose. `Review18Spec` and `Review18bSpec` hold the reviews'
-  cases; the trimming functions are compared with the standard library over random strings
+  together (where only `KASP_INCOMPLETE` may come, and only for a text that kasp's parser does not read
+  on its own at run time, unless a template value holds one of `"%[]*`), then those without such a text;
+  templates inside ASP strings and comments, `Boolean` templates as `#external` values and in weak
+  constraints, and texts that start with the value of an `#external` in the text before are generated on
+  purpose. `Review18Spec`, `Review18bSpec` and `Review18cSpec` hold the reviews' cases; the trimming functions are compared with the standard library over random strings
   with `\r`, tabs, unicode white space and holes.
 
 ## Prototypes

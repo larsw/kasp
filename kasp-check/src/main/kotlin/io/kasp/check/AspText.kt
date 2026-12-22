@@ -23,9 +23,17 @@ internal sealed interface Piece {
      * integer or a Boolean (`-`, digits and lower-case letters, never a '.', quote, '%', bracket or white space),
      * so that it cannot change where a statement, string or comment ends. A hole that is not numeric is
      * [neutral] unless it stands for text with known parts that hold a '"', '%', '[' or ']' (a trimmed text
-     * with a hole in it), which may open or close a string, comment or bracket.
+     * with a hole in it), which may open or close a string, comment or bracket. A numeric hole that is a
+     * [boolean] stands for `true` or `false`.
      */
-    class Hole(val numeric: Boolean, val start: Int, val end: Int, val neutral: Boolean = true) : Piece
+    class Hole(val numeric: Boolean, val start: Int, val end: Int, val neutral: Boolean = true, val boolean: Boolean = false) : Piece {
+        /**
+         * The one character that stands for a numeric hole where the text is read: `0` for an integer, `b` for
+         * a Boolean, which reads as `true` and `false` do (an identifier, so that `[b]` is an `#external` value
+         * and `${b}X` one token).
+         */
+        val placeholder: Char get() = if (boolean) 'b' else '0'
+    }
 }
 
 /** The text of a `rules`, `+=` or `+` argument: its [pieces] in order. */
@@ -52,7 +60,7 @@ internal class AspText(val pieces: List<Piece>) {
                         break
                     }
                     holes += text.length..text.length
-                    text.append('0')
+                    text.append(piece.placeholder)
                     starts += piece.start
                     ends += piece.end
                 }
@@ -61,11 +69,11 @@ internal class AspText(val pieces: List<Piece>) {
         return Assembled(text.toString(), starts.toIntArray(), ends.toIntArray(), holes, truncated)
     }
 
-    /** The text with each numeric hole as `0` and each other hole as a space. */
+    /** The text with each numeric hole as its [placeholder][Piece.Hole.placeholder] and each other hole as a space. */
     internal fun withHolesAsSpaces(): String = pieces.joinToString("") { p ->
         when (p) {
             is Piece.Known -> p.text
-            is Piece.Hole -> if (p.numeric) "0" else " "
+            is Piece.Hole -> if (p.numeric) p.placeholder.toString() else " "
         }
     }
 
@@ -95,10 +103,12 @@ internal class Assembled(
 
 /**
  * The characters of a text without holes that are not numeric, each with its source range; a numeric hole is
- * one character `0` that stands for it. A numeric hole's text is never empty and never holds white space, so
- * the standard library's trimming functions treat it as `0` treats it: as one non-white character.
+ * one character, its placeholder. A numeric hole's text is never empty and never holds white space, so the
+ * standard library's trimming functions treat it as they treat its placeholder: as one non-white character.
  */
-private class Cells(val chars: String, val starts: IntArray, val ends: IntArray, val hole: BooleanArray) {
+private class Cells(val chars: String, val starts: IntArray, val ends: IntArray, val holes: Array<Piece.Hole?>) {
+    val hole: BooleanArray = BooleanArray(holes.size) { holes[it] != null }
+
     /**
      * The text of the characters at [indices], in their order. A negative index `-t - 1` is a '\n' that
      * joins two lines, with the source range of the line terminator at `t`.
@@ -115,7 +125,7 @@ private class Cells(val chars: String, val starts: IntArray, val ends: IntArray,
         for (i in indices) {
             if (i >= 0 && hole[i]) {
                 flush()
-                pieces += Piece.Hole(numeric = true, starts[i], ends[i])
+                pieces += holes[i]!!
             } else {
                 // A negative index -t-1 is a line break that stands for the line terminator at t.
                 val at = if (i < 0) -i - 1 else i
@@ -176,23 +186,23 @@ private fun AspText.cells(): Cells? {
     val chars = StringBuilder()
     val starts = ArrayList<Int>()
     val ends = ArrayList<Int>()
-    val hole = ArrayList<Boolean>()
+    val holes = ArrayList<Piece.Hole?>()
     for (piece in pieces) when (piece) {
         is Piece.Known -> {
             chars.append(piece.text)
             starts += piece.starts.asList()
             ends += piece.ends.asList()
-            repeat(piece.text.length) { hole += false }
+            repeat(piece.text.length) { holes += null }
         }
         is Piece.Hole -> {
             if (!piece.numeric) return null
-            chars.append('0')
+            chars.append(piece.placeholder)
             starts += piece.start
             ends += piece.end
-            hole += true
+            holes += piece
         }
     }
-    return Cells(chars.toString(), starts.toIntArray(), ends.toIntArray(), hole.toBooleanArray())
+    return Cells(chars.toString(), starts.toIntArray(), ends.toIntArray(), holes.toTypedArray())
 }
 
 /**

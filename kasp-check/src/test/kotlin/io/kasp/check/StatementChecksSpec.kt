@@ -10,7 +10,10 @@ import io.kotest.property.checkAll
 
 /** The checks of the core on texts made by hand: what is checked, what is skipped, and where findings are. */
 class StatementChecksSpec : FunSpec({
-    /** A text from pieces: strings are known text (at offsets 0, 1, ... of the whole), Ints and nulls holes. */
+    /**
+     * A text from pieces: strings are known text (at offsets 0, 1, ... of the whole), Ints, Booleans and nulls
+     * holes (of two, four and two source characters: "42", "true", "$x").
+     */
     fun text(vararg parts: Any?): AspText {
         var offset = 0
         return AspText(
@@ -18,6 +21,7 @@ class StatementChecksSpec : FunSpec({
                 when (p) {
                     is String -> Piece.Known(p, IntArray(p.length) { offset + it }, IntArray(p.length) { offset + it + 1 }).also { offset += p.length }
                     is Int -> Piece.Hole(numeric = true, offset, offset + 2).also { offset += 2 }
+                    is Boolean -> Piece.Hole(numeric = true, offset, offset + 4, boolean = true).also { offset += 4 }
                     else -> Piece.Hole(numeric = false, offset, offset + 2).also { offset += 2 }
                 }
             },
@@ -103,7 +107,7 @@ class StatementChecksSpec : FunSpec({
     test("trimIndent, trimMargin, trim, trimStart and trimEnd keep the source of each character and give what the standard library gives") {
         // Numeric holes (7) stand for "42" in the source; the strings mix line ends, tabs and unicode white space.
         val parts = Arb.element(
-            listOf<Any>(" ", "  ", "\t", "|", "#", "\n", "\r", "\r\n", "a", "b.", "%", "\u00A0", "\u2003", "\u000B", "\u001C", "\u3000", "\u0085", "\u2028", 7),
+            listOf<Any>(" ", "  ", "\t", "|", "#", "\n", "\r", "\r\n", "a", "b.", "%", "\u00A0", "\u2003", "\u000B", "\u001C", "\u3000", "\u0085", "\u2028", 7, true),
         )
         val operations: List<Pair<String, Pair<(AspText) -> AspText?, (String) -> String>>> = listOf(
             "trimIndent" to ({ t: AspText -> t.trimIndent() } to { x: String -> x.trimIndent() }),
@@ -116,12 +120,12 @@ class StatementChecksSpec : FunSpec({
         )
         checkAll(2000, Arb.list(parts, 0..24), Arb.element(operations)) { list, (name, operation) ->
             val (ours, library) = operation
-            val source = list.joinToString("") { if (it is Int) "42" else it as String }
+            val source = list.joinToString("") { if (it is Int) "42" else if (it is Boolean) "true" else it as String }
             val result = ours(text(*list.toTypedArray())) ?: run {
-                (name.startsWith("trimMargin") && 7 in list) shouldBe true // a hole where the margin is looked for
+                (name.startsWith("trimMargin") && (7 in list || true in list)) shouldBe true // a hole where the margin is looked for
                 return@checkAll
             }
-            result.pieces.joinToString("") { if (it is Piece.Known) it.text else "42" } shouldBe library(source)
+            result.pieces.joinToString("") { if (it is Piece.Known) it.text else if ((it as Piece.Hole).boolean) "true" else "42" } shouldBe library(source)
             result.pieces.filterIsInstance<Piece.Known>().all { k ->
                 k.text.indices.all { i -> source[k.starts[i]] == k.text[i] || k.text[i] == '\n' }
             } shouldBe true
@@ -154,6 +158,16 @@ class StatementChecksSpec : FunSpec({
         // A trimmed text with a hole becomes one hole; with a '%' in its known parts it may open a comment.
         val trimmedComment = AspText(listOf(Piece.Hole(numeric = false, 0, 2, neutral = false), Piece.Known.at(" p(X) :- q(X),", 2, 16)))
         StatementChecks.endsInsideStatement(trimmedComment) shouldBe false
+    }
+
+    test("a Boolean hole reads as an identifier: an #external value, one token with what it touches") {
+        findings("#external on. [", true, "]").shouldBeEmpty()
+        StatementChecks.endsInsideStatement(text("#external on. [", true, "]")) shouldBe false
+        findings("#external debug. [", true, "]\n#external verbose. [false]\np :- debug.").shouldBeEmpty()
+        findings("[", true, "] :~ q. [1] u(X).") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 17, 22))
+        findings("p(X", true, ") :- q(X). r(Y).") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 18, 23))
+        findings("p :- ", true, ". s(Y).") shouldBe listOf(Triple(Kind.UNSAFE_RULE, 11, 16))
+        findings("q(a). p(X) :- q(", true, "X).").shouldBeEmpty()
     }
 
     test("a '#' or '[' right before a hole at the start of a text") {

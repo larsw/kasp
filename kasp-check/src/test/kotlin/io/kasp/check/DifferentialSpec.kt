@@ -4,7 +4,7 @@ import arrow.core.raise.either
 import io.kasp.AspModule
 import io.kasp.KaspError
 import io.kasp.SolveOptions
-import io.kasp.TextCheck
+import io.kasp.syntax.parseProgram
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -34,14 +34,15 @@ class DifferentialSpec : FunSpec({
         val all = compile(modules)
         all.filter { it.isError && it.name == null }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
         all.filter { it.name != null && it.name != "KASP_INCOMPLETE" }.map { "$it\n${modules[case(it)].kotlin()}" }.shouldBeEmpty()
-        // KASP_INCOMPLETE only for a text that ends inside a statement at run time, unless a String hole's value
-        // could open or close a string, comment or bracket (which the plug-in assumes it does not).
+        // No KASP_INCOMPLETE for a text that kasp's parser reads on its own at run time (then it holds whole
+        // statements), unless a String hole's value could open or close a string, comment or bracket (which the
+        // plug-in assumes it does not).
         all.filter { it.name == "KASP_INCOMPLETE" }.mapNotNull { d ->
             val module = modules[case(d)]
             val j = module.fragmentAt(d.line)
             val text = module.texts()[j]
             val fragment = module.fragments[j]
-            val endsInside = TextCheck.statements(text).rest is TextCheck.Rest.Open
+            val endsInside = either { parseProgram(text) }.isLeft()
             val stateHoles = fragment.all.any { it is Part.StringHole && it.value.any { c -> c in "\"%[]*" } }
             if (endsInside || stateHoles) null else "$d: the text ends with whole statements at run time:\n$text\n${module.kotlin()}"
         }.shouldBeEmpty()
@@ -80,6 +81,7 @@ private sealed interface Part {
     data class Text(val text: String) : Part
     data class IntHole(val value: Int) : Part
     data class StringHole(val value: String) : Part
+    data class BoolHole(val value: Boolean) : Part
 }
 
 /**
@@ -98,7 +100,7 @@ private class Fragment(val parts: List<Part>, val form: Form, val tail: List<Par
     val head: String get() = valueOf(parts)
     val rest: String get() = valueOf(tail)
 
-    private fun valueOf(ps: List<Part>) = ps.joinToString("") { p -> when (p) { is Part.Text -> p.text; is Part.IntHole -> p.value.toString(); is Part.StringHole -> p.value } }
+    private fun valueOf(ps: List<Part>) = ps.joinToString("") { p -> when (p) { is Part.Text -> p.text; is Part.IntHole -> p.value.toString(); is Part.BoolHole -> p.value.toString(); is Part.StringHole -> p.value } }
 }
 
 private class Module(val index: Int, val schemas: List<List<String>>, val fragments: List<Fragment>) {
@@ -147,7 +149,7 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
         appendLine("import io.kasp.aspModule")
         val constants = fragments.withIndex().filter { it.value.form == Form.CONST }
         for ((i, f) in constants) appendLine("const val C${index}_$i = \"${escaped(f.value)}\"")
-        val parameters = holes.withIndex().joinToString(", ") { (i, h) -> "p$i: ${if (h is Part.IntHole) "Int" else "String"}" }
+        val parameters = holes.withIndex().joinToString(", ") { (i, h) -> "p$i: ${when (h) { is Part.IntHole -> "Int"; is Part.BoolHole -> "Boolean"; else -> "String" }}" }
         appendLine("fun case$index($parameters) = aspModule {")
         appendLine("    val m = this")
         for (s in schemas) appendLine("    schema(${s.joinToString(", ") { "\"$it\"" }})")
@@ -223,6 +225,10 @@ private class Module(val index: Int, val schemas: List<List<String>>, val fragme
     }
 }
 
+private val BOOLEAN = Regex("^(true|false)(?![A-Za-z0-9_'])")
+
+private val VALUE_AT_END = Regex("""\s*\[(true|false|free)]\s*$""")
+
 /** The inside of an ASP string, block comment or line comment. */
 private val INSIDE = Regex("\"([^\"\n]*)\"|%\\*(.*?)\\*%|%([^*\n][^\n]*)")
 
@@ -269,7 +275,7 @@ private class Generator(val random: Random) {
         5 -> "${atom()} | ${atom()} :- ${body()}."
         6 -> "{ ${atom()} : ${atom()} } ${if (chance(0.5)) "1 " else ""}:- ${body()}."
         7 -> ":- ${body()}."
-        8 -> ":~ ${body()}. [1@1, ${term()}]"
+        8 -> ":~ ${body()}. [1@1, ${pick(listOf(term(), "true", "false"))}]"
         9 -> "#show p/1."
         10 -> if (chance(0.5)) "#const n = 2." else "#const n = ${pick(variables)}."
         11 -> "#external p(${term()}) : ${atom()}. [${pick(listOf("true", "false", "free"))}]"
@@ -300,7 +306,7 @@ private class Generator(val random: Random) {
         4 -> "p(X) | r(Y) :- ${safeBody()}."
         5 -> "{ r(W) : q(X,W) } 1 :- ${safeBody()}."
         6 -> ":- ${safeBody()}, X = Y."
-        7 -> ":~ ${safeBody()}. [1@1, X]"
+        7 -> ":~ ${safeBody()}. [1@1, ${pick(listOf("X", "true"))}]"
         8 -> "#show p/1."
         9 -> "#const n = 2."
         10 -> "#external e(X) : q(X,Y). [${pick(listOf("true", "false"))}]"
@@ -327,6 +333,14 @@ private class Generator(val random: Random) {
             val n = random.nextInt(1, 4).coerceAtMost(statements.size - i)
             texts += statements.subList(i, i + n).joinToString(if (chance(0.5)) " " else "\n")
             i += n
+        }
+        // Sometimes the value of an #external at the end of a text starts the next one: `+"[true] :~ q. [1]"`.
+        for (k in 0 until texts.size - 1) {
+            val value = VALUE_AT_END.find(texts[k])
+            if (value != null && chance(0.5)) {
+                texts[k] = texts[k].substring(0, value.range.first)
+                texts[k + 1] = value.value.trim() + " " + texts[k + 1]
+            }
         }
         val split = chance(0.1) && texts.any { it.length > 3 }
         if (split) {
@@ -369,6 +383,11 @@ private class Generator(val random: Random) {
                 forced != null && i == forced.first -> {
                     parts += Part.StringHole(text.substring(forced))
                     i = forced.last + 1
+                }
+                BOOLEAN.find(text.substring(i)) != null && (i == 0 || !text[i - 1].isLetterOrDigit() && text[i - 1] != '_') && chance(0.6) -> {
+                    val value = BOOLEAN.find(text.substring(i))!!.value
+                    parts += Part.BoolHole(value.toBoolean())
+                    i += value.length
                 }
                 number != null && chance(0.3) -> {
                     parts += Part.IntHole(number.value.toInt())
