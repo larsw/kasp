@@ -2,7 +2,12 @@ package io.kasp.check.fir
 
 import io.kasp.check.AspText
 import io.kasp.check.Kind
+import io.kasp.KaspError
+import io.kasp.check.Schemas
 import io.kasp.check.StatementChecks
+import java.util.Collections
+import java.util.IdentityHashMap
+import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.KtOffsetsOnlySourceElement
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.reportOn
@@ -21,22 +26,37 @@ import org.jetbrains.kotlin.name.FqName
 
 /**
  * Checks the text of every `rules(text)`, `module += text` and `+text` of an [io.kasp.AspModule] in the
- * files of one compilation ([session]): see [StatementChecks] for what is checked.
+ * files of one compilation ([session]): see [StatementChecks] for what is checked. Texts of a module whose scope
+ * the plug-in follows ([ModuleScopes]) are also checked against the schemas the module certainly has, and its
+ * `input` and `output` calls against each other.
  */
 internal class ModuleTextChecker(private val session: FirSession, private val diagnostics: KaspDiagnostics) :
     FirFunctionCallChecker(MppCheckerKind.Common) {
     /**
-     * Whether a module text anywhere in the compilation ends inside a statement. Then any other text may
-     * continue that statement (a module can be passed to functions in other files), and where its
-     * statements start and end is unknown.
+     * The module texts of the compilation that end inside a statement. Any other text may continue such a text
+     * (a module can be passed to functions in other files), and then where its statements start and end is
+     * unknown; but not a text of a closed module scope with no such text, since every text of that module is in
+     * the scope.
      */
-    private val anyOpenText: Boolean by lazy { scanForOpenText() }
+    private val openTexts: Set<FirFunctionCall>? by lazy { scanForOpenTexts() }
+
+    private val scopes = ModuleScopes(session)
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
     override fun check(expression: FirFunctionCall) {
         try {
-            val text = moduleText(expression, session) ?: return
-            for (finding in StatementChecks.check(text, boundsKnown = !anyOpenText)) {
+            val text = moduleText(expression, session)
+            if (text == null) {
+                checkDeclaration(expression)
+                return
+            }
+            val analysis = analysis(expression)
+            val at = analysis?.texts?.get(expression)
+            val open = openTexts
+            val boundsKnown = open != null &&
+                (open.isEmpty() || analysis != null && at != null && analysis.scope.closed && analysis.texts.keys.none { it in open })
+            val schemas = if (analysis != null && at != null) analysis.scope.schemasAt(at) else Schemas.None
+            for (finding in StatementChecks.check(text, boundsKnown, schemas)) {
                 reporter.reportOn(KtOffsetsOnlySourceElement(finding.start, finding.end), diagnostics.factories.getValue(finding.kind), finding.message)
             }
         } catch (e: LinkageError) {
@@ -48,20 +68,38 @@ internal class ModuleTextChecker(private val session: FirSession, private val di
         }
     }
 
+    /** An `input` or `output` that registers a schema conflicting with one registered before it. */
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun checkDeclaration(expression: FirFunctionCall) {
+        val id = expression.calleeReference.toResolvedCallableSymbol()?.callableId ?: return
+        if (id.classId?.asString() != "io/kasp/AspModule" || id.callableName.asString() !in DECLARATIONS) return
+        val analysis = analysis(expression) ?: return
+        val declaration = analysis.declarations[expression] ?: return
+        for (conflict in analysis.scope.conflicts().filter { it.declaration === declaration }) {
+            val error = KaspError.ArityMismatch(conflict.predicate, conflict.expected, conflict.actual, "conflicting mappings")
+            val source = expression.source ?: continue
+            reporter.reportOn(source, diagnostics.factories.getValue(Kind.ARITY), "ASP: ${error.message}")
+        }
+    }
+
+    context(context: CheckerContext)
+    @OptIn(SymbolInternals::class)
+    private fun analysis(call: FirFunctionCall): ModuleScopes.Analysis? = scopes.analysisOf(call, context.containingFileSymbol?.fir ?: return null)
+
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun failed(expression: FirFunctionCall, e: Throwable) {
         val source = expression.source ?: return
         reporter.reportOn(source, diagnostics.factories.getValue(Kind.FAILED), "kasp-check could not check this text: $e")
     }
 
-    /** Reads every module text of the compilation; a text that cannot be read counts as open. */
-    private fun scanForOpenText(): Boolean {
+    /** Reads every module text of the compilation; a text that cannot be read counts as open. Null if the files cannot be listed. */
+    private fun scanForOpenTexts(): Set<FirFunctionCall>? {
+        val open: MutableSet<FirFunctionCall> = Collections.newSetFromMap(IdentityHashMap())
         val provider = session.firProvider
-        val packages = provider.symbolProvider.symbolNamesProvider.getPackageNames() ?: return true
-        var open = false
+        val packages = provider.symbolProvider.symbolNamesProvider.getPackageNames() ?: return null
         val visitor = object : FirVisitorVoid() {
             override fun visitElement(element: FirElement) {
-                if (!open) element.acceptChildren(this)
+                element.acceptChildren(this)
             }
 
             override fun visitFunctionCall(functionCall: FirFunctionCall) {
@@ -74,21 +112,19 @@ internal class ModuleTextChecker(private val session: FirSession, private val di
                 } catch (_: StackOverflowError) {
                     true
                 }
-                if (ends) open = true
+                if (ends) open += functionCall
                 visitElement(functionCall)
             }
         }
         for (name in packages) {
-            for (file in provider.getFirFilesByPackage(FqName(name))) {
-                if (open) return true
-                file.accept(visitor)
-            }
+            for (file in provider.getFirFilesByPackage(FqName(name))) file.accept(visitor)
         }
         return open
     }
 
     private companion object {
         val TEXT_CALLS = setOf("rules", "plusAssign", "unaryPlus")
+        val DECLARATIONS = setOf("input", "output")
 
         /**
          * The text that [call] adds to a module, if it is one of the module's text calls and resolved without

@@ -88,6 +88,9 @@ internal class TextExtraction(private val session: FirSession) {
             !it.isMarkedNullable && it.lookupTag.classId.asString() == "kotlin/String"
         } == true
 
+    /** The value of a compile-time constant of type String; null if [e] is none. */
+    fun constantString(e: FirExpression): String? = if (e.isString()) constant(e, 0) else null
+
     /** The value of a compile-time constant, as string templates render it; null if [e] is none. */
     private fun constant(e: FirExpression, depth: Int): String? {
         if (depth > MAX_DEPTH) return null
@@ -187,3 +190,6 @@ internal class TextExtraction(private val session: FirSession) {
         val NUMERIC = setOf("kotlin/Int", "kotlin/Long", "kotlin/Short", "kotlin/Byte", "kotlin/Boolean")
     }
 }
+
+/** The value of [e] if it is a String constant (a literal, a `const val`, a concatenation of them). */
+internal fun constantString(e: FirExpression, session: FirSession): String? = TextExtraction(session).constantString(e)

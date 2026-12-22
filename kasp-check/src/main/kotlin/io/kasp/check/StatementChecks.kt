@@ -23,6 +23,9 @@ internal enum class Kind(val diagnostic: String, val warning: Boolean = false) {
     UNSAFE_RULE("KASP_UNSAFE_RULE"),
     GROUNDING("KASP_GROUNDING"),
     NAVIGATION("KASP_NAVIGATION"),
+    ARITY("KASP_ARITY"),
+    COLUMN("KASP_COLUMN"),
+    SCHEMA("KASP_SCHEMA"),
     INCOMPLETE("KASP_INCOMPLETE", warning = true),
 
     /** kasp-check itself failed on a text (a bug, or a compiler it does not fit). */
@@ -45,14 +48,14 @@ internal object StatementChecks {
      * module may hold ends inside a statement, a string or a comment. This text may continue it, and then
      * where its statements start and end is unknown; only [Kind.INCOMPLETE] is reported.
      */
-    fun check(text: AspText, boundsKnown: Boolean = true): List<Finding> {
+    fun check(text: AspText, boundsKnown: Boolean = true, schemas: Schemas = Schemas.None): List<Finding> {
         val assembled = text.assemble()
         val split = TextCheck.statements(assembled.text)
         val findings = ArrayList<Finding>()
         for ((index, range) in split.ranges.withIndex()) {
             val uncertain = !boundsKnown || index == 0 && continuesExternal(assembled.text, range)
             if (uncertain || assembled.unknownNear(range)) continue
-            findings += statement(assembled, range)
+            findings += statement(assembled, range, schemas)
         }
         when (val rest = split.rest) {
             is TextCheck.Rest.Error -> {
@@ -111,7 +114,7 @@ internal object StatementChecks {
         return if (next >= text.length) truncated || hasHole(range) else hasHole(range.first..next)
     }
 
-    private fun statement(assembled: Assembled, range: IntRange): List<Finding> {
+    private fun statement(assembled: Assembled, range: IntRange, schemas: Schemas): List<Finding> {
         val source = assembled.source(range)
         val text = assembled.text.substring(range)
         val program = either { parseProgram(text) }.fold({ e ->
@@ -119,7 +122,7 @@ internal object StatementChecks {
             return listOf(syntax(assembled, minOf(range.first + offsetIn(text, error.line, error.column), range.last), error.detail))
         }, { it })
         val mayBind = program.statements.any { it.constantMayBind() }
-        return TextCheck.compileErrors(program.statements).mapNotNull { e ->
+        return mapping(assembled, range, program.statements, schemas) + TextCheck.compileErrors(program.statements).mapNotNull { e ->
             val kind = when (e) {
                 is KaspError.MappingError -> Kind.NAVIGATION
                 is KaspError.UnsafeRule -> if (mayBind) return@mapNotNull null else Kind.UNSAFE_RULE
@@ -128,6 +131,61 @@ internal object StatementChecks {
             }
             Finding(kind, "ASP: ${e.message}", source.first, source.last + 1)
         }.distinct()
+    }
+
+    /**
+     * The checks against the module's schemas (stage 2): the arity of positional atoms, the columns of named
+     * notation, the columns a head atom must give, and named notation on a predicate without a schema. [schemas]
+     * holds only what is certain when the module is solved, so each finding is an error kasp raises then.
+     */
+    private fun mapping(assembled: Assembled, range: IntRange, statements: List<Statement>, schemas: Schemas): List<Finding> {
+        if (schemas === Schemas.None) return emptyList()
+        val text = assembled.text.substring(range)
+        val sites by lazy { TextCheck.sites(text) }
+        fun at(offset: Int?, length: Int): Finding.() -> Finding = {
+            val from = range.first + (offset ?: 0)
+            val source = assembled.source(from..minOf(from + maxOf(length, 1) - 1, range.last))
+            copy(start = source.first, end = source.last + 1)
+        }
+        val findings = ArrayList<Finding>()
+        fun report(kind: Kind, error: KaspError, offset: Int?, length: Int) {
+            findings += Finding(kind, "ASP: ${error.message}", 0, 0).let(at(offset, length))
+        }
+        for (st in statements) {
+            for ((atom, head) in TextCheck.atoms(st)) {
+                if (atom.isNavigation) continue
+                val p = atom.predicate
+                val names = atom.names
+                if (names == null) {
+                    val arity = schemas.arity(p) ?: continue
+                    if (atom.args.size != arity) {
+                        val site = sites.firstOrNull { it.predicate == p && it.columns.isEmpty() && atom.args.size in it.arities }
+                            ?: sites.firstOrNull { it.predicate == p }
+                        report(Kind.ARITY, KaspError.ArityMismatch(p, arity, atom.args.size, st.toString()), site?.offset, p.length)
+                    }
+                    continue
+                }
+                val site = sites.firstOrNull { it.predicate == p && it.columns.isNotEmpty() && it.columns.map { c -> c.first }.containsAll(names) }
+                    ?: sites.firstOrNull { it.predicate == p && it.columns.isNotEmpty() }
+                if (schemas.noSchema(p)) {
+                    report(Kind.SCHEMA, KaspError.UnknownSchema(p), site?.offset, p.length)
+                    continue
+                }
+                val schema = schemas.winner(p) ?: continue
+                val unknown = names.filter { it !in schema.columns }.distinct()
+                for (name in unknown) {
+                    val column = site?.columns?.firstOrNull { it.first == name }
+                    report(Kind.COLUMN, KaspError.UnknownColumn(p, name, schema.columns), column?.second ?: site?.offset, name.length)
+                }
+                if (unknown.isEmpty() && head) {
+                    val missing = schema.columns.indices.firstOrNull { it !in schema.generated && schema.columns[it] !in names }
+                    if (missing != null) {
+                        report(Kind.COLUMN, KaspError.MappingError(p, "column '${schema.columns[missing]}' must be given in the head atom $atom"), site?.offset, p.length)
+                    }
+                }
+            }
+        }
+        return findings.distinct()
     }
 
     private fun syntax(assembled: Assembled, offset: Int, detail: String): Finding {

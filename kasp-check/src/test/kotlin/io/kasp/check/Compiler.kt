@@ -34,13 +34,15 @@ object Compiler {
 
     /**
      * Compiles [sources] (file name to text) and returns all diagnostics with a location. [options] are
-     * further compiler arguments; [plugin] = false compiles without kasp-check.
+     * further compiler arguments; [plugin] = false compiles without kasp-check. The classes go to [output], if
+     * given, else they are deleted.
      */
     fun compile(
         sources: Map<String, String>,
         options: List<String> = emptyList(),
         plugin: Boolean = true,
         files: List<File> = emptyList(),
+        output: File? = null,
     ): List<Diagnostic> {
         val dir = Files.createTempDirectory("kasp-check").toFile()
         try {
@@ -60,7 +62,7 @@ object Compiler {
             }
             val args = listOf(
                 "-classpath", classpath.joinToString(File.pathSeparator),
-                "-d", File(dir, "out").path,
+                "-d", (output ?: File(dir, "out")).path,
                 "-no-stdlib", "-no-reflect", "-jvm-target", "21",
                 "-opt-in=io.kasp.KaspInternalApi",
             ) + (if (plugin) listOf("-Xplugin=$pluginClasses") else emptyList()) + options + (written + files).map { it.path }

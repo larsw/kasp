@@ -2,6 +2,7 @@ package io.kasp.check
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import java.io.File
@@ -54,6 +55,26 @@ class CorpusSpec : FunSpec({
         texts.flatMap { t -> StatementChecks.check(t).map { "$it in ${t.pieces}" } }.shouldBeEmpty()
     }
 
+    test("the README's modules, compiled: no findings against their schemas, which the plug-in knows") {
+        val blocks = readmeBlocks(File(root, "README.md").readText()).withIndex().filter { "input(" in it.value }
+        blocks.size shouldBeGreaterThan 2
+        val sources = blocks.associate { (i, block) -> "Readme$i.kt" to readmeProgram(i, block) } + ("Prelude.kt" to README_PRELUDE)
+        val dump = File.createTempFile("kasp-readme", ".txt")
+        try {
+            System.setProperty("kasp.check.dumpSchemas", dump.path)
+            val diagnostics = try {
+                Compiler.compile(sources, listOf("-Xreport-all-warnings"))
+            } finally {
+                System.clearProperty("kasp.check.dumpSchemas")
+            }
+            diagnostics.filter { it.isError || it.name != null }.shouldBeEmpty()
+            val known = dump.readLines().map { it.split('\t') }.filter { it[1] == "known" }.map { it[0] }.toSet()
+            known shouldContainAll listOf("node", "arc", "people", "inTeam")
+        } finally {
+            dump.delete()
+        }
+    }
+
 }) {
     companion object {
         /**
@@ -67,7 +88,50 @@ class CorpusSpec : FunSpec({
                 to "UnsafeRule",
             "SessionSpec.kt KASP_SYNTAX: either { aspModule { +\"#include \\\"other.lp\\\".\" }.session() }.shouldBeLeft().shouldBeInstanceOf<KaspError.ParseError>()"
                 to "ParseError: cannot include \"other.lp\"",
+            // Stage 2: against the schemas of the module
+            "MappingSpec.kt KASP_COLUMN: either { aspModule { input(\"person\", people); rules(\"x(N) :- person(name: N, height: H).\") }.solve() }"
+                to "UnknownColumn height",
+            "MappingSpec.kt KASP_ARITY: either { aspModule { input(\"person\", people); rules(\"x(N) :- person(N, A).\") }.solve() }"
+                to "ArityMismatch, expected 5",
+            "ModuleSpec.kt KASP_SCHEMA: either { aspModule { +\"p(X) :- q(name: X).\" }.solve() }.shouldBeLeft().shouldBeInstanceOf<KaspError.UnknownSchema>()"
+                to "UnknownSchema",
+            "ModuleSpec.kt KASP_ARITY: either { aspModule { input(\"x\", listOf(Address(\"Oslo\", 150))); input(\"x\", listOf(Human(\"ann\", Gender.F))) }.solve() }"
+                to "ArityMismatch, context conflicting mappings",
+            "ModuleSpec.kt KASP_COLUMN: either { aspModule { input(\"person\", listOf(Human(\"ann\", Gender.F))); +\"person(name: bob).\" }.solve() }"
+                to "MappingError: column 'gender' must be given in the head atom",
         )
+
+        /** What the README's Kotlin blocks use without declaring it. */
+        private val README_PRELUDE = """
+            package readme
+
+            import io.kasp.AspModule
+
+            data class Person(val name: String, val gender: String)
+            data class Membership(val name: String, val gender: String)
+            val nodes = listOf("a", "b")
+            val arcs = listOf(Arc("a", "b"))
+            val people = listOf(Person("ann", "f"))
+            val forceMixedGenders = true
+            val dyn = AspModule()
+            val module = AspModule()
+            fun use(value: Any?) = Unit
+        """.trimIndent()
+
+        private fun readmeBlocks(readme: String): List<String> =
+            Regex("```kotlin\\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(readme).map { it.groupValues[1] }.toList()
+
+        /** A README block as a Kotlin file: its classes at the top level, the rest in a function. */
+        private fun readmeProgram(index: Int, block: String): String {
+            val (classes, statements) = block.lines().partition { it.startsWith("data class ") }
+            return listOf(
+                "package readme",
+                "import arrow.core.Option",
+                "import io.kasp.*",
+                classes.joinToString("\n"),
+                "fun block$index() {\n${statements.joinToString("\n")}\n}",
+            ).joinToString("\n\n")
+        }
 
         internal fun known(text: String): AspText = AspText(listOf(Piece.Known.at(text, 0, 1)))
 
