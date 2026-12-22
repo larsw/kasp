@@ -783,9 +783,11 @@ above, and why:
   path mapped"; the probes below show why each condition is needed.
 - **Where navigation is not checked.** In an open scope (a module returned from `aspModule { }` included, which
   covers many real modules), in a head (stage 1 reports navigation there anyway), and when a source (`source`,
-  `fromTable`, ...) may register the root's predicate. A source with columns that comes before the input makes
-  kasp reject every path from that predicate ("not mapped to a class"); the plug-in leaves it unknown, a miss
-  that `NavigationProbesSpec` records.
+  `fromTable`, ...) may register the root's predicate. A source with columns that registers the root's predicate first (sources register before outputs, so one
+  anywhere in the module counts when only an output maps the class) makes kasp reject every path from that
+  predicate ("not mapped to a class"); the plug-in leaves it unknown, a miss that `NavigationProbesSpec`
+  records. Also missed: a root whose predicate gets no schema (alias of an `IntArray` or `Map` input), and
+  `input("m", mapOf<Int, E>())` where only the full mapping of `E` fails (kasp maps all of `E` when writing facts).
 - **Mapping errors** are reported wherever the plug-in sees an `input` or `output` of a known type in a
   module with kasp's own `Mapper`: also inside an `if`, after a `return`, and in open scopes. `collectSchemas`
   maps every input and output each time the module is solved (and when a session is opened or extended), so
@@ -805,7 +807,7 @@ above, and why:
   schemas or navigation. The increment's inputs are mapped by the session's `Mapper`, so the receiver must be
   `Kasp.session(...)` (kasp's own `Mapper`) or `m.session()` on a module scope with kasp's own `Mapper`, called
   directly or held in a local `val` initialized by that call. Any other session (a `var`, a parameter, a helper's
-  result) is not checked. `session.add(text)` and `Kasp.session(text)` stay at stage 1.
+  result) is not checked. `session.add(text)` and `Kasp.session(text)` stay unchecked.
 - **Left out: the known source functions.** `fromTable`, `fromQuery`, `fromSparql` and `fromGraph` are
   extension functions that take the module as receiver; they remain escapes, as in stage 2. Treating them as
   members would mean modelling what each registers (their columns come from a database or a query at run time,
