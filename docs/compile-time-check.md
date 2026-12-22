@@ -708,6 +708,11 @@ above, and why:
     to reject (listed with what kasp says); the README's Kotlin blocks with modules are compiled with a small
     prelude and must give no finding while the plug-in knows the schemas of `node`, `arc`, `people` and
     `inTeam`.
+- **Size and cost.** About 1,300 lines in kasp-check (the design estimated 700: the mapping model and the
+  scope analysis each came out about twice as large), 80 in the core, and 1,100 lines of tests (estimated
+  600). Compiling kasp's tests (57 files, 11,000 lines) took about 5 to 8 % longer with the plug-in, stage 1
+  and 2 together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about
+  12 seconds to kasp-check's build.
 
 ## Prototypes
 
