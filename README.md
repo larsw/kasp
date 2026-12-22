@@ -268,14 +268,29 @@ The plug-in works the columns out from the classes as kasp's `Mapper` does (basi
 values, entities and references, associations, `@AspId`, `@AspColumn`, `@AspTransient`, `@AspPredicate`
 and the JPA annotations), and checks a text only against what it is sure of:
 
-- **The module must be in view**: the receiver of `aspModule { }` or a local `val` that holds a module,
-  used only through its own members. A module that is passed to a function, returned or stored may get
-  other declarations there. Then an input made before the text still counts, if nothing that could register
-  the same predicate comes before it, but a missing schema, an output's columns and those of `schema(...)`
-  are not checked: a later `schema` call replaces an earlier one.
-- **A declaration must always be made**: one in a branch, a loop or a lambda (`if`, `forEach`, `run`) does
-  not count, nor one after a `return` out of the `aspModule { }` lambda, a call that passes the module on,
-  or `solve`.
+- **The module must be built in one of these forms**, which are all the plug-in follows:
+
+  ```
+  aspModule { input("arc", arcs); +"..." }       // the statements of the lambda
+  aspModule { ... }.rules("...").solve()         // and calls chained on its result
+  val m = aspModule { ... }                      // or val m = AspModule()
+  m.input("arc", arcs); m += "..."               // and statements on m in the same block
+  ```
+
+  The `val` must hold the new module itself: the uses of `val m = aspModule { ... }.constant(...)` or
+  `val m = AspModule().input(...)` are not followed.
+
+  A statement counts if it calls the module's members directly (`input(...)`, `this.schema(...)`,
+  `source(...).input(...)`, `m += "..."`, `val r = m.output<T>("p")`), or is an `if`, `when`, loop or `try`
+  that holds such statements. Any other use of the module means it may get declarations the plug-in does not
+  see: an alias (`val x = this`), a lambda that captures it (`run { }`, `forEach { }`, `also`, `apply`), an
+  argument (also of an extension such as `fromTable`), an `if` or `try` that yields it, storing or returning
+  it (a module returned by `aspModule { }` counts as passed on after its last statement, unless calls are
+  chained on it that do not return it, such as `.solve()`). Then only an input made before that use counts,
+  if nothing that could register the same predicate comes before it; a missing schema, an output's columns
+  and those of `schema(...)` are not checked, since a later `schema` call replaces an earlier one.
+- **A declaration must always be made**: one inside `if`, `when`, a loop or `try` does not count, nor one
+  after a `return` out of the `aspModule { }` lambda, a use that passes the module on, or `solve`.
 - **The types and predicates must be known**: a predicate in a variable, a class from a library or another
   Maven module, a Java class, a value class, a type parameter or a module with its own `Mapper` makes the
   plug-in check that predicate for syntax only.
@@ -295,7 +310,8 @@ The check is sound only under a rule kasp itself does not enforce: **each text g
 texts still runs, but the plug-in checks the parts alone. It warns about a text that ends inside a
 statement (`KASP_INCOMPLETE`), and then checks no other text in the same compilation, since a module can be
 passed anywhere; that stays so if you `@Suppress("KASP_INCOMPLETE")` the warning. The exception is a module
-in view, as above, that is never passed on: its texts are still checked, unless one of them is the open one.
+in one of the forms above that is never passed on: its texts are still checked, unless one of them is the open
+one.
 
 What the plug-in cannot see, it cannot warn about:
 
@@ -303,7 +319,10 @@ What the plug-in cannot see, it cannot warn about:
   Maven module, or in a library goes unnoticed, and a text that continues it can get a false error such as
   `KASP_UNSAFE_RULE`, with no warning. The same goes for incremental compilation
   (`-Dkotlin.compiler.incremental=true` with Maven, the default with Gradle), which compiles only the
-  changed files: a clean build can warn and succeed and the next incremental build fail.
+  changed files: a clean build can warn and succeed and the next incremental build fail. Incremental
+  compilation also loses checks against schemas (but gives no false error): a mapped class that is not
+  compiled again comes from the earlier build's output, which the plug-in does not read, so the texts that
+  use it are checked as if its columns were unknown.
 - **Template values.** A text that ends with a template (`"p(X) :- $rest"`) is taken to be whole, and a
   template value is taken to open or close no string, comment or bracket (`"person(\"$name\")."` is
   fine; a `$header` that ends in a `%` comment is not).

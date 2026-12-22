@@ -204,6 +204,20 @@ class SchemaPluginSpec : FunSpec({
             return mod
         }
 
+        // An alias and an extension are escapes: the schema of q and the input of person are not seen.
+        fun aliasSchema() = aspModule {
+            val m = this
+            m.schema("q", "name")
+            +"p(X) :- q(name: X)."
+        }
+
+        fun AspModule.addPeople(people: List<Person>) = input("person", people)
+
+        fun viaExtension(people: List<Person>) = aspModule {
+            addPeople(people)
+            +"old(N) :- person(nom: N)."
+        }
+
         fun conflictInBranch(arcs: Set<Arc>, both: Boolean) = aspModule {
             input("x", arcs)
             if (both) input("x", listOf("ann"))

@@ -13,7 +13,12 @@ import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirBlock
-import org.jetbrains.kotlin.fir.expressions.FirCatch
+import org.jetbrains.kotlin.fir.expressions.FirDoWhileLoop
+import org.jetbrains.kotlin.fir.expressions.FirStatement
+import org.jetbrains.kotlin.fir.expressions.FirVariableAssignment
+import org.jetbrains.kotlin.fir.expressions.FirWhenExpression
+import org.jetbrains.kotlin.fir.expressions.FirWhileLoop
+import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 import org.jetbrains.kotlin.fir.expressions.FirExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
@@ -23,7 +28,6 @@ import org.jetbrains.kotlin.fir.expressions.FirSpreadArgumentExpression
 import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
 import org.jetbrains.kotlin.fir.expressions.FirTryExpression
 import org.jetbrains.kotlin.fir.expressions.FirVarargArgumentsExpression
-import org.jetbrains.kotlin.fir.expressions.FirWhenBranch
 import org.jetbrains.kotlin.fir.expressions.resolvedArgumentMapping
 import org.jetbrains.kotlin.fir.references.FirResolvedErrorReference
 import org.jetbrains.kotlin.fir.references.toResolvedCallableSymbol
@@ -34,17 +38,19 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.FirTypeProjectionWithVariance
 import org.jetbrains.kotlin.fir.types.coneType
-import org.jetbrains.kotlin.fir.types.isUnit
-import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import java.util.IdentityHashMap
 
 /**
- * Finds the module scopes of a compilation ([session]) and what they show (see [ModuleScope]). A scope starts at
- * an `aspModule(...)` call or at `AspModule(...)`; it holds the lambda given to `aspModule` and, if the module is
- * stored in a local `val`, the block of that `val`. Every use of the module there is classified: a call of a member
- * of `AspModule` (texts, declarations, solving, its properties), a statement whose value is not used, a local
- * `val` that holds it too, or else an escape.
+ * Finds the module scopes of a compilation ([session]) and what they show (see [ModuleScope]). The plug-in follows a
+ * module only through the simplest forms: the statements of the lambda given to `aspModule { }`, and the statements
+ * of the block of a local `val` whose initializer is the `aspModule(...)` or `AspModule(...)` call itself. A statement
+ * counts if it is a chain of calls of `AspModule`'s members on the module (`input(...)`, `source(...).input(...)`,
+ * `m += "..."`, `val r = m.output<T>("p")`), or an `if`, `when`, loop or `try` whose value is not used, whose blocks
+ * are read the same way (their declarations are not certain). The result of `aspModule { }` may be held in such a
+ * `val` or have such calls chained on it. Every other reference to the module (an alias, a lambda that captures it,
+ * an argument, an `if` or `try` that yields it, a `return`) is an escape. Events are numbered in the order they run:
+ * a receiver before its call, a call's arguments before the call.
  */
 @OptIn(SymbolInternals::class)
 internal class ModuleScopes(private val session: FirSession) {
@@ -53,7 +59,7 @@ internal class ModuleScopes(private val session: FirSession) {
     private val parents = IdentityHashMap<FirFile, IdentityHashMap<FirElement, FirElement>>()
     private val analyses = IdentityHashMap<FirFunctionCall, Analysis?>()
 
-    /** A scope with the texts it adds (each with the offset its checks are made at) and its declaration calls. */
+    /** A scope with the texts it adds (each with the place in the order of events its checks are made at) and its declaration calls. */
     class Analysis(
         val scope: ModuleScope,
         val texts: IdentityHashMap<FirFunctionCall, Int>,
@@ -98,9 +104,9 @@ internal class ModuleScopes(private val session: FirSession) {
             is FirPropertyAccessExpression -> {
                 if (e.explicitReceiver != null) return null
                 val property = (e.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol)?.fir ?: return null
-                if (!property.isLocal || property.isVar || property.delegate != null) return null
-                val initializer = property.initializer ?: return null
-                originOf(initializer, property, parents, depth + 1)
+                // Only a val whose initializer makes the module: one that holds the result of a chain on it would be
+                // read as a new module, without what the chain declared.
+                (property.initializer as? FirFunctionCall)?.takeIf { (isAspModule(it) || isConstructor(it)) && holderOf(it, parents) === property }
             }
             is FirFunctionCall -> when {
                 isAspModule(e) || isConstructor(e) -> e
@@ -111,16 +117,15 @@ internal class ModuleScopes(private val session: FirSession) {
         }
     }
 
+    /** The local `val` whose initializer is [origin] itself, as a statement of a block. */
+    private fun holderOf(origin: FirFunctionCall, parents: Map<FirElement, FirElement>): FirProperty? =
+        (parents[origin] as? FirProperty)?.takeIf { it.initializer === origin && it.isLocal && !it.isVar && it.delegate == null && parents[it] is FirBlock }
+
     private inner class Analyzer(private val origin: FirFunctionCall, private val parents: Map<FirElement, FirElement>) {
         private val lambda: FirAnonymousFunction? = if (isAspModule(origin)) lambdaOf(origin) else null
-        private val holder: FirProperty? = (parents[origin] as? FirProperty)?.takeIf { it.initializer === origin && isLocalVal(it) }
-        private val holderBlock: FirBlock? = holder?.let { parents[it] as? FirBlock }
+        private val holder: FirProperty? = holderOf(origin, parents)
         private val mapperDefault = defaultMapper(origin)
-
         private val receivers: Set<FirBasedSymbol<*>> = listOfNotNull<FirBasedSymbol<*>>(lambda?.symbol, lambda?.receiverParameter?.symbol).toSet()
-        private val aliases = HashSet<FirBasedSymbol<*>>()
-        private val accesses = HashMap<FirBasedSymbol<*>, MutableList<Pair<FirElement, FirElement>>>()
-        private val work = ArrayDeque<Pair<FirElement, FirElement?>>()
 
         private val declarations = ArrayList<ModuleScope.Declaration>()
         private val calls = IdentityHashMap<FirFunctionCall, ModuleScope.Declaration>()
@@ -128,95 +133,154 @@ internal class ModuleScopes(private val session: FirSession) {
         private val escapes = ArrayList<Int>()
         private val solves = ArrayList<Int>()
         private val returns = ArrayList<Int>()
+        private var events = 0
+        private var lambdaEnd = 0
+        private var inLambda = false
 
-        fun run(): Analysis {
-            if (isAspModule(origin) && lambda == null && blockArgument(origin) != null) escape(origin)
-            // The references to the module in the scope, each with the element it is in.
-            val region: FirElement = holderBlock ?: origin
-            region.accept(object : FirVisitorVoid() {
-                private val stack = ArrayList<FirElement>()
-                override fun visitElement(element: FirElement) {
-                    val parent = stack.lastOrNull()
-                    if (parent != null) collect(element, parent)
-                    stack += element
-                    element.acceptChildren(this)
-                    stack.removeAt(stack.size - 1)
-                }
-            })
-            work.addFirst(origin to parents[origin])
-            while (work.isNotEmpty()) {
-                val (node, parent) = work.removeFirst()
-                classify(node, parent)
+        private fun next() = events++
+
+        fun run(): Analysis? {
+            if (!isAspModule(origin) && holder == null) return null
+            if (lambda == null && blockArgument(origin) != null) escapes += next()
+            inLambda = true
+            lambda?.body?.statements?.let { block(it, topLevel = true, used = false) }
+            inLambda = false
+            lambdaEnd = events
+            if (holder != null) {
+                val block = parents[holder] as FirBlock
+                val after = block.statements.dropWhile { it !== holder }.drop(1)
+                block(after, topLevel = true, used = parents[block] !is FirFunction)
+            } else {
+                result()
             }
-            val range = lambda?.source?.let { it.startOffset until it.endOffset }
-            val scope = ModuleScope(declarations, escapes, solves, returns, range)
+            val scope = ModuleScope(declarations, escapes, solves, returns, if (lambda != null) 0 until lambdaEnd else null)
             return Analysis(scope, texts, calls)
         }
 
-        private fun collect(element: FirElement, parent: FirElement) {
-            when (element) {
-                is FirThisReceiverExpression -> if (receivers.any { it == element.calleeReference.boundSymbol }) work += element to parent
-                is FirPropertyAccessExpression -> if (element.explicitReceiver == null) {
-                    (element.calleeReference.toResolvedCallableSymbol() as? FirPropertySymbol)?.let { s ->
-                        if (s.fir.isLocal) accesses.getOrPut(s) { ArrayList() } += element to parent
-                    }
-                }
-                is FirReturnExpression -> if (lambda != null && element.target.labeledElement === lambda && lambda.body?.statements?.lastOrNull() !== element) {
-                    returns += element.source?.startOffset ?: 0
-                }
-                else -> Unit
+        /** The calls of `AspModule`'s members chained on the result of `aspModule { }`; after them the module escapes, if they return it. */
+        private fun result() {
+            var x: FirFunctionCall = origin
+            while (true) {
+                val p = parents[x] as? FirFunctionCall
+                if (p == null || p.dispatchReceiver !== x || member(p) == null) break
+                calls(listOf(p), topLevel = true)
+                if (member(p) !in RETURNS_MODULE) return
+                x = p
             }
+            escapes += next()
         }
 
-        /** Where the module that [node] evaluates to goes, [node] being in [parent]. */
-        private fun classify(node: FirElement, parent: FirElement?) {
-            when {
-                parent is FirQualifiedAccessExpression &&
-                    (parent.dispatchReceiver === node || parent.extensionReceiver === node || parent.explicitReceiver === node) ->
-                    use(parent, node)
-                parent is FirBlock -> {
-                    if (parent.statements.lastOrNull() !== node || parents[parent] is FirFunction) return
-                    work += parent to parents[parent]
-                }
-                parent is FirReturnExpression && parent.result === node -> {
-                    val target = parent.target.labeledElement
-                    val discarded = target === lambda || target is FirAnonymousFunction && target.returnTypeRef.coneType.isUnit
-                    if (!discarded) escape(node)
-                }
-                parent is FirProperty && parent.initializer === node && isLocalVal(parent) -> {
-                    if (aliases.add(parent.symbol)) accesses[parent.symbol].orEmpty().forEach { work += it }
-                }
-                parent is FirWhenBranch && parent.result === node -> parents[parent]?.let { w -> work += w to parents[w] }
-                parent is FirCatch -> parents[parent]?.let { t -> work += t to parents[t] }
-                parent is FirTryExpression -> work += parent to parents[parent]
-                else -> escape(node)
-            }
+        private fun block(statements: List<FirStatement>, topLevel: Boolean, used: Boolean) {
+            statements.forEachIndexed { i, s -> statement(s, topLevel, used && i == statements.lastIndex) }
         }
 
-        /** [call] has the module [node] as a receiver. */
-        private fun use(call: FirQualifiedAccessExpression, node: FirElement) {
-            val name = member(call)
-            if (name == null || call.dispatchReceiver !== node) return escape(node)
-            if (call !is FirFunctionCall) {
-                if (name !in PROPERTIES) escape(node)
+        /** One statement of the scope; [used] if its value is used (the last statement of a block that yields a value). */
+        private fun statement(s: FirStatement, topLevel: Boolean, used: Boolean) {
+            // The last statement of the lambda, which returns Unit: its value is dropped.
+            if (s is FirReturnExpression && s.target.labeledElement === lambda && s === lambda?.body?.statements?.lastOrNull()) {
+                return statement(s.result, topLevel, used = false)
+            }
+            // A chain on the module, as a statement, the initializer of a local val or the value of a return: the value
+            // goes on only if the last call returns the module.
+            val value = when {
+                s is FirProperty && s.isLocal && s.delegate == null -> s.initializer
+                s is FirReturnExpression -> s.result
+                else -> s
+            }
+            val chain = (value as? FirFunctionCall)?.let(::chain)
+            if (chain != null) {
+                calls(chain, topLevel)
+                if (member(chain.last()) in RETURNS_MODULE && (s is FirProperty || s is FirReturnExpression || used)) escapes += next()
+                if (s is FirReturnExpression && s.target.labeledElement === lambda) returns += next()
                 return
             }
-            val start = call.source?.startOffset ?: 0
-            when (name) {
-                "rules", "plusAssign", "unaryPlus" -> {
-                    val text = if (name == "unaryPlus") call.extensionReceiver else call.argumentList.arguments.firstOrNull()
-                    texts[call] = text?.source?.startOffset ?: start
-                }
-                "input" -> declare(call, ModuleScope.Kind.INPUT, dumped(call, input(call)))
-                "output" -> declare(call, ModuleScope.Kind.OUTPUT, dumped(call, output(call)))
-                "schema" -> declare(call, ModuleScope.Kind.SCHEMA, schema(call))
-                "source", "selectiveSource", "joiningSource", "lazySource" ->
-                    declare(call, ModuleScope.Kind.SOURCE, null, argument(call, "predicate")?.let { constantString(it, session) })
-                "facts", "constant" -> Unit
-                "solve", "program", "first", "selection", "session" -> solves += start
-                else -> return escape(node)
+            if (s is FirVariableAssignment && harmless(s)) return
+            val blocks = if (used) null else controlFlow(s)
+            if (blocks != null && !refers(s, blocks) && !leaves(s, blocks)) {
+                for (b in blocks) block(b.statements, topLevel = false, used = false)
+                return
             }
-            if (name in RETURNS_MODULE) work += call to parents[call]
+            if (leaves(s)) returns += next()
+            if (refers(s)) escapes += next()
+        }
+
+        /** The blocks of an `if`, `when`, loop, `try` or desugared `for`; the rest of it holds its conditions. */
+        private fun controlFlow(s: FirStatement): List<FirBlock>? = when (s) {
+            is FirWhenExpression -> s.branches.map { it.result }
+            is FirWhileLoop -> listOf(s.block)
+            is FirDoWhileLoop -> listOf(s.block)
+            is FirTryExpression -> listOf(s.tryBlock) + s.catches.map { it.block } + listOfNotNull(s.finallyBlock)
+            is FirBlock -> listOf(s)
+            else -> null
+        }
+
+        /** `pushDown = ...` or `joinValuesLimit = ...` on the module. */
+        private fun harmless(s: FirVariableAssignment): Boolean {
+            val target = s.lValue as? FirQualifiedAccessExpression ?: return false
+            val receiver = target.dispatchReceiver ?: return false
+            return member(target) in PROPERTIES && isModule(receiver) && (target.explicitReceiver == null || target.explicitReceiver === receiver) && !refers(s.rValue)
+        }
+
+        /** The calls of `AspModule`'s members that [e] chains on the module, innermost first; null if it is not such a chain. */
+        private fun chain(e: FirFunctionCall): List<FirFunctionCall>? {
+            val chain = ArrayList<FirFunctionCall>()
+            var x: FirFunctionCall = e
+            repeat(MAX_DEPTH) {
+                if (member(x) == null || chain.isNotEmpty() && member(x) !in RETURNS_MODULE) return null
+                chain.add(0, x)
+                val receiver = x.dispatchReceiver ?: return null
+                if (isModule(receiver)) return chain
+                x = receiver as? FirFunctionCall ?: return null
+            }
+            return null
+        }
+
+        private fun isModule(e: FirExpression): Boolean = when (e) {
+            is FirThisReceiverExpression -> receivers.any { it == e.calleeReference.boundSymbol }
+            is FirPropertyAccessExpression -> holder != null && e.explicitReceiver == null && e.calleeReference.toResolvedCallableSymbol() == holder.symbol
+            else -> false
+        }
+
+        /** Whether [e] refers to the module anywhere inside, [skip] aside. */
+        private fun refers(e: FirElement, skip: List<FirBlock> = emptyList()): Boolean = any(e, skip) { it is FirExpression && isModule(it) }
+
+        /** Whether [e] holds a `return` out of the `aspModule { }` lambda, [skip] aside. */
+        private fun leaves(e: FirElement, skip: List<FirBlock> = emptyList()): Boolean =
+            lambda != null && any(e, skip) { it is FirReturnExpression && it.target.labeledElement === lambda }
+
+        private fun any(e: FirElement, skip: List<FirBlock>, predicate: (FirElement) -> Boolean): Boolean {
+            var found = false
+            e.accept(object : FirVisitorVoid() {
+                override fun visitElement(element: FirElement) {
+                    if (found || skip.any { it === element } && element !== e) return
+                    if (predicate(element)) found = true else element.acceptChildren(this)
+                }
+            })
+            return found
+        }
+
+        /** The calls of a chain on the module, in the order they run, each after its arguments. */
+        private fun calls(chain: List<FirFunctionCall>, topLevel: Boolean) {
+            for (call in chain) {
+                val arguments = call.argumentList.arguments + listOfNotNull(
+                    call.extensionReceiver?.takeIf { it !== call.dispatchReceiver },
+                    call.explicitReceiver?.takeIf { it !== call.dispatchReceiver },
+                )
+                if (arguments.any(::leaves)) returns += next()
+                if (arguments.any(::refers)) escapes += next()
+                val at = next()
+                when (member(call)) {
+                    "rules", "plusAssign", "unaryPlus" -> texts[call] = at
+                    "input" -> declare(call, at, topLevel, ModuleScope.Kind.INPUT, dumped(call, input(call)))
+                    "output" -> declare(call, at, topLevel, ModuleScope.Kind.OUTPUT, dumped(call, output(call)))
+                    "schema" -> declare(call, at, topLevel, ModuleScope.Kind.SCHEMA, schema(call))
+                    "source", "selectiveSource", "joiningSource", "lazySource" ->
+                        declare(call, at, topLevel, ModuleScope.Kind.SOURCE, null, argument(call, "predicate")?.let { constantString(it, session) })
+                    "facts", "constant" -> Unit
+                    "solve", "program", "first", "selection", "session" -> solves += at
+                    else -> escapes += at
+                }
+            }
         }
 
         /**
@@ -237,40 +301,10 @@ internal class ModuleScopes(private val session: FirSession) {
             return (mapped as? Mapped.Known)?.value
         }
 
-        private fun declare(call: FirFunctionCall, kind: ModuleScope.Kind, registrations: List<Registration>?, predicate: String? = null) {
-            val d = ModuleScope.Declaration(
-                kind, call.source?.startOffset ?: 0, call.source?.endOffset ?: Int.MAX_VALUE,
-                topLevel(call), inLambda(call), registrations, predicate,
-            )
+        private fun declare(call: FirFunctionCall, at: Int, topLevel: Boolean, kind: ModuleScope.Kind, registrations: List<Registration>?, predicate: String? = null) {
+            val d = ModuleScope.Declaration(kind, at, at, topLevel, inLambda, registrations, predicate)
             declarations += d
             calls[call] = d
-        }
-
-        /** The module that [node] evaluates to escapes: after the call, if [node] is the call that makes or returns it. */
-        private fun escape(node: FirElement) {
-            escapes += (if (node is FirFunctionCall) node.source?.endOffset else node.source?.startOffset) ?: 0
-        }
-
-        /** Whether [call] is a statement of the lambda body or of the block of the `val` that holds the module. */
-        private fun topLevel(call: FirFunctionCall): Boolean {
-            var x: FirElement = call
-            repeat(MAX_DEPTH) {
-                val p = parents[x] ?: return false
-                when {
-                    p is FirBlock -> return (p === lambda?.body || p === holderBlock) && p.statements.any { it === x }
-                    p is FirReturnExpression && p.result === x && p.target.labeledElement === lambda -> x = p
-                    p is FirProperty && p.initializer === x && p.isLocal -> x = p
-                    p is FirFunctionCall && p.dispatchReceiver === x && member(p) in RETURNS_MODULE -> x = p
-                    else -> return false
-                }
-            }
-            return false
-        }
-
-        private fun inLambda(call: FirFunctionCall): Boolean {
-            var x: FirElement? = call
-            while (x != null && x !== lambda && x !== holderBlock) x = parents[x]
-            return x != null && x === lambda
         }
 
         /** The schemas an `input` or `output` registers, if the module has the default `Mapper`. */
@@ -360,7 +394,6 @@ internal class ModuleScopes(private val session: FirSession) {
         return id.classId?.asString() == "io/kasp/mapping/Mapper.Companion" && id.callableName.asString() == "Default"
     }
 
-    private fun isLocalVal(p: FirProperty) = p.isLocal && !p.isVar && p.delegate == null
 
     private fun isAspModule(call: FirFunctionCall): Boolean {
         if (call.calleeReference is FirResolvedErrorReference) return false
@@ -371,7 +404,8 @@ internal class ModuleScopes(private val session: FirSession) {
     private fun isConstructor(call: FirFunctionCall): Boolean {
         if (call.calleeReference is FirResolvedErrorReference) return false
         val id = call.calleeReference.toResolvedCallableSymbol()?.callableId ?: return false
-        return id.classId?.asString() == "io/kasp/AspModule" && id.callableName.asString() == "<init>"
+        // In K2 a constructor's callable name is the class name, not <init>.
+        return call.calleeReference.toResolvedCallableSymbol() is FirConstructorSymbol && id.classId?.asString() == "io/kasp/AspModule"
     }
 
     /** The name of the member of `AspModule` that [call] calls, if it calls one and resolved without error. */

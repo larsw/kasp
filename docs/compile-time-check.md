@@ -616,24 +616,45 @@ above, and why:
   lists the columns and makes no "did you mean" suggestion, so neither does the plug-in. `KASP_MAPPING`
   (a class that kasp cannot map, at its `input` or `output`) is left for stage 3: the plug-in knows these
   failures (`Mapped.Fails`, tested below), but does not report them yet.
-- **Module scopes.** A scope starts at an origin: the lambda of `aspModule { }` (its receiver), or a local
-  `val` that holds `aspModule(...)` or `AspModule()`; the `val`'s block is part of the scope. Every reference
-  to the module in the scope is classified: the receiver of an `AspModule` member (a text, `input`,
-  `output`, `schema`, `source` and its kin, `facts`, `constant`, the settable properties; `solve`,
-  `program`, `first`, `selection` and `session` count as solving), a statement whose value is dropped, a
-  local `val` that aliases it (`val m = this`), the result of a member that returns the module (`rules`,
-  `input`, `schema`, `source`, `facts`, `constant`), or a `return` that ends the lambda. Anything else is an
-  **escape** at that offset: passing it to a function (also an extension such as `fromTable`), returning it
-  from the function, storing it, capturing it in another lambda, a member the plug-in does not know. A
-  scope without escapes is **closed**. The module returned by the lambda counts as an escape only at the end
-  of the `aspModule(...)` call, so the declarations inside stay usable.
-- **Certain declarations.** A declaration is relied on for a text at offset `at` if it is a statement of
-  the scope's own block (not in `if`, `when`, a loop, `try` or a lambda such as `run { }`, though through
-  an alias or a chain of members that return the module), and either it ends before `at` (and no `return`
-  can leave the lambda before it, unless the text is in the lambda after that `return`), or nothing before
-  it escapes, solves the module or returns from the lambda. The differential test found the second half of
-  the first case: a declaration after `if (f) return@aspModule` inside the lambda, and a text added to the
-  `val` that holds the module after the lambda, gave a false error.
+- **Module scopes.** The plug-in follows a module only through the simplest forms, and every other way the
+  module value flows is an escape. A scope is the statements of the lambda of `aspModule { }`, and of the block
+  of a local `val` whose initializer is the `aspModule(...)` or `AspModule(...)` call itself; calls of members
+  chained directly on the result of `aspModule { }` count too. A statement counts if it is a chain of calls of
+  `AspModule`'s members rooted at the module (`input(...)`, `this.schema(...)`, `source(...).input(...)`,
+  `m += "..."`), also as the initializer of a local `val` or the value of a `return` when the chain does not
+  return the module (`val r = m.output<T>("p")`, `m.solve()` as the last line of `kasp { }`), or an `if`,
+  `when`, loop or `try` whose value is not used and whose conditions do not mention the module, whose blocks are
+  read the same way. The members are the text calls, `input`, `output`, `schema`, `source` and its kin,
+  `facts`, `constant`, the settable `pushDown` and `joinValuesLimit`, and `solve`, `program`, `first`,
+  `selection` and `session`, which count as solving. Any other reference to the module is an **escape**: an
+  alias, a lambda that captures it (`run`, `forEach`, `also`, `apply`, ...), an argument, an extension receiver
+  (`fromTable`), an `if`, `when`, `try` or elvis that yields it, a `return` of it, another member. A module
+  returned by `aspModule { }` without a chained call that does not return it escapes after its last statement.
+  A scope without escapes is **closed**.
+- **Order of events.** Declarations, texts, escapes, solves and returns are numbered in the order they run,
+  not by source offset: a receiver before the call made on it, a call's arguments before the call, the lambda
+  before the `val`'s block. A first version compared source offsets, which gave false errors: chained calls
+  share their start offset (`source("p", listOf("y")) { ... }.input("p", ...)` registers the source first), and
+  a declaration or escape in an argument (`input("p", load(this))`) runs before the call that holds it.
+- **What the review found.** Besides the order of events, the first version followed aliases (`val m = this`,
+  a `val` initialised by an `if`, `when` or `try`), which gave false errors when the alias could hold another
+  module, and it lost the uses of a `val` holding `aspModule { }.constant(...)` or the subject of a `when`
+  (the scope looked closed, so a declaration made through the `val` went unseen and the stage-1 rule for open
+  texts was softened wrongly). It also never analysed `AspModule()` scopes: in K2 a constructor's callable
+  name is the class name, not `<init>`. All of these are now escapes or fixed, and `Review18dSpec` keeps the
+  review's cases. A read-through of the rework found one more: the uses of `val m = aspModule { ... }.constant(...)`
+  (or `AspModule().input(...)`) were read as a scope of their own, a new module without what the lambda or the
+  chain declared, which gave a false column error when that declaration came first. Only a `val` whose
+  initializer is the call that makes the module is a scope now. Two more probes in `Review18dSpec` cover it;
+  the differential test now writes such `val`s too, but it did not find the bug with the fix taken out (1,500
+  modules), as it needs two inputs of one predicate with one arity and different columns, the first through
+  the chain, and a text using a column only the first has.
+- **Certain declarations.** A declaration is relied on for a text at place `at` if it is a statement of the
+  scope's own blocks (not inside an `if`, `when`, loop or `try`), and either it comes before `at` (and no
+  `return` can leave the lambda before it, unless the text is in the lambda too, after that `return`), or
+  nothing before it escapes, solves the module or returns from the lambda. The differential test found the
+  second half of the first case: a declaration after `if (f) return@aspModule` inside the lambda, and a text
+  added to the `val` that holds the module after the lambda, gave a false error.
 - **Arity** comes from a certain `input` or `output` if every known `input` and `output` of the scope
   that registers the predicate gives it one arity. That holds in open scopes too, as the design says: two
   registrations of one predicate with two arities always fail in `collectSchemas`, whichever comes first.
@@ -697,22 +718,33 @@ above, and why:
     The plug-in's schemas are compared with what kasp's `collectSchemas` makes of the compiled classes:
     equal where known, `ArityMismatch` where the plug-in's registrations conflict, `MappingError` where it
     says the mapping fails. About 690 declarations per build (323 known, 311 failing, 35 unknown); two more
-    seeds at four times the size (about 5,000 declarations) showed no difference.
-  - `SchemaDifferentialSpec`: 300 random modules over random classes, declaring inputs, outputs, schemas
-    and sources in random order, in branches, after early returns, through aliases, in `run { }` and
-    `forEach { }`, passed to helpers that declare more, and extended by the function that returns them.
-    Each is built and solved for every value of its two flags, and every statement records whether it ran;
-    each finding must fail every run in which its statement ran. Two soundness bugs came out of it (the
+    seeds at four times the size (about 5,000 declarations) showed no difference, and after the review three
+    more (about 2,500 declarations each, at most 9 % unknown). Agreeing is not enough: a
+    plug-in that gave up on enums would still agree, so the test also names the corpus declarations that must
+    be known (33) or certain to fail (8), and allows at most a tenth of all declarations to be unknown.
+  - `SchemaDifferentialSpec`: 300 random modules over random classes, in each of the four forms
+    (`aspModule { }`, with calls chained on its result, `val m = AspModule()`, `val m = aspModule { }`, the
+    last two in about a third of the cases with calls chained on the initializer, which the plug-in does not follow),
+    declaring inputs, outputs, schemas and sources in random order, in branches, after early returns, through
+    aliases, in `run { }` and `forEach { }`, passed to helpers that declare more, and extended by the function
+    that returns them. Each is built and solved for every value of its two flags, and every statement records
+    whether it ran; each finding must fail every run in which its statement ran. Each form must give findings
+    in some modules, so a form that is never analysed fails the test. Two soundness bugs came out of it (the
     conflict and the certainty cases above). About a fifth of the modules get findings.
+  - `Review18dSpec`: the review's 15 cases (chained and nested calls, `val`s that hold the module indirectly,
+    `if` and `try` aliases, `AspModule()` scopes) and two found after it (a `val` holding a chain on the new
+    module), each solved by kasp for both values of a flag.
   - `CorpusSpec`: kasp's tests now give five stage-2 findings, each on a module that the test expects kasp
     to reject (listed with what kasp says); the README's Kotlin blocks with modules are compiled with a small
     prelude and must give no finding while the plug-in knows the schemas of `node`, `arc`, `people` and
     `inTeam`.
-- **Size and cost.** About 1,300 lines in kasp-check (the design estimated 700: the mapping model and the
-  scope analysis each came out about twice as large), 80 in the core, and 1,100 lines of tests (estimated
-  600). Compiling kasp's tests (57 files, 11,000 lines) took about 5 to 8 % longer with the plug-in, stage 1
-  and 2 together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about
-  12 seconds to kasp-check's build.
+- **Size and cost.** About 1,350 lines in kasp-check (the design estimated 700: the mapping model and the
+  scope analysis each came out about twice as large; the rework after the review moved the scope analysis
+  from 390 to 420 lines, as ordering by evaluation took more than the alias handling it replaced), 80 in
+  the core, and 1,500 lines of tests (estimated 600), of which 310 are the review's probes. Compiling
+  kasp's tests (57 files, 11,000 lines) took about 5 to 8 % longer with the plug-in, stage 1 and 2
+  together, half a second or so, within the noise of a loaded machine. The stage-2 tests add about 12
+  seconds to kasp-check's build.
 
 ## Prototypes
 

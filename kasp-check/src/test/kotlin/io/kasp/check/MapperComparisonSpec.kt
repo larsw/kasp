@@ -33,15 +33,26 @@ class MapperComparisonSpec : FunSpec({
         println("mapper comparison: ${result.known} known, ${result.fails} certain to fail, ${result.unknown} unknown (${result.reasons}); failures: ${result.failures}")
         result.wrong.shouldBeEmpty()
         // Both known schemas and certain failures are compared with kasp; few declarations may go unchecked.
-        result.unknown shouldBeLessThan (result.known + result.fails + result.unknown) / 8
+        result.unknown shouldBeLessThan (result.known + result.fails + result.unknown) / 10
         result.known shouldBeGreaterThan 250
         result.fails shouldBeGreaterThan 100
+        // A plug-in that gives up on a kind of class (say, enums) would still agree with kasp; these must be decided.
+        CORPUS_KNOWN.filter { result.outcomes[it] != "known" }.map { "$it: ${result.outcomes[it]}" }.shouldBeEmpty()
+        CORPUS_FAILS.filter { result.outcomes[it] != "fails" }.map { "$it: ${result.outcomes[it]}" }.shouldBeEmpty()
     }
 })
 
 private class Comparison(
     val known: Int, val fails: Int, val unknown: Int, val wrong: List<String>, val reasons: Map<String, Int>, val failures: Map<String, Int>,
+    /** What the plug-in said for each predicate: known, fails or unknown. */
+    val outcomes: Map<String, String>,
 )
+
+/** Declarations of the corpus whose schemas the plug-in must know: basic values, enums, embedded values, entities, references, associations, codecs, annotations on every target, maps, arrays, outputs. */
+private val CORPUS_KNOWN = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 26, 27, 28, 29, 30, 31, 32, 34, 35, 39, 40, 41, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52).map { "c$it" }
+
+/** Declarations of the corpus that kasp cannot map, which the plug-in must know: a plain parameter, collections without an association, nested collections, a cycle, an interface, a type parameter, a map to a list. */
+private val CORPUS_FAILS = listOf(12, 14, 15, 16, 17, 18, 20, 44).map { "c$it" }
 
 /**
  * Compiles [sources], each of which declares `val types: Map<String, Pair<String, KType>>` (a predicate to
@@ -122,7 +133,7 @@ private fun compare(sources: Map<String, String>): Comparison {
                 }
             }
         }
-        return Comparison(known, fails, unknown, wrong, reasons, failures)
+        return Comparison(known, fails, unknown, wrong, reasons, failures, dumped.mapValues { it.value.first })
     } finally {
         dir.deleteRecursively()
     }

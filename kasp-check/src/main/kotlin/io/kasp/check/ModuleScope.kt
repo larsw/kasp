@@ -2,7 +2,9 @@ package io.kasp.check
 
 /**
  * What a module scope shows of one module: the body of an `aspModule { }` lambda and the uses of the local `val`
- * that holds the module, or of a local `val` that holds `AspModule()`. Positions are source offsets of one file.
+ * that holds the module, or of a local `val` that holds `AspModule()`. Positions are places in the order in which
+ * the module's events (calls of its members, escapes, returns) run, not source offsets: in `a().b(c())`, `a()`
+ * runs first, then `c()`, then `b`.
  *
  * kasp collects a module's schemas when it is solved (`AspModule.collectSchemas`): first those of the inputs and
  * sources, in the order they were added, then those of the outputs, then the declared schemas (`schema(...)`,
@@ -18,7 +20,7 @@ internal class ModuleScope(
     val solves: List<Int>,
     /** Where the `aspModule { }` lambda is left by a `return` (not its last statement). */
     val returns: List<Int>,
-    /** The source range of the `aspModule { }` lambda, if the module is made by one. */
+    /** The places of the events in the `aspModule { }` lambda, if the module is made by one. */
     val lambda: IntRange? = null,
 ) {
     /** Whether every use of the module is in the scope: then the scope shows all its declarations. */

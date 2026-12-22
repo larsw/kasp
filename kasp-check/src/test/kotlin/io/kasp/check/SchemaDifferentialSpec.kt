@@ -4,6 +4,7 @@ import arrow.core.raise.either
 import io.kasp.AspModule
 import io.kasp.KaspError
 import io.kasp.SolveOptions
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -15,9 +16,9 @@ import kotlin.random.Random
 
 /**
  * Stage 2's checks against the schemas, tried on random classes and random modules that kasp then solves. A
- * module declares inputs, outputs, schemas and sources in a random order, inside and outside branches, before and after
- * an early `return`, through an alias, in a `run { }` or a `forEach { }`, and passes itself to helpers that add
- * declarations of their own; the function that returns it may add more. Its texts use the declared predicates
+ * module, in each form the plug-in follows, declares inputs, outputs, schemas and sources in a random order, inside and
+ * outside branches, before and after an early `return`, through an alias, in a `run { }` or a `forEach { }`, and passes
+ * itself to helpers that add declarations of their own; the function that returns it may add more. Its texts use the declared predicates
  * with the right and wrong arities and column names, in heads and bodies, in pools and with classical negation.
  *
  * Each module is built and solved with every value of its two flags: whatever the plug-in reports as an error
@@ -52,6 +53,7 @@ class SchemaDifferentialSpec : FunSpec({
             var dead = 0
             val missed = HashMap<String, Int>()
             val kinds = HashMap<String, Int>()
+            val byForm = HashMap<Holder, Int>()
             for (module in modules) {
                 val run = loader.loadClass("schemas.Case${module.index}Kt").getMethod("run${module.index}", Boolean::class.java, Boolean::class.java)
                 // The outcome of each value of the flags, with the statements that ran (each has its Trace.hit).
@@ -71,11 +73,13 @@ class SchemaDifferentialSpec : FunSpec({
                     continue
                 }
                 reported++
+                if (!module.heldChain && found.any { it.name in STAGE_2 }) byForm.merge(module.holder, 1, Int::plus)
                 val lines = module.kotlin.lines()
                 for (d in found) {
                     kinds.merge(d.name!!, 1, Int::plus)
                     // A finding is about its statement: the module must fail whenever that statement runs.
-                    val statement = HIT.findAll(lines[d.line - 1]).lastOrNull()?.groupValues?.get(1)?.toInt()
+                    // (the last Trace.hit before it on its line: an if-else line holds two statements).
+                    val statement = HIT.findAll(lines[d.line - 1]).lastOrNull { it.range.first < d.column - 1 }?.groupValues?.get(1)?.toInt()
                     val relevant = runs.filter { statement == null || statement in it.second }
                     if (relevant.isEmpty()) dead++
                     if (relevant.any { it.first == null }) {
@@ -83,18 +87,22 @@ class SchemaDifferentialSpec : FunSpec({
                     }
                 }
             }
-            println("schema differential: $cases modules, $failing always fail when solved, $reported with errors at compile time ($kinds), $dead in code that never runs")
+            println("schema differential: $cases modules, $failing always fail when solved, $reported with errors at compile time ($kinds), $dead in code that never runs; modules with stage-2 findings by form: $byForm")
             println("not reported: ${missed.entries.sortedByDescending { it.value }.joinToString("\n")}")
             wrong.forEach { println("WRONG $it\n") }
             wrong.shouldBeEmpty()
             reported shouldBeGreaterThan cases / 8
             (kinds["KASP_ARITY"] ?: 0) shouldBeGreaterThan cases / 20
             (kinds["KASP_COLUMN"] ?: 0) shouldBeGreaterThan cases / 40
+            // Every form the plug-in claims to follow gives findings: a form it never analyses fails here.
+            for (form in Holder.entries) withClue(form) { (byForm[form] ?: 0) shouldBeGreaterThan cases / 60 }
         } finally {
             dir.deleteRecursively()
         }
     }
 })
+
+private val STAGE_2 = setOf("KASP_ARITY", "KASP_COLUMN", "KASP_SCHEMA")
 
 private val HIT = Regex("""Trace\.hit\((\d+)\)""")
 
@@ -193,14 +201,23 @@ private class Classes(private val random: Random) {
     }
 }
 
-/** How a module is held: the receiver of `aspModule { }`, a `val` holding `AspModule()`, or a `val` holding `aspModule { }`. */
-private enum class Holder { LAMBDA, VAL, LAMBDA_IN_VAL }
+/**
+ * The forms of module the plug-in follows: the receiver of `aspModule { }`, the same with calls chained on its result,
+ * a `val` holding `AspModule()`, and a `val` holding `aspModule { }`.
+ */
+private enum class Holder { LAMBDA, CHAIN, VAL, LAMBDA_IN_VAL }
 
 private class Case(private val random: Random, private val classes: Classes, val index: Int) {
     private fun chance(p: Double) = random.nextDouble() < p
     private fun <T> pick(xs: List<T>): T = xs[random.nextInt(xs.size)]
 
-    private val holder = pick(Holder.entries)
+    val holder = pick(Holder.entries)
+
+    /**
+     * A `val` that holds the result of calls chained on the new module (`val mod = AspModule().input(...)`): not a form
+     * the plug-in follows, so the uses of the `val` are not read; such modules do not count for the form's floor.
+     */
+    val heldChain = holder in listOf(Holder.VAL, Holder.LAMBDA_IN_VAL) && chance(0.3)
 
     /** A third of the modules are plain: declarations and texts only, in a closed scope. */
     private val plain = chance(0.35)
@@ -300,6 +317,7 @@ private class Case(private val random: Random, private val classes: Classes, val
         val body = (0 until random.nextInt(1, 3)).joinToString(" ") { statement() }
         return when {
             receiver.isEmpty() -> pick(listOf("+\"$body\"", "rules(\"$body\")"))
+            receiver == "this" -> pick(listOf("+\"$body\"", "this.rules(\"$body\")"))
             else -> pick(listOf("$receiver += \"$body\"", "$receiver.rules(\"$body\")"))
         }
     }
@@ -314,16 +332,19 @@ private class Case(private val random: Random, private val classes: Classes, val
     /** One statement of the module's block; [self] is how the block names the module, [leave] how it returns early. */
     private fun line(self: String, implicit: Boolean, leave: String, depth: Int = 0): String {
         val receiver = if (implicit && chance(0.75)) "" else self
-        val alias = if (implicit) "m" else self
-        return when (random.nextInt(if (depth > 0 || plain) 4 else 12)) {
+        val alias = if (implicit) "this" else self
+        return when (random.nextInt(if (depth > 0 || plain) 4 else 14)) {
             0, 1 -> hit() + declaration(receiver)
             2, 3 -> hit() + text(if (implicit && receiver.isEmpty()) "" else alias)
             4, 5 -> hit() + declaration(receiver)
             6 -> "if (${pick(listOf("f0", "f1", "!f0"))}) { ${line(self, implicit, leave, depth + 1)} }"
             7 -> "if (${pick(listOf("f0", "f1"))}) $leave"
-            8 -> "${helper()}(${if (implicit) pick(listOf("this", "m")) else self})"
+            8 -> "${helper()}(${if (implicit) "this" else self})"
             9 -> "run { ${line(self, implicit, leave, depth + 1)} }"
             10 -> "listOf(1).forEach { ${line(self, implicit, leave, depth + 1)} }"
+            // An alias, which the plug-in does not follow.
+            11 -> "val a${hits} = ${if (implicit) "this" else self}; ${hit()}${declaration("a${hits - 1}")}"
+            12 -> "if (${pick(listOf("f0", "f1"))}) { ${line(self, implicit, leave, depth + 1)} } else { ${line(self, implicit, leave, depth + 1)} }"
             else -> hit() + text(if (implicit && receiver.isEmpty()) "" else alias)
         }
     }
@@ -338,12 +359,26 @@ private class Case(private val random: Random, private val classes: Classes, val
         else -> ""
     }
 
+    /** A call chained on the result of `aspModule { }`: a text or a declaration that returns the module. */
+    private fun chained(): String {
+        if (chance(0.4)) return ".rules(\"${(0 until random.nextInt(1, 3)).joinToString(" ") { statement() }}\")"
+        repeat(20) {
+            val d = declaration("")
+            if (d.startsWith("input") || d.startsWith("schema") || d.startsWith("source(")) return ".$d"
+        }
+        return ".constant(\"k\", 1)"
+    }
+
+    private fun held(): String = if (heldChain) (0 until random.nextInt(1, 3)).joinToString("") { chained() } else ""
+
     val kotlin: String = run {
         val function = when (holder) {
-            Holder.LAMBDA -> "fun case$index(f0: Boolean, f1: Boolean): AspModule = aspModule {\n    val m = this\n${block("m", true, "return@aspModule", "    ")}\n}"
-            Holder.VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = AspModule()\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
-            Holder.LAMBDA_IN_VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = aspModule {\n        val m = this\n" +
-                "${block("m", true, "return@aspModule", "        ")}\n    }\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
+            Holder.LAMBDA -> "fun case$index(f0: Boolean, f1: Boolean): AspModule = aspModule {\n${block("this", true, "return@aspModule", "    ")}\n}"
+            Holder.CHAIN -> "fun case$index(f0: Boolean, f1: Boolean): AspModule = aspModule {\n${block("this", true, "return@aspModule", "    ")}\n}" +
+                (0 until random.nextInt(1, 3)).joinToString("") { chained() }
+            Holder.VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = AspModule()${held()}\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
+            Holder.LAMBDA_IN_VAL -> "fun case$index(f0: Boolean, f1: Boolean): AspModule {\n    val mod = aspModule {\n" +
+                "${block("this", true, "return@aspModule", "        ")}\n    }${held()}\n${block("mod", false, "return mod", "    ")}\n    return mod\n}"
         }
         val run = "fun run$index(f0: Boolean, f1: Boolean): AspModule = case$index(f0, f1)${caller()}"
         listOf("package schemas", "import io.kasp.AspModule", "import io.kasp.aspModule", function, run, *helpers.toTypedArray()).joinToString("\n\n")
