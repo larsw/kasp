@@ -15,7 +15,7 @@ State of the project when work stopped on 2026-12-21, and how to continue. Delet
 |---|---|---|
 | 29 | `#external` atom defined only by pruned instances | low, documented in the README; see below before trying again |
 | 15 | Compare with clingo and DLV2 on ASP Competition instances | needs the solvers (see below) |
-| 18 | Compile-time check of ASP text | stage 1 is merged (`kasp-check`, a K2 compiler plug-in, modules only: syntax, unsafe rules); stage 2 (arities, columns and missing schemas against the mapped classes, conflicting mappings) is on the branch `issue-18-stage2`, not yet reviewed; stage 3 (navigation, sessions, mapping errors at `input`/`output`) is left; see [docs/compile-time-check.md](docs/compile-time-check.md) |
+| 18 | Compile-time check of ASP text | stages 1 (syntax, unsafe rules) and 2 (arity, columns, schema against mapped classes) are merged (`kasp-check`, a K2 compiler plug-in, modules only); stage 3 (navigation, sessions) is left. Known gap: a `for` loop that uses the module counts as an escape (checks missed, no false errors); see [docs/compile-time-check.md](docs/compile-time-check.md) |
 | 21 | Pluggable back end for very large instances | |
 
 ### #29
