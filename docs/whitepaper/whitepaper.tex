@@ -119,7 +119,7 @@
   \Large\mdseries\color{black}Answer Set Programming Embedded in Kotlin:\\
   Object Mapping, Grounding, and Solving on the JVM}
 \author{\large Lars Wilhelmsen\\[0.2em]\normalsize\href{mailto:lars@sral.org}{\texttt{lars@sral.org}}}
-\date{\normalsize Technical report, kasp 0.6.0\\[0.2em]December 2026}
+\date{\normalsize Technical report, kasp 0.7.0\\[0.2em]December 2026}
 
 \begin{document}
 
@@ -143,7 +143,8 @@ Java Database Connectivity (JDBC) driver can be read as facts. An optional modul
 for data in the Resource Description Framework (RDF): it reads the results of SPARQL queries as
 facts and writes answer sets back as triples. On request, kasp passes the selections and joins
 that the rules imply to the SQL or SPARQL query, so that only the rows the rules can use are
-read. Grounding and solving run in the
+read. An optional compiler plug-in checks the ASP text of modules while the Kotlin code compiles.
+Grounding and solving run in the
 application's Java virtual machine (JVM). A bottom-up grounder instantiates the program component
 by component with semi-naive evaluation; it can split large joins across threads and still
 produces the same ground program. A conflict-driven solver for the Boolean satisfiability
@@ -153,8 +154,8 @@ optimal answer sets with a core-guided algorithm. Aggregates may be recursive if
 convex. A session grounds a program once and then answers repeated
 questions under assumptions. Every operation that can fail
 reports a typed error through Arrow's \code{Raise} DSL. The solver agrees with a brute-force
-implementation of the semantics on 1,200 random programs, and 1,014 tests cover 97.8\% of the
-lines. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 10,
+implementation of the semantics on 1,200 random programs, and 1,195 tests cover 97.1\% of the
+lines of the core library and kasp-rdf. Compared with clingo and DLV2 on 22 benchmark instances, kasp was slower than both on 10,
 mostly small instances on which starting the JVM (about 0.2~s on the loaded test machine) took
 most of kasp's time. It was faster than both on six instances, among them the largest queens,
 coloring, and closure instances. On the largest Hamiltonian cycle, kasp's time on one thread
@@ -214,7 +215,7 @@ obstacles for Kotlin. For an organization, this has the following effects.
   thousand to over a hundred thousand generated programs.
 \end{description}
 
-This report describes kasp 0.6.0, the sixth release; its API may still change. It covers
+This report describes kasp 0.7.0, the seventh release; its API may still change. It covers
 ASP-Core-2 except theory atoms. One known, minor defect affects some programs with external atoms
 (Section~\ref{sec:risks}). The mature ASP systems clingo and DLV2
 were both faster than kasp on 10 of 22 benchmark instances, mostly small ones on which
@@ -1034,6 +1035,45 @@ Error & Raised when \\
 \end{tabularx}
 \end{table}
 
+\subsection{Checking Module Text at Compile Time}
+\label{sec:check}
+
+Errors in the ASP text of a module normally show up when the module is solved. The optional module
+\code{io.kasp:kasp-check} (about 2,500 source lines) is a plug-in for the K2 compiler of Kotlin
+that reports the same errors while the Kotlin code compiles, at the line and column inside the
+string, and fails the build. A symbol processor such as KSP cannot do this, because it does not see
+function bodies. The plug-in is added to \code{kotlin-maven-plugin} as a dependency, and it needs
+no other configuration. It is tied to one version of the Kotlin compiler, the one that kasp is built
+with; under another version it switches itself off with a warning.
+
+The plug-in checks the text given to \code{rules}, \code{+=}, and \code{+} of a module: syntax
+errors, unsafe rules, aggregates without a comparison, atoms whose arity or column names do not
+fit the schema that \code{input}, \code{output}, and \code{schema} give the predicate, named
+notation on a predicate without a schema, navigation paths that kasp cannot follow, and classes
+that kasp's mapper cannot map. For the columns it works out what \code{Mapper} computes from the
+classes in the compiler's symbols, without reflection. Every kind of finding has a name, for
+example \code{KASP\_COLUMN}, and \code{@Suppress("KASP\_COLUMN")} silences it. Predicates that
+nothing defines are never reported, since in ASP they are false.
+
+The design rule is that the plug-in reports no error that kasp would not raise: a missed check is
+acceptable, a false error is not, because the user cannot fix it. The plug-in therefore follows a
+module only in a few forms: the statements of an \code{aspModule \{ \}} lambda, calls chained on
+its result, and a local \code{val} that holds the new module. Any other use of the module, such as
+passing it to a function, counts as a place where declarations may be added that the plug-in does
+not see, and it checks only what it is sure of. A declaration in a branch or loop does not count as
+certain. A text that ends inside a statement turns off the checks of the compilation with a
+warning, since kasp joins the texts of a module and a statement may continue in the next one.
+
+The plug-in was tested against kasp itself: random modules in every form that it claims to
+follow are compiled and then solved, and the plug-in may report only what kasp raises. Independent
+reviews of each of the three stages tried to provoke false errors with probes and found several
+(Table~\ref{tab:tests-check} lists the probes, which stay in the build as tests). Examples are a
+text trimmed by \code{trimIndent}, a module reached through a \code{val} that holds a call chain,
+and a Boolean in a template. All were fixed. The checks of columns from \code{fromTable},
+\code{fromQuery}, \code{fromSparql}, and \code{fromGraph} are not built, since their columns come
+from the data source at run time. The checks cost about 5 to 8\% of compile time, measured on an
+earlier version, and about 35 seconds of the build for the tests of the last stage.
+
 \subsection{Command Line}
 \label{sec:cli}
 
@@ -1500,10 +1540,11 @@ line with clingo and DLV2 on benchmark programs.
 \subsection{Test Suite}
 \label{sec:tests}
 
-The build runs 1,014 tests in 62 Kotest~\cite{kotest} specifications: 939 in 54 specifications
+The build runs 1,195 tests in 79 Kotest~\cite{kotest} specifications: 944 in 55 specifications
 for the core library (Tables~\ref{tab:tests}, \ref{tab:tests-solver},
 \ref{tab:tests-api}, and~\ref{tab:tests-session})
-and 75 in 8 for kasp-rdf (Table~\ref{tab:tests-rdf}). Of these, 371 are the
+75 in 8 for kasp-rdf (Table~\ref{tab:tests-rdf}), and 176 in 16 for kasp-check
+(Table~\ref{tab:tests-check}). Of these, 371 are the
 programs whose ground programs \code{GroundingGoldenSpec} compares with recorded output. The tests pass with OpenJDK 25 on the development machine. The JDBC tests use an
 in-memory H2~\cite{h2} database. The RDF tests
 use local Jena datasets and a Fuseki server that each test run starts on a free port of the
@@ -1664,12 +1705,14 @@ push-down off and on; \code{output} relations are read whole. \\
 \code{BinaryCompatibilitySpec} & 4 & The JVM signatures of 0.3.0 of \code{fromTable},
 \code{fromQuery}, \code{Kasp.parse}, \code{parseProgram}, and \code{SolveOptions} still exist,
 and the old constructors of \code{SolveOptions} still work. \\
+\code{TextCheckSpec} & 5 & The entry points of kasp-check: statement checks without grounding, and the
+positions of errors inside a text. \\
 \code{SyntaxTreeSpec} & 3 & Programs built as Kotlin values: combined, printed, and solved with
 extra facts. \\
 \longcode{JoinPushDownDifferentialSpec} & 1 & 2,000 random programs over H2 tables give the same
 answer sets, in the same order and with the same costs, with and without push-down. \\
 \midrule
-Sum & 156 & \\
+Sum & 161 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1732,6 +1775,31 @@ order with and without push-down, under both literal mappings; a join of two que
 alike, and stores the coloring. \\
 \midrule
 Sum & 75 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Test specifications of kasp-check, and what they cover.}
+\label{tab:tests-check}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{38mm}r>{\raggedright\arraybackslash}X@{}}
+\toprule
+Specification & Tests & Coverage \\
+\midrule
+\code{Review18eSpec}, \code{Review18fSpec} & 71 & Probes written by reviewers to provoke a false error: module forms that pass the module on, context parameters, declarations in branches, navigation roots, increments. Each probe also shows that kasp accepts the snippet. \\
+\code{NavigationProbesSpec} & 25 & Navigation paths that kasp rejects and that it accepts, each run against kasp. \\
+\code{StatementChecksSpec} & 18 & Syntax errors, unsafe rules, and aggregates, statement by statement. \\
+\code{Review18dSpec} & 17 & Evaluation order, aliases, and constructor scopes. \\
+\code{NavigationModelSpec} & 9 & The navigation model without the compiler. \\
+\code{Review18Spec}, \code{Review18bSpec}, \code{Review18cSpec} & 13 & Probes of the first stage: trimming, templates, Boolean holes. \\
+\code{PluginSpec}, \code{SchemaPluginSpec}, \code{NavigationPluginSpec} & 15 & Snippets compiled with the plug-in: the diagnostics with their positions and kasp's messages, the version guard, and the options. \\
+\code{CorpusSpec} & 5 & The example programs and the README examples compile without a finding. \\
+\code{DifferentialSpec}, \code{SchemaDifferentialSpec} & 2 & Random modules, each in every form the plug-in follows, are compiled and then solved by kasp. The plug-in may report only what kasp raises; the number of findings of each form has a lower bound. \\
+\code{MapperComparisonSpec} & 1 & A second implementation of the column and navigation model, which works on compiler symbols, gives the same columns and paths as kasp's \code{Mapper} on random classes and about 870 paths. \\
+\midrule
+Sum & 176 & \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -1850,9 +1918,11 @@ compared 84,000 ground programs with grounding from scratch. A third, of externa
 
 The build command \code{mvn verify} runs the tests with the JaCoCo agent~\cite{jacoco},
 version 0.8.14, and writes a coverage report for each module to
-\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.8\%
-of the executable lines (6,322 of 6,467) and 89.4\% of the branches (5,093 of 5,694) of both
-modules.
+\file{kasp/target/site/jacoco} and \file{kasp-rdf/target/site/jacoco}. The tests cover 97.1\%
+of the executable lines (6,393 of 6,587) and 88.3\% of the branches (5,166 of 5,852) of the core
+library and kasp-rdf. The coverage of kasp-check is 92.8\% of the lines (1,190 of 1,283) and
+79.4\% of the branches (1,460 of 1,839). The public API package is lower than before, 86.3\% of
+its lines, because \code{TextCheck}, the entry point of kasp-check, is tested from that module.
 JaCoCo counts only lines that compile to bytecode, so blank lines, comments, and most
 declarations are not included. Table~\ref{tab:coverage} breaks the figures down by package.
 Among the larger packages, the grounder and the solver have the highest branch coverage; the
@@ -1884,20 +1954,20 @@ packages except \code{io.kasp.rdf} belong to the core library.}
 \toprule
 Package & Lines & Covered & Branches & Covered \\
 \midrule
-\code{io.kasp} (public API) & 430 & 94.2\% & 171 & 83.0\% \\
-\code{syntax} (terms, parser) & 897 & 98.7\% & 927 & 90.5\% \\
-\code{module} (schema rewriter, push-down) & 306 & 97.7\% & 272 & 76.8\% \\
-\code{ground} (rewriting, grounder) & 2,136 & 98.2\% & 2,022 & 91.7\% \\
-\code{solve} (SAT core, ASP theory) & 1,640 & 98.8\% & 1,408 & 92.8\% \\
-\code{mapping} (mapper, codecs) & 422 & 96.9\% & 420 & 77.4\% \\
+\code{io.kasp} (public API) & 525 & 86.3\% & 321 & 65.4\% \\
+\code{syntax} (terms, parser) & 903 & 98.6\% & 927 & 90.4\% \\
+\code{module} (schema rewriter, push-down) & 311 & 97.4\% & 278 & 77.0\% \\
+\code{ground} (rewriting, grounder) & 2,139 & 98.2\% & 2,024 & 91.7\% \\
+\code{solve} (SAT core, ASP theory) & 1,649 & 98.8\% & 1,408 & 92.8\% \\
+\code{mapping} (mapper, codecs) & 424 & 96.9\% & 420 & 77.4\% \\
 \code{jdbc} & 244 & 98.8\% & 141 & 95.7\% \\
 \code{cli} & 87 & 93.1\% & 92 & 72.8\% \\
 \code{util} (integer lists) & 17 & 100.0\% & 6 & 100.0\% \\
 \midrule
-Core library & 6,179 & 98.0\% & 5,459 & 89.4\% \\
+Core library & 6,299 & 97.3\% & 5,617 & 88.2\% \\
 \code{io.kasp.rdf} (kasp-rdf) & 288 & 92.4\% & 235 & 89.4\% \\
 \midrule
-All & 6,467 & 97.8\% & 5,694 & 89.4\% \\
+All & 6,587 & 97.1\% & 5,852 & 88.3\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1933,7 +2003,7 @@ Ultra~7 265 (20 hardware threads, 62~GiB of memory). The systems were kasp 0.4.0
 25.0.5.1, clingo 5.6.2 from Debian's \code{gringo} package, and the static binary of DLV2 2.1.2
 from the DLV website. All ran with default settings. kasp was measured at commit
 \code{1c77c9f}; the later commits of 0.4.0 do not change the ground programs of the benchmarks
-and change the solver only for cancelled threads. kasp 0.5.0 and 0.6.0 were not
+and change the solver only for cancelled threads. kasp 0.5.0, 0.6.0, and 0.7.0 were not
 measured again: they change neither these ground programs nor how a single call of \code{solve}
 searches. Other processes ran on the machine during the
 measurement (load average 8 to 9), so a difference of less than a factor of 2 between two short
@@ -2217,7 +2287,7 @@ The following limitations apply to the current version.
 \item \emph{Mapping.} The mapper relies on \code{kotlin-reflect} and primary constructors. JPA
   annotations are recognized by name, and only those in Table~\ref{tab:annotations} have an
   effect.
-\item \emph{Maturity.} kasp 0.6.0 is the sixth release. Its API may still change. Version 0.4.0
+\item \emph{Maturity.} kasp 0.7.0 is the seventh release. Its API may still change. Version 0.4.0
   keeps the JVM signatures of 0.3.0, and each release since only adds to the public ones of the one
   before. Code compiled against 0.3.0 therefore still links. In
   0.2.0, results that may be absent became \code{Option} values instead of \code{null}; since
@@ -2308,7 +2378,7 @@ files.
 
 \Needspace{8\baselineskip}
 \begin{lstlisting}[language=bash, caption={Commands to build, test, and measure.}, label={lst:reproduce}]
-mvn verify                      # build, run the 1,014 tests, write the coverage reports
+mvn verify                      # build, run the 1,195 tests, write the coverage reports
 scripts/benchmark.py --runs 5   # the comparison table; --format latex for this report
 scripts/benchmark.py --systems kasp --warm 10   # kasp run ten times in one JVM
 scripts/build-aot-cache.sh      # optional AOT cache for scripts/kasp (JDK 25)
